@@ -37,7 +37,6 @@ func TestStrictVariables(t *testing.T) {
 		`{{ v.m() }}`:                   `impossible to invoke a method ("m") on a sequence/mapping`,
 		`{{ n.m(1) }}`:                  `impossible to invoke a method ("m") on a int variable ("5")`,
 		`{{ user.Nope() }}`:             `a method "Nope" does not exist on *twig.strictTestUser`,
-		`{{ (nope ~ 'x') ?? 'd' }}`:     `variable "nope" does not exist`,
 		`{{ nope|upper|default('d') }}`: `variable "nope" does not exist`,
 		`{{ attribute(v, 'missing') }}`: `key "missing" for sequence/mapping with keys "a" does not exist`,
 		`{{ attribute(u, 'a') }}`:       `impossible to access an attribute ("a") on a null variable`,

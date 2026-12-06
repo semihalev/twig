@@ -202,7 +202,7 @@ func TestNullEquality(t *testing.T) {
 // A filter that returns null gives null, not an empty string
 func TestFilterReturnsNull(t *testing.T) {
 	for src, want := range map[string]string{
-		`{{ x|default(null) ?? 'n' }}`:                       "n",
+		`{% set y = x|default(null) %}{{ y ?? 'n' }}`:        "n",
 		`{{ []|first is null ? 'y' : 'n' }}`:                 "y",
 		`{{ ([]|first) == '' ? 'y' : 'n' }}`:                 "y",
 		`{% for v in x|default(null) %}{{ v }}{% endfor %}.`: ".",

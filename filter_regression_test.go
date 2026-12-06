@@ -112,6 +112,7 @@ func TestFilterRegressions(t *testing.T) {
 		{`{{ constant('NOPE') is defined ? 1 : 0 }}|{{ constant('DATE_ATOM') is not defined ? 1 : 0 }}|{{ constant('PHP_INT_MAX') }}|{{ constant('M_PI') }}|{{ 'a' ~ constant('PHP_EOL') ~ 'b' }}|{{ 5|keys|length }}|{{ 'a'|keys|join }}`, "0|0|9223372036854775807|3.1415926535898|a\nb|0|"},
 		{`{{ constant('NOPE') ?? 'd' }}|{{ constant('PHP_INT_SIZE') ?? 'd' }}|{{ constant('NOPE') ?? constant('NOPE2') ?? 'z' }}`, "d|8|z"},
 		{`{{ null is defined ? 'y' : 'n' }}|{{ 'a' is defined ? 'y' : 'n' }}|{{ [nope] is defined ? 'y' : 'n' }}|{{ (nope) is defined ? 'y' : 'n' }}`, "y|y|y|n"},
+		{`{{ 'a' ?? 'd' }}|{{ nope ?? x ?? 'd' }}|{{ 'a' ~ nope ?? 'x' }}|{{ nope?.a ?? 'd' }}|{{ nope ?? 'a'|upper }}`, "a|d|ax|d|A"},
 		// A hash key from a bool or a float is PHP's: true is 1, 1.9 is 1, null is ''
 		{`{% set h = {1: 'x', 0: 'z', '': 'e'} %}{{ h[true] }}{{ h[false] }}{{ h[1.9] }}{{ h[-0.5] }}{{ h[null] }}{{ h[0.5] is defined ? 1 : 0 }}{{ h['01'] ?? 'n' }}{{ h['1.0'] ?? 'n' }}`, "xzxze1nn"},
 		{`{{ {(true): 'a', (false): 'b', (2.5): 'c', (null): 'n', ('01'): 'z'}|json_encode|raw }}`, `{"1":"a","0":"b","2":"c","":"n","01":"z"}`},
@@ -284,7 +285,8 @@ func TestFormatAndAttribute(t *testing.T) {
 	}
 	// As Twig's DefinedTest, only simple expressions can be tested
 	for _, src := range []string{`{{ 'a'|upper is defined }}`, `{{ (1 + 2) is defined }}`, `{{ -nope is defined }}`,
-		`{{ (nope ?? 1) is defined }}`, `{{ "a#{nope}" is defined }}`, `{{ 'a'|upper is not defined }}`} {
+		`{{ (nope ?? 1) is defined }}`, `{{ "a#{nope}" is defined }}`, `{{ 'a'|upper is not defined }}`,
+		`{{ 'a'|upper ?? 'd' }}`, `{{ (1 + nope) ?? 'd' }}`, `{{ (nope ?? 1) ?? 2 }}`, `{{ (nope ? 1 : 2) ?? 'd' }}`} {
 		if err := engine.RegisterString("t", src); err == nil || !strings.Contains(err.Error(), `the "defined" test only works with simple variables`) {
 			t.Errorf("%s: want the defined test syntax error, got %v", src, err)
 		}

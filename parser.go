@@ -600,8 +600,26 @@ func (p *Parser) parseBinary(minPrec int) (Node, error) {
 			return nil, err
 		}
 
+		// a ?? b tests that a is defined, as Twig's NullCoalesceBinary
+		if op == "??" {
+			if err := checkDefinedTest(left, line); err != nil {
+				return nil, err
+			}
+		}
+
 		left = NewBinaryNode(op, left, right, line)
 	}
+}
+
+// checkDefinedTest fails as Twig's DefinedTest: only names, attributes,
+// items, calls, literals and arrays can be tested
+func checkDefinedTest(node Node, line int) error {
+	switch node.(type) {
+	case *VariableNode, *GetAttrNode, *GetItemNode, *FunctionNode,
+		*LiteralNode, *ArrayNode, *HashNode, *nullSafeNode:
+		return nil
+	}
+	return fmt.Errorf(`the "defined" test only works with simple variables at line %d`, line)
 }
 
 // parseTest parses the test after "is", "is not" or "not defined"
@@ -651,13 +669,8 @@ func (p *Parser) parseTest(node Node, op string, line int) (Node, error) {
 	}
 
 	if test == "defined" {
-		// As Twig's DefinedTest: only names, attributes, items, calls,
-		// literals and arrays can be tested
-		switch node.(type) {
-		case *VariableNode, *GetAttrNode, *GetItemNode, *FunctionNode,
-			*LiteralNode, *ArrayNode, *HashNode, *nullSafeNode:
-		default:
-			return nil, fmt.Errorf(`the "defined" test only works with simple variables at line %d`, line)
+		if err := checkDefinedTest(node, line); err != nil {
+			return nil, err
 		}
 	}
 

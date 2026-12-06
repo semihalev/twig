@@ -65,6 +65,7 @@ Templates written for Twig now render the same output here:
 - `items[0] is defined` is true when the item exists with a null value, as in Twig; it was false.
 - `x.attr is defined` is false when `x` has no such attribute, as in Twig: a struct without the field or method, a typed Go map (`map[string]int`) without the key, a number or a string (`n.x`, `'abc'.length`). It was always true for these.
 - `is defined` tests a name, an attribute, an item, a function call, a literal or an array, as in Twig: on a filter, an operator, a ternary, `??` or an interpolated string it is a syntax error, `The "defined" test only works with simple variables` (it was true). `null is defined` is true, as in Twig (it was false).
+- The left side of `??` is tested with `is defined`, as in Twig: `x|upper ?? 'd'`, `(a ~ b) ?? 'd'` and `(a ?? b) ?? c` are the same syntax error (they rendered). `a ?? b ?? c` and `'a' ~ nope ?? 'x'` (`??` binds tighter) work.
 - `same as` panicked on sequences and mappings; it now compares them as PHP's `===`.
 - Cached templates rendered empty output from their second render on.
 - Concurrent renders raced on the engine's current template and on `FileSystemLoader`'s path cache.
@@ -95,7 +96,7 @@ Templates written for Twig now render the same output here:
 - New operators: `??`, `**`, `//`, `..` and `?:`.
 - A macro call used as a value (`[_self.m(1)]|join`, `_self.m(1) == '...'`, in a filter argument) is its output, marked safe; it printed a function pointer.
 - `null` is 0 in arithmetic and comparisons (`null + 1` was an error), so `reduce` works without an initial value. `null == 0`, `null == ''` and `null == []` are true, as in PHP 8.
-- A filter that returns null gives null, not an empty string: `x|default(null) ?? 'n'` is `n` and `[]|first is null` is true.
+- A filter that returns null gives null, not an empty string: `x|default(null) is null` and `[]|first is null` is true.
 - `{% import _self as f %}` and `{% from _self import m %}` work, also before the macros' definitions (`template not found: ''`).
 - `import` and `from` take the macros of a template without rendering it, as Twig: an error in its body or a missing parent no longer fails the import, and importing is about 5 times faster.
 - Arithmetic on integers gives an integer, as in PHP: `9007199254740993 + 0` no longer loses precision and `(10 / 2) is same as(5)`; a result that overflows, or a division that is not exact, is a float. `%` truncates its operands to integers (`7.5 % 2` is `1`, was `1.5`). Integer expressions no longer allocate (`i % 2` in a loop).
