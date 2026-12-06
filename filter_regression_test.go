@@ -33,6 +33,8 @@ func TestFilterRegressions(t *testing.T) {
 		{`{{ 1250|round(-2) }}`, "1300"},
 		// cycle takes the values first, then the position
 		{`{{ cycle(['a', 'b'], 1) }}{{ cycle(['a', 'b'], 3) }}`, "bb"},
+		// ...and, as Twig's, takes the item whose key is position % count
+		{`{{ cycle({1: 'x', 0: 'y'}, 1) }}|{{ cycle({a: 1, b: 2}, 1) is null ? 'n' }}|{{ cycle(['a', 'b'], -1) is null ? 'n' }}|{{ cycle(['a', 'b'], null) }}`, "x|n|n|a"},
 		// trim with a side
 		{`{{ "xxaxx"|trim("x", "left") }}`, "axx"},
 		{`{{ "xxaxx"|trim("x", "right") }}`, "xxa"},
@@ -390,6 +392,9 @@ func TestConstantErrors(t *testing.T) {
 		`{{ 'a'|convert_encoding('UTF-8', 'ASCII//IGNORE') }}`: `convert_encoding: unsupported charset "ASCII//IGNORE"`,
 		// Twig has a true test but no false one
 		`{{ 1 is false }}`: `test 'false' not found`,
+		// cycle needs a non-empty array
+		`{{ cycle('a', 1) }}`: `the "cycle" function expects an array`,
+		`{{ cycle([], 1) }}`:  `the "cycle" function expects a non-empty sequence`,
 		// An arrow function has no string form
 		`{{ x => 1 }}`:          "an arrow function cannot be printed",
 		`{{ (x => 1) ?: 'a' }}`: "an arrow function cannot be printed",

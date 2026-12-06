@@ -3221,52 +3221,33 @@ func (e *CoreExtension) functionCycle(args ...interface{}) (interface{}, error) 
 		return nil, errors.New("cycle function requires at least two arguments (values to cycle through and position)")
 	}
 
-	// The first argument should be the array of values to cycle through
-	var values []interface{}
-	var position int
-
-	// Check if the first argument is an array
-	firstArg := args[0]
-	if firstArgVal := reflect.ValueOf(firstArg); firstArgVal.Kind() == reflect.Slice || firstArgVal.Kind() == reflect.Array {
-		// Extract values from the array
-		values = make([]interface{}, firstArgVal.Len())
-		for i := 0; i < firstArgVal.Len(); i++ {
-			values[i] = firstArgVal.Index(i).Interface()
+	// As Twig's: the values are an array, and the item is the one whose key
+	// is position % count (a hash or a negative position may have none)
+	values := args[0]
+	switch values.(type) {
+	case []interface{}, *Hash, map[string]interface{}:
+	default:
+		if k := reflect.ValueOf(values).Kind(); k != reflect.Slice && k != reflect.Array && k != reflect.Map {
+			return nil, errors.New(`the "cycle" function expects an array as first argument`)
 		}
+	}
+	count, err := length(values)
+	if err != nil {
+		return nil, err
+	}
+	if count == 0 {
+		return nil, errors.New(`the "cycle" function expects a non-empty sequence`)
+	}
 
-		// Position is the second argument
-		if len(args) > 1 {
-			var err error
-			position, err = toInt(args[1])
-			if err != nil {
-				return nil, err
-			}
-		}
-	} else {
-		// Last argument is the position if it's a number
-		lastArg := args[len(args)-1]
-		if pos, err := toInt(lastArg); err == nil {
-			position = pos
-			values = args[:len(args)-1]
-		} else {
-			// All arguments are values to cycle through
-			values = args
-			// Position defaults to 0
+	position := 0 // null, as PHP's %
+	if args[1] != nil {
+		if position, err = toInt(args[1]); err != nil {
+			return nil, err
 		}
 	}
 
-	// Handle empty values
-	if len(values) == 0 {
-		return nil, nil
-	}
-
-	// Get the value at the specified position (with wrapping)
-	index := position % len(values)
-	if index < 0 {
-		index += len(values)
-	}
-
-	return values[index], nil
+	var ctx *RenderContext // getItem uses no render state
+	return ctx.getItem(values, position%count)
 }
 
 func (e *CoreExtension) functionJsonEncode(args ...interface{}) (interface{}, error) {
