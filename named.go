@@ -132,6 +132,10 @@ func bindNamed(kind, name string, args []Node, line int) ([]Node, error) {
 	return bound, nil
 }
 
+// noVarargs is the varargs of a macro call without extra arguments, boxed
+// once so that a call does not allocate it
+var noVarargs interface{} = []interface{}{}
+
 // namedValue returns the value of the named argument name of a call
 func namedValue(named []interface{}, name string) (interface{}, bool) {
 	for _, arg := range named {

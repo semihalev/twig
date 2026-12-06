@@ -31,6 +31,8 @@ func TestNamedArguments(t *testing.T) {
 		{`{% macro m(a, b='B') %}{{ a }}{{ b }}{% endmacro %}{{ _self.m('p', b='q') }}`, "pq"},
 		{`{% import 'macros' as f %}{{ f.m(b=2, a=1) }}`, "12"},
 		{`{% from 'macros' import m %}{{ m(b=2) }}`, "2"},
+		{`{% macro m(a) %}{{ a }}:{{ varargs|join(',') }}{% endmacro %}{{ _self.m(1, 2, 3) }}|{{ _self.m(1) }}|{{ _self.m() }}`, "1:2,3|1:|:"},
+		{`{% macro m(a) %}{{ varargs|length }}{% endmacro %}{{ _self.m(1, 2, 3) }}{{ _self.m(a=1) }}`, "20"},
 		{`{% set a = 1 %}{{ a == 1 ? 'y' : 'n' }}{{ [a]|join(a ? ',' : '') }}`, "y1"},
 	}
 	for _, c := range cases {

@@ -1004,6 +1004,14 @@ func (n *MacroNode) CallMacro(w io.Writer, ctx *RenderContext, args ...interface
 		}
 	}
 
+	// The positional arguments beyond the parameters are in varargs, a copy
+	// so that the caller's args do not escape
+	if positional > len(n.params) {
+		macroCtx.SetVariable("varargs", slices.Clone(args[len(n.params):positional]))
+	} else {
+		macroCtx.SetVariable("varargs", noVarargs)
+	}
+
 	// Render the macro body - we need to handle variable interpolation in TextNodes
 	for _, node := range n.body {
 		// Special handling for TextNodes to process variables
