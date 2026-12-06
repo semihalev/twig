@@ -479,15 +479,22 @@ func (p *Parser) parseExpression() (Node, error) {
 		return nil, err
 	}
 
-	if p.isPunct("?") {
+	// a ?: b, also written "? :", is a ? a : b; the condition is parsed
+	// again so that the node tree stays a tree
+	elvis := p.isOperatorToken("?:")
+	end := p.tokenIndex
+	if p.isPunct("?") && p.tokenIndex+1 < len(p.tokens) &&
+		p.tokens[p.tokenIndex+1].Type == TOKEN_PUNCTUATION && p.tokens[p.tokenIndex+1].Value == ":" {
+		elvis = true
+		end++
+	}
+
+	if !elvis && p.isPunct("?") {
 		return p.parseConditionalExpression(expr)
 	}
 
-	// a ?: b is a ? a : b; the condition is parsed again so that the
-	// node tree stays a tree
-	if p.isOperatorToken("?:") {
+	if elvis {
 		line := p.tokens[p.tokenIndex].Line
-		end := p.tokenIndex
 		p.tokenIndex = start
 		trueExpr, err := p.parseBinary(PREC_LOWEST)
 		if err != nil {
@@ -650,6 +657,23 @@ func (p *Parser) parseUnary() (Node, error) {
 		operand, err := p.parseBinary(prec)
 		if err != nil {
 			return nil, err
+		}
+		// As Twig, which compiles to PHP: ** binds tighter than a unary
+		// minus or plus, so -1 ** 0 is -(1 ** 0); (-1) ** 0 is not
+		if token.Value != "not" {
+			for {
+				op, width := p.peekBinaryOperator()
+				if op != "**" && op != "^" {
+					break
+				}
+				line := p.tokens[p.tokenIndex].Line
+				p.tokenIndex += width
+				right, err := p.parseBinary(PREC_POWER)
+				if err != nil {
+					return nil, err
+				}
+				operand = NewBinaryNode(op, operand, right, line)
+			}
 		}
 		return NewUnaryNode(token.Value, operand, token.Line), nil
 	}

@@ -50,6 +50,10 @@ func TestParserExpressions(t *testing.T) {
 		{`{{ 'x' in ['x'] ? 1 : 2 }}`, "1"},
 		{`{{ false ? 'y' }}|`, "|"},
 		{`{{ '' ?: 'e' }}`, "e"},
+		// "? :" with spaces is ?:, as Twig's ternary_operator_nothen fixture
+		{`{{ 'YES' ? : 'NO' }}{{ 0 ? : 'NO' }}{{ 'YES' ?  : 'NO' }}{{ 0 ?     : 'NO' }}`, "YESNOYESNO"},
+		// ** binds tighter than a unary minus, as Twig's power fixture
+		{`{% set a = 4 %}{{ -1**0 }} {{ (-1)**0 }} {{ -a**0 }} {{ (-a)**0 }} {{ (-2)**(-3) }} {{ -2**2**3 }} {{ -2 * 3 }}`, "-1 1 -1 1 -0.125 -256 -6"},
 		// Tests
 		{`{{ 6 is divisible by(3) ? 'd' : 'n' }}`, "d"},
 		{`{{ 6 is divisible by 3 ? 'd' : 'n' }}{{ 7 is not divisible by 3 and true }}`, "d1"},
