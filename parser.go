@@ -586,12 +586,14 @@ func (p *Parser) parseTest(node Node, op string, line int) (Node, error) {
 		test = p.tokens[p.tokenIndex].Value
 		p.tokenIndex++
 
-		// A name after the test name, not an operator, is its second word,
-		// as Twig: same as, divisible by
+		// A name after the test name, not an operator, is its second word
+		// when the environment has that two-word test, as Twig: same as,
+		// divisible by
 		if p.tokenIndex < len(p.tokens) && p.tokens[p.tokenIndex].Type == TOKEN_NAME &&
 			p.tokens[p.tokenIndex].Value != "not" {
-			if op, _ := p.peekBinaryOperator(); op == "" {
-				test += " " + p.tokens[p.tokenIndex].Value
+			two := test + " " + p.tokens[p.tokenIndex].Value
+			if op, _ := p.peekBinaryOperator(); op == "" && (p.env == nil || p.env.tests[two] != nil) {
+				test = two
 				p.tokenIndex++
 			}
 		}

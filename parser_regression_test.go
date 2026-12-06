@@ -1153,10 +1153,8 @@ func TestTwoWordTest(t *testing.T) {
 			t.Errorf("%s: got %q, %v, want %q", src, got, err, want)
 		}
 	}
-	if err := e.RegisterString("t", `{{ 1 is odd thing }}`); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := e.Render("t", nil); err == nil || !strings.Contains(err.Error(), "odd thing") {
+	// As Twig, a name that does not make a known two-word test is not taken
+	if err := e.RegisterString("t", `{{ 1 is odd thing }}`); err == nil || !strings.Contains(err.Error(), "thing") {
 		t.Errorf("unknown two-word test: got %v", err)
 	}
 }
