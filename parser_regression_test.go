@@ -476,12 +476,31 @@ func TestNewlineAfterTag(t *testing.T) {
 	}
 }
 
+// String escapes are those of Twig's lexer
+func TestStringEscapes(t *testing.T) {
+	for src, want := range map[string]string{
+		`{{ "\x41|\x4a\x4|\xg|\101|\0|\400|\18" }}`: "A|J\x04|xg|A|\x00|\x00|\x018",
+		`{{ '\n|\r|\t|\f|\v|\q|\\|\'' }}`:           "\n|\r|\t|\f|\v|q|\\|'",
+	} {
+		e := New()
+		e.SetAutoescape(false)
+		if err := e.RegisterString("t", src); err != nil {
+			t.Errorf("%s: %v", src, err)
+			continue
+		}
+		if got, err := e.Render("t", nil); got != want || err != nil {
+			t.Errorf("%s: got %q, %v, want %q", src, got, err, want)
+		}
+	}
+}
+
 // loop.parent is the context the loop started in, as in Twig
 func TestLoopParent(t *testing.T) {
 	for src, want := range map[string]string{
 		"{% for i in [1, 2] %}{% for j in [3] %}{{ loop.parent.loop.index }}{{ loop.parent.i }}{{ loop.index }}{% endfor %}{% endfor %}": "111221",
 		"{% for i in [1] %}{{ loop.parent.x }}{{ loop.parent.i ?? 'n' }}{% endfor %}":                                                    "xn",
 		"{% for i in [1] %}{{ loop.parent is defined ? 'y' : 'n' }}{% endfor %}{{ loop.index ?? 'z' }}":                                  "yz",
+		"{% for i in [1] %}{% for j in [2] %}{{ loop['parent'].i }}{{ loop[\"parent\"].i }}{% endfor %}{% endfor %}":                     "11",
 	} {
 		e := New()
 		if err := e.RegisterString("t", src); err != nil {

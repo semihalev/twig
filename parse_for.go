@@ -75,11 +75,13 @@ func (p *Parser) parseFor(parser *Parser) (Node, error) {
 		return nil, err
 	}
 
-	// Only a loop whose body reads loop.parent copies the outer variables
+	// Only a loop whose body reads loop.parent or loop['parent'] copies the
+	// outer variables
 	usesParent := false
 	for i := bodyStart; i+2 < parser.tokenIndex; i++ {
 		if t := parser.tokens[i : i+3]; t[0].Type == TOKEN_NAME && t[0].Value == "loop" &&
-			t[1].Type == TOKEN_PUNCTUATION && t[1].Value == "." && t[2].Type == TOKEN_NAME && t[2].Value == "parent" {
+			t[1].Type == TOKEN_PUNCTUATION && (t[1].Value == "." && t[2].Type == TOKEN_NAME ||
+			t[1].Value == "[" && t[2].Type == TOKEN_STRING) && t[2].Value == "parent" {
 			usesParent = true
 			break
 		}

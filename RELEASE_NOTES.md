@@ -30,6 +30,7 @@ Templates written for Twig now render the same output here:
 - `FileSystemLoader` rejects names that resolve outside its paths (`../secret`).
 - In a sandboxed include, every filter of a chain is checked against the policy, not only the last one, and so is the body of a macro it calls (it could use any filter or function) and a template it includes with `only`.
 - Templates registered with `RegisterString` are kept when the cache is disabled (development mode).
+- String literals take Twig's escapes `\xHH`, octal `\NNN`, `\f` and `\v` (`"\x41"` printed `x41`).
 - `CompiledLoader.LoadAll` found no files (it compared the `.twig.compiled` extension with `filepath.Ext`).
 - `date` formats with PHP `date()` codes correctly (`D, d M Y` printed garbage); supports `S`, `N`, `t`, `L`, `U`, escaped characters and more. The `date` filter honors its timezone argument (a name, or `false` to keep the date's own), as the `date()` function does, and both parse `2020-03-04 10:00` and `2020-03-04T10:00:00`.
 - `trim` side argument, `join` last delimiter, `split('', n)`, `slice` without a length, numeric `sort`, `replace({...})`, `range(3, 1)` and `range('a', 'e')`, `max([...])`/`min([...])`, `merge` of different element types (panicked), and `escape` strategies `url`, `js`, `css`, `html_attr`.

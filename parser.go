@@ -171,6 +171,34 @@ func processEscapeSequences(s string) string {
 				result.WriteByte('\r')
 			case 't':
 				result.WriteByte('\t')
+			case 'f':
+				result.WriteByte('\f')
+			case 'v':
+				result.WriteByte('\v')
+			case 'x':
+				// \xH or \xHH, as Twig's lexer; \x alone is x
+				v, n := 0, 0
+				for ; n < 2 && i+1+n < len(s); n++ {
+					d := unhex(s[i+1+n])
+					if d < 0 {
+						break
+					}
+					v = v*16 + d
+				}
+				if n == 0 {
+					result.WriteByte('x')
+				} else {
+					result.WriteByte(byte(v))
+					i += n
+				}
+			case '0', '1', '2', '3', '4', '5', '6', '7':
+				// Octal \N, \NN or \NNN
+				v, n := 0, 0
+				for ; n < 3 && i+n < len(s) && s[i+n] >= '0' && s[i+n] <= '7'; n++ {
+					v = v*8 + int(s[i+n]-'0')
+				}
+				result.WriteByte(byte(v))
+				i += n - 1
 			default:
 				// \\, \", \', \{, \} and unknown escapes keep the escaped character
 				result.WriteByte(s[i])
@@ -180,6 +208,19 @@ func processEscapeSequences(s string) string {
 		}
 	}
 	return result.String()
+}
+
+// unhex returns the value of the hex digit c, or -1
+func unhex(c byte) int {
+	switch {
+	case c >= '0' && c <= '9':
+		return int(c - '0')
+	case c >= 'a' && c <= 'f':
+		return int(c-'a') + 10
+	case c >= 'A' && c <= 'F':
+		return int(c-'A') + 10
+	}
+	return -1
 }
 
 // Parse the outer level of a template (text, print tags, blocks)
