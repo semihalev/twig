@@ -334,3 +334,21 @@ func TestIntegerArithmetic(t *testing.T) {
 		}
 	}
 }
+
+// import and from take the macros of a template without rendering it, as
+// Twig: its output, its errors and its parent do not matter
+func TestImportDoesNotRender(t *testing.T) {
+	engine := New()
+	engine.RegisterLoader(NewArrayLoader(map[string]string{
+		"forms": `{{ missing_function() }}{% extends 'nope' %}` +
+			`{% macro input(n) %}<{{ n }}>{{ _self.label(n) }}{% endmacro %}` +
+			`{% macro label(n) %}[{{ n }}]{% endmacro %}`,
+		"import": `{% import 'forms' as f %}{{ f.input('a') }}`,
+		"from":   `{% from 'forms' import input as i, label %}{{ i('b') }}{{ label('c') }}`,
+	}))
+	for name, want := range map[string]string{"import": "<a>[a]", "from": "<b>[b][c]"} {
+		if got, err := engine.Render(name, nil); err != nil || got != want {
+			t.Errorf("%s: got %q, %v, want %q", name, got, err, want)
+		}
+	}
+}

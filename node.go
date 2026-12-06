@@ -984,23 +984,17 @@ func importedMacros(ctx *RenderContext, templateNode Node) (map[string]Node, str
 		return nil, "", err
 	}
 
-	// Create a new context for the imported template
-	importCtx := NewRenderContext(ctx.env, nil, ctx.engine)
-	// Set the template as the lastLoadedTemplate for relative path resolution
-	importCtx.lastLoadedTemplate = template
-
-	// Ensure context is released even in error paths
-	defer importCtx.Release()
-
-	// Render the imported template to capture its macros
-	err = template.nodes.Render(io.Discard, importCtx)
-	if err != nil {
-		return nil, "", err
+	// Its top-level macros, as Twig: the template is not rendered
+	root, ok := template.nodes.(*RootNode)
+	if !ok {
+		return macros, templateName, nil
 	}
-
-	// Copy them: Release clears the import context's map
-	for name, macro := range importCtx.macros {
-		macros[name] = macro
+	for name, m := range root.templateMacros() {
+		// A macro's _self is the template that defines it
+		if macro := m.(*MacroNode); macro.template.Load() != template {
+			macro.template.Store(template)
+		}
+		macros[name] = m
 	}
 	return macros, templateName, nil
 }
