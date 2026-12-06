@@ -112,6 +112,9 @@ func ReleaseSetNode(node *SetNode) {
 	}
 	node.name = ""
 	node.value = nil
+	node.names = nil
+	node.values = nil
+	node.body = nil
 	SetNodePool.Put(node)
 }
 

@@ -6,13 +6,42 @@ func (p *Parser) parseSet(parser *Parser) (Node, error) {
 	// Get the line number of the set token
 	setLine := parser.tokens[parser.tokenIndex-2].Line
 
-	// Get the variable name
-	if parser.tokenIndex >= len(parser.tokens) || parser.tokens[parser.tokenIndex].Type != TOKEN_NAME {
-		return nil, fmt.Errorf("expected variable name after set at line %d", setLine)
+	// Get the variable names: {% set a, b = ... %}
+	var names []string
+	for {
+		if parser.tokenIndex >= len(parser.tokens) || parser.tokens[parser.tokenIndex].Type != TOKEN_NAME {
+			return nil, fmt.Errorf("expected variable name after set at line %d", setLine)
+		}
+		names = append(names, parser.tokens[parser.tokenIndex].Value)
+		parser.tokenIndex++
+		if !parser.isPunct(",") {
+			break
+		}
+		parser.tokenIndex++
 	}
 
-	varName := parser.tokens[parser.tokenIndex].Value
-	parser.tokenIndex++
+	// Block form: {% set x %}...{% endset %}
+	if len(names) == 1 && parser.tokenIndex < len(parser.tokens) && isBlockEndToken(parser.tokens[parser.tokenIndex].Type) {
+		parser.tokenIndex++
+		body, err := parser.parseOuterTemplate()
+		if err != nil {
+			return nil, err
+		}
+		if parser.tokenIndex+2 >= len(parser.tokens) ||
+			!isBlockStartToken(parser.tokens[parser.tokenIndex].Type) ||
+			parser.tokens[parser.tokenIndex+1].Type != TOKEN_NAME ||
+			parser.tokens[parser.tokenIndex+1].Value != "endset" ||
+			!isBlockEndToken(parser.tokens[parser.tokenIndex+2].Type) {
+			return nil, fmt.Errorf("missing endset tag for set at line %d", setLine)
+		}
+		parser.tokenIndex += 3
+		node := NewSetNode(names[0], nil, setLine)
+		node.body = body
+		if node.body == nil {
+			node.body = []Node{}
+		}
+		return node, nil
+	}
 
 	// Expect '='
 	if parser.tokenIndex >= len(parser.tokens) ||
@@ -22,30 +51,21 @@ func (p *Parser) parseSet(parser *Parser) (Node, error) {
 	}
 	parser.tokenIndex++
 
-	// Parse the value expression
-	valueExpr, err := parser.parseExpression()
-	if err != nil {
-		return nil, err
-	}
-
-	// For expressions like 5 + 10, we need to parse both sides and make a binary node
-	// Check if there's an operator after the first token
-	if parser.tokenIndex < len(parser.tokens) &&
-		parser.tokens[parser.tokenIndex].Type == TOKEN_OPERATOR &&
-		parser.tokens[parser.tokenIndex].Value != "=" {
-
-		// Get the operator
-		operator := parser.tokens[parser.tokenIndex].Value
-		parser.tokenIndex++
-
-		// Parse the right side
-		rightExpr, err := parser.parseExpression()
+	// Parse the value expressions
+	var values []Node
+	for {
+		value, err := parser.parseExpression()
 		if err != nil {
 			return nil, err
 		}
-
-		// Create a binary node
-		valueExpr = NewBinaryNode(operator, valueExpr, rightExpr, setLine)
+		values = append(values, value)
+		if !parser.isPunct(",") {
+			break
+		}
+		parser.tokenIndex++
+	}
+	if len(values) != len(names) {
+		return nil, fmt.Errorf("when using set, you must have the same number of variables and assignments at line %d", setLine)
 	}
 
 	// Expect the block end token
@@ -54,8 +74,11 @@ func (p *Parser) parseSet(parser *Parser) (Node, error) {
 	}
 	parser.tokenIndex++
 
-	// Create the set node
-	setNode := NewSetNode(varName, valueExpr, setLine)
-
-	return setNode, nil
+	if len(names) == 1 {
+		return NewSetNode(names[0], values[0], setLine), nil
+	}
+	node := NewSetNode("", nil, setLine)
+	node.names = names
+	node.values = values
+	return node, nil
 }

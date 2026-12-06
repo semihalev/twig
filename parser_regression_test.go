@@ -24,6 +24,7 @@ func TestParserExpressions(t *testing.T) {
 	ctx := map[string]interface{}{
 		"name": "bob",
 		"arr":  []int{1, 2},
+		"grid": [][]string{{"a", "b"}, {"c", "d"}},
 		"obj":  map[string]interface{}{"items": []map[string]interface{}{{"name": "x"}}},
 	}
 	cases := []struct{ tpl, want string }{
@@ -60,6 +61,21 @@ func TestParserExpressions(t *testing.T) {
 		{`{{ "a}}b" }}`, "a}}b"},
 		{`{{ 'it\'s' }}`, "it's"},
 		{`{{ 5 % 3 }}`, "2"},
+		// Numeric attributes and slices
+		{`{{ arr.1 }}`, "2"},
+		{`{{ grid.1.0 }}`, "c"},
+		{`{{ 'abcd'[1:2] }}`, "bc"},
+		{`{{ 'abcd'[:2] }}`, "ab"},
+		{`{{ 'abcd'[2:] }}`, "cd"},
+		{`{{ [1, 2, 3][1:]|join(',') }}`, "2,3"},
+		{`{{ arr[true ? 0 : 1] }}`, "1"},
+		// Set forms
+		{`{% set a, b = 1, 'x' ~ 2 %}{{ a }}{{ b }}`, "1x2"},
+		{`{% set a, b = 1, 2 %}{% set a, b = b, a %}{{ a }}{{ b }}`, "21"},
+		{`{% set x %}hi {{ name }}{% endset %}{{ x|upper }}`, "HI BOB"},
+		{`{%- set x -%} y {%- endset -%}[{{ x }}]`, "[y]"},
+		{`{% set x %}{% endset %}[{{ x }}]`, "[]"},
+		{`{% set x = 5 + 10 %}{{ x }}`, "15"},
 	}
 	for _, c := range cases {
 		if got := renderString(t, c.tpl, ctx); got != c.want {
@@ -142,6 +158,8 @@ func TestParserErrors(t *testing.T) {
 		{"line1\n{{ a + }}", "line 2"},
 		{"{{ a b }}", `found "b"`},
 		{"{{ 42.field }}", "no attributes"},
+		{"{% set a, b = 1 %}", "same number"},
+		{"{% set x %}hi", "missing endset"},
 	}
 	for _, c := range cases {
 		p := &Parser{}

@@ -101,7 +101,7 @@ func init() {
 func isEndTagName(name string) bool {
 	switch name {
 	case "endif", "endfor", "endblock", "endmacro", "else", "elseif",
-		"endspaceless", "endapply", "endverbatim":
+		"endspaceless", "endapply", "endverbatim", "endset":
 		return true
 	}
 	return false
@@ -617,6 +617,15 @@ func (p *Parser) parsePostfix(node Node) (Node, error) {
 				}
 			}
 			p.tokenIndex++
+			if p.tokenIndex < len(p.tokens) && p.tokens[p.tokenIndex].Type == TOKEN_NUMBER {
+				// arr.1 (and arr.1.2, which the tokenizer reads as one number)
+				num := p.tokens[p.tokenIndex]
+				p.tokenIndex++
+				for _, part := range strings.Split(num.Value, ".") {
+					node = NewGetAttrNode(node, NewLiteralNode(part, num.Line), token.Line)
+				}
+				continue
+			}
 			if p.tokenIndex >= len(p.tokens) || p.tokens[p.tokenIndex].Type != TOKEN_NAME {
 				return nil, fmt.Errorf("expected attribute name at line %d, found %s", token.Line, p.describeToken())
 			}
@@ -638,14 +647,40 @@ func (p *Parser) parsePostfix(node Node) (Node, error) {
 
 		case "[":
 			p.tokenIndex++
-			index, err := p.parseExpression()
-			if err != nil {
+
+			// x[a:b] is x|slice(a, b), with b a length as in Twig
+			var start Node
+			if !p.isPunct(":") {
+				index, err := p.parseExpression()
+				if err != nil {
+					return nil, err
+				}
+				if !p.isPunct(":") {
+					if err := p.expectPunct("]", "after array index", token.Line); err != nil {
+						return nil, err
+					}
+					node = NewGetItemNode(node, index, token.Line)
+					continue
+				}
+				start = index
+			}
+			p.tokenIndex++ // Skip ":"
+
+			if start == nil {
+				start = NewLiteralNode(0, token.Line)
+			}
+			args := []Node{start}
+			if !p.isPunct("]") {
+				length, err := p.parseExpression()
+				if err != nil {
+					return nil, err
+				}
+				args = append(args, length)
+			}
+			if err := p.expectPunct("]", "after slice", token.Line); err != nil {
 				return nil, err
 			}
-			if err := p.expectPunct("]", "after array index", token.Line); err != nil {
-				return nil, err
-			}
-			node = NewGetItemNode(node, index, token.Line)
+			node = NewFilterNode(node, "slice", args, token.Line)
 
 		case "|":
 			p.tokenIndex++

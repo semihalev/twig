@@ -781,6 +781,13 @@ type SetNode struct {
 	name  string
 	value Node
 	line  int
+
+	// {% set a, b = 1, 2 %}: all values are evaluated before any is assigned
+	names  []string
+	values []Node
+
+	// {% set x %}...{% endset %}: name is assigned the rendered body
+	body []Node
 }
 
 func (n *SetNode) Type() NodeType {
@@ -798,6 +805,32 @@ func (n *SetNode) Release() {
 
 // Render renders the set node
 func (n *SetNode) Render(w io.Writer, ctx *RenderContext) error {
+	if n.body != nil {
+		var buf bytes.Buffer
+		for _, node := range n.body {
+			if err := node.Render(&buf, ctx); err != nil {
+				return err
+			}
+		}
+		ctx.SetVariable(n.name, buf.String())
+		return nil
+	}
+
+	if n.names != nil {
+		vals := make([]interface{}, len(n.values))
+		for i, v := range n.values {
+			val, err := ctx.EvaluateExpression(v)
+			if err != nil {
+				return err
+			}
+			vals[i] = val
+		}
+		for i, name := range n.names {
+			ctx.SetVariable(name, vals[i])
+		}
+		return nil
+	}
+
 	// Evaluate the value
 	value, err := ctx.EvaluateExpression(n.value)
 	if err != nil {
