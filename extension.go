@@ -1888,11 +1888,29 @@ func formatPHPDate(t time.Time, format string) string {
 			b.WriteString(t.Format("2006"))
 		case 'y':
 			b.WriteString(t.Format("06"))
+		case 'x', 'X':
+			y := t.Year()
+			if y < 0 {
+				b.WriteByte('-')
+				y = -y
+			} else if c == 'X' || y >= 10000 {
+				b.WriteByte('+')
+			}
+			s := strconv.Itoa(y)
+			b.WriteString(strings.Repeat("0", 4-min(len(s), 4)) + s)
 		// Time
 		case 'a':
 			b.WriteString(t.Format("pm"))
 		case 'A':
 			b.WriteString(t.Format("PM"))
+		case 'B':
+			// Swatch Internet time, as PHP: beats of the day in UTC+1
+			beat := (t.Unix()%86400 + 3600) * 10 / 864
+			for beat < 0 {
+				beat += 1000
+			}
+			s := strconv.FormatInt(beat%1000, 10)
+			b.WriteString(strings.Repeat("0", 3-len(s)) + s)
 		case 'g':
 			b.WriteString(t.Format("3"))
 		case 'G':
@@ -1922,6 +1940,8 @@ func formatPHPDate(t time.Time, format string) string {
 			b.WriteString(t.Format("-0700"))
 		case 'P':
 			b.WriteString(t.Format("-07:00"))
+		case 'p':
+			b.WriteString(t.Format("Z07:00"))
 		case 'T':
 			b.WriteString(t.Format("MST"))
 		case 'Z':
