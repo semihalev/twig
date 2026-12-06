@@ -47,6 +47,7 @@ Templates written for Twig now render the same output here:
 - `}}` closing a hash inside `{{ }}` no longer ends the tag: `{{ {a: {b: 1}}|length }}` and `{{ include('x', {v: {w: 1}}) }}` parse.
 - In a child template, top-level `import`, `from`, `set` and `macro` tags run before the parent renders, so its blocks see them; `_self` and relative paths in its blocks are the child's, not the parent's.
 - `_self` and relative paths in a macro are those of the template that defines it: an imported macro calling `_self.other()` failed with `function 'other' not found`.
+- A variable or macro argument named like a macro (`{% macro input(label) %}{{ label }}` next to a macro `label`) is the variable; it printed the macro.
 - `format` follows PHP's `sprintf`: `'%s-%s'|format(1, 2)` is `1-2` (printed `%!s(int=1)`), `%d` converts strings, booleans print as `1`/empty, positional (`%2$s`) and custom padding (`%'*5d`) directives work, too few arguments is an error.
 
 ## New Features

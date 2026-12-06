@@ -366,23 +366,28 @@ func TestMacroScope(t *testing.T) {
 		"forms": `{% macro input(n) %}<{{ n }}>{% endmacro %}`,
 		"lib": `{% import 'forms' as forms %}{% from 'forms' import input as inp %}` +
 			`{% macro wrap(n) %}{{ forms.input(n) }}{{ inp(n) }}{{ g ?? 'none' }}{% endmacro %}`,
-		"vars":   `{% set g = 1 %}{% macro m(a) %}{{ a }}|{{ g ?? 'undef' }}|{{ site }}|{{ v ?? 'undef' }}{% endmacro %}{{ _self.m(2) }}`,
-		"import": `{% import 'forms' as forms %}{% macro m() %}{{ forms.input('x') }}{% endmacro %}{{ _self.m() }}`,
-		"from":   `{% from 'forms' import input %}{% macro m() %}{{ input('y') }}{% endmacro %}{{ _self.m() }}`,
-		"other":  `{% import 'lib' as lib %}{% set g = 'caller' %}{{ lib.wrap('z') }}`,
-		"arg":    `{% import 'forms' as forms %}{% macro m(forms) %}{{ forms }}{{ missing ?? '-' }}{{ forms }}{% endmacro %}{{ _self.m('P') }}`,
-		"set":    `{% macro m(a) %}{% set a = a ~ '!' %}{{ a }}{% endmacro %}{% set a = 'outer' %}{{ _self.m('in') }}{{ a }}`,
+		"vars":    `{% set g = 1 %}{% macro m(a) %}{{ a }}|{{ g ?? 'undef' }}|{{ site }}|{{ v ?? 'undef' }}{% endmacro %}{{ _self.m(2) }}`,
+		"import":  `{% import 'forms' as forms %}{% macro m() %}{{ forms.input('x') }}{% endmacro %}{{ _self.m() }}`,
+		"from":    `{% from 'forms' import input %}{% macro m() %}{{ input('y') }}{% endmacro %}{{ _self.m() }}`,
+		"other":   `{% import 'lib' as lib %}{% set g = 'caller' %}{{ lib.wrap('z') }}`,
+		"arg":     `{% import 'forms' as forms %}{% macro m(forms) %}{{ forms }}{{ missing ?? '-' }}{{ forms }}{% endmacro %}{{ _self.m('P') }}`,
+		"fromarg": `{% from 'forms' import input, input as i %}{% macro m(input, i) %}{{ missing ?? '-' }}{{ input }}-{{ i }}{% endmacro %}{{ _self.m('Q', 'R') }}`,
+		"self": `{% macro label(t) %}[{{ t }}]{% endmacro %}{% macro input(label) %}{{ label }}{% endmacro %}` +
+			`{{ _self.input('L') }} {% set label = 'top' %}{{ label }}`,
+		"set": `{% macro m(a) %}{% set a = a ~ '!' %}{{ a }}{% endmacro %}{% set a = 'outer' %}{{ _self.m('in') }}{{ a }}`,
 		"loop": `{% import 'forms' as forms %}{% from 'forms' import input %}` +
 			`{% macro m() %}{% for i in 1..2 %}{{ forms.input(i) }}{% endfor %}{{ forms.input('e') }}{{ input('f') }}{% endmacro %}{{ _self.m() }}`,
 	}))
 	for name, want := range map[string]string{
-		"vars":   "2|undef|S|undef",
-		"import": "<x>",
-		"from":   "<y>",
-		"other":  "<z><z>none",
-		"arg":    "P-P",
-		"set":    "in!outer",
-		"loop":   "<1><2><e><f>",
+		"vars":    "2|undef|S|undef",
+		"import":  "<x>",
+		"from":    "<y>",
+		"other":   "<z><z>none",
+		"arg":     "P-P",
+		"fromarg": "-Q-R",
+		"self":    "L top",
+		"set":     "in!outer",
+		"loop":    "<1><2><e><f>",
 	} {
 		if got, err := engine.Render(name, map[string]interface{}{"v": "V"}); err != nil || got != want {
 			t.Errorf("%s: got %q, %v, want %q", name, got, err, want)

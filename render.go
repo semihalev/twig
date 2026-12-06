@@ -432,13 +432,15 @@ func (ctx *RenderContext) EvaluateExpression(node Node) (interface{}, error) {
 		return namedArg{n.name, value}, nil
 
 	case *VariableNode:
-		// Check if it's a macro first
+		// A variable first: a macro argument or a set variable named like
+		// a macro is the variable
+		if value, ok := ctx.lookup(n.name); ok {
+			return value, nil
+		}
 		if macro, ok := ctx.GetMacro(n.name); ok {
 			return macro, nil
 		}
-
-		// Otherwise, look up variable
-		return ctx.GetVariable(n.name)
+		return nil, nil // Undefined is null, as GetVariable
 
 	case *GetAttrNode:
 		obj, err := ctx.EvaluateExpression(n.node)
