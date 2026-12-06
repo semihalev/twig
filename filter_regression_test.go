@@ -324,6 +324,13 @@ func TestDateModify(t *testing.T) {
 		{`{{ 'tomorrow'|date('Y-m-d') }}`, tomorrow},
 		{`{{ '2020-01-31 +1 day'|date('Y-m-d') }}`, "2020-02-01"},
 		{`{{ '2020-01-31 10:00 noon'|date('Y-m-d H:i') }}`, "2020-01-31 12:00"},
+		// 2020-01-15 is a Wednesday
+		{`{{ '2020-01-15 10:30'|date_modify('next monday')|date('Y-m-d H:i') }}`, "2020-01-20 00:00"},
+		{`{{ '2020-01-15'|date_modify('monday')|date('Y-m-d') }} {{ '2020-01-15 10:30'|date_modify('Wednesday')|date('Y-m-d H:i') }}`, "2020-01-20 2020-01-15 00:00"},
+		{`{{ '2020-01-15'|date_modify('next wed')|date('Y-m-d') }} {{ '2020-01-15'|date_modify('last wednesday')|date('Y-m-d') }} {{ '2020-01-15'|date_modify('previous fri')|date('Y-m-d') }}`, "2020-01-22 2020-01-08 2020-01-10"},
+		{`{{ '2020-01-15 10:30'|date_modify('next month')|date('Y-m-d H:i') }} {{ '2020-01-15'|date_modify('last year')|date('Y-m-d') }} {{ '2020-01-15'|date_modify('last day')|date('Y-m-d') }}`, "2020-02-15 10:30 2019-01-15 2020-01-14"},
+		{`{{ '2020-01-31 10:30'|date_modify('last day of next month')|date('Y-m-d H:i') }} {{ '2020-01-31'|date_modify('first day of next month')|date('Y-m-d') }} {{ '2020-01-15'|date_modify('last day of this month')|date('Y-m-d') }}`, "2020-02-29 10:30 2020-02-01 2020-01-31"},
+		{`{{ '2020-01-15 next monday'|date('Y-m-d') }}`, "2020-01-20"},
 	}
 	for _, c := range cases {
 		engine := New()
@@ -338,7 +345,7 @@ func TestDateModify(t *testing.T) {
 		}
 	}
 
-	for _, src := range []string{`{{ 'now'|date_modify('+1 parsec') }}`, `{{ 'now'|date_modify('+1') }}`, `{{ 'soon'|date('Y') }}`, `{{ '2020-01-31 soon'|date('Y') }}`} {
+	for _, src := range []string{`{{ 'now'|date_modify('+1 parsec') }}`, `{{ 'now'|date_modify('+1') }}`, `{{ 'soon'|date('Y') }}`, `{{ '2020-01-31 soon'|date('Y') }}`, `{{ 'now'|date_modify('next parsec') }}`, `{{ 'now'|date_modify('next') }}`} {
 		engine := New()
 		engine.RegisterString("t", src)
 		if _, err := engine.Render("t", nil); err == nil {

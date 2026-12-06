@@ -633,8 +633,81 @@ func modifyDate(t time.Time, s string) (time.Time, bool) {
 	midnight := func(t time.Time) time.Time {
 		return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, t.Location())
 	}
+	add := func(n int, unit string) bool {
+		switch strings.TrimSuffix(unit, "s") {
+		case "sec", "second":
+			t = t.Add(time.Duration(n) * time.Second)
+		case "min", "minute":
+			t = t.Add(time.Duration(n) * time.Minute)
+		case "hour":
+			t = t.Add(time.Duration(n) * time.Hour)
+		case "day":
+			t = t.AddDate(0, 0, n)
+		case "week":
+			t = t.AddDate(0, 0, 7*n)
+		case "fortnight":
+			t = t.AddDate(0, 0, 14*n)
+		case "month":
+			t = t.AddDate(0, n, 0)
+		case "year":
+			t = t.AddDate(n, 0, 0)
+		default:
+			return false
+		}
+		return true
+	}
+	// A weekday moves to its next day, today included, at midnight; with
+	// next, after today; with last or previous, before today
+	weekday := func(rel, name string) bool {
+		w, ok := weekdays[name]
+		if !ok {
+			return false
+		}
+		t = midnight(t)
+		if rel == "last" || rel == "previous" {
+			d := (int(t.Weekday()) - int(w) + 7) % 7
+			if d == 0 {
+				d = 7
+			}
+			t = t.AddDate(0, 0, -d)
+			return true
+		}
+		d := (int(w) - int(t.Weekday()) + 7) % 7
+		if d == 0 && rel == "next" {
+			d = 7
+		}
+		t = t.AddDate(0, 0, d)
+		return true
+	}
+
+	// "first day of" and "last day of" the month that the rest gives: the
+	// months are added from its first day, so that they do not overflow
+	dayOf := ""
+	for i := 0; i+2 < len(fields); i++ {
+		if (fields[i] == "first" || fields[i] == "last") && fields[i+1] == "day" && fields[i+2] == "of" {
+			dayOf = fields[i]
+			fields = append(fields[:i:i], fields[i+3:]...)
+			t = time.Date(t.Year(), t.Month(), 1, t.Hour(), t.Minute(), t.Second(), t.Nanosecond(), t.Location())
+			break
+		}
+	}
+
 	for i := 0; i < len(fields); i++ {
 		switch f := fields[i]; f {
+		case "next", "last", "previous", "this":
+			if i++; i == len(fields) {
+				return t, false
+			}
+			n := 0
+			switch f {
+			case "next":
+				n = 1
+			case "last", "previous":
+				n = -1
+			}
+			if !weekday(f, fields[i]) && !add(n, fields[i]) {
+				return t, false
+			}
 		case "now":
 		case "today", "midnight":
 			t = midnight(t)
@@ -645,6 +718,9 @@ func modifyDate(t time.Time, s string) (time.Time, bool) {
 		case "yesterday":
 			t = midnight(t).AddDate(0, 0, -1)
 		default:
+			if weekday("", f) {
+				continue
+			}
 			// A number, maybe signed, and its unit: "+1 day" or "+1day"
 			end := 0
 			if end < len(f) && (f[end] == '+' || f[end] == '-') {
@@ -668,29 +744,26 @@ func modifyDate(t time.Time, s string) (time.Time, bool) {
 				n = -n
 				i++
 			}
-			switch strings.TrimSuffix(unit, "s") {
-			case "sec", "second":
-				t = t.Add(time.Duration(n) * time.Second)
-			case "min", "minute":
-				t = t.Add(time.Duration(n) * time.Minute)
-			case "hour":
-				t = t.Add(time.Duration(n) * time.Hour)
-			case "day":
-				t = t.AddDate(0, 0, n)
-			case "week":
-				t = t.AddDate(0, 0, 7*n)
-			case "fortnight":
-				t = t.AddDate(0, 0, 14*n)
-			case "month":
-				t = t.AddDate(0, n, 0)
-			case "year":
-				t = t.AddDate(n, 0, 0)
-			default:
+			if !add(n, unit) {
 				return t, false
 			}
 		}
 	}
+	if dayOf == "last" {
+		t = t.AddDate(0, 1, -1)
+	}
 	return t, true
+}
+
+// weekdays are the names of the days of the week in relative dates
+var weekdays = map[string]time.Weekday{
+	"sun": time.Sunday, "sunday": time.Sunday,
+	"mon": time.Monday, "monday": time.Monday,
+	"tue": time.Tuesday, "tuesday": time.Tuesday,
+	"wed": time.Wednesday, "wednesday": time.Wednesday,
+	"thu": time.Thursday, "thursday": time.Thursday,
+	"fri": time.Friday, "friday": time.Friday,
+	"sat": time.Saturday, "saturday": time.Saturday,
 }
 
 func (e *CoreExtension) filterUrlEncode(value interface{}, args ...interface{}) (interface{}, error) {

@@ -62,7 +62,7 @@ Templates written for Twig now render the same output here:
 - `extends`, `include`, `embed` and `include()` take a list of templates (`{% include ['custom.twig', 'default.twig'] %}`): the first that exists is used.
 - `join` of a hash joins its values, in key order.
 - `batch(size, fill, preserve_keys)` and `column(name, index)` filters, as in Twig.
-- `date_modify` filter, and relative dates in `date` and `date()` (`'+1 day'`, `'-2 weeks 3 hours'`, `'1 month ago'`, `'tomorrow'`, `'noon'`, `'2020-01-31 +1 day'`): PHP's common relative formats.
+- `date_modify` filter, and relative dates in `date` and `date()` (`'+1 day'`, `'-2 weeks 3 hours'`, `'1 month ago'`, `'tomorrow'`, `'noon'`, `'2020-01-31 +1 day'`, `'next monday'`, `'last friday'`, `'next month'`, `'last day of next month'`): PHP's common relative formats.
 - Tags: `{% use 'blocks.twig' [with a as b] %}` (horizontal reuse: the template takes the other's blocks; its own ones override them and reach them with `parent()`), `{% embed %}`, `{% with %}`, the short block form `{% block title page_title|title %}`, `{% guard function|filter|test name %}...{% else %}...{% endguard %}`, `{% set %}` with several names (`set a, b = 1, 2`) and the block form (`{% set x %}...{% endset %}`); `{% flush %}`, `{% deprecated %}` and `{% types %}` are accepted and render nothing.
 - The `~` whitespace modifier (`{{~ x ~}}`, `{%~ if a ~%}`, `{#~ c ~#}`) trims spaces and tabs around a tag but not newlines.
 - String interpolation: `"Hello #{name}!"`.
