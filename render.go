@@ -1144,12 +1144,14 @@ func resolveAttribute(t reflect.Type, attr string) attributeCacheEntry {
 		}
 	}
 
+	// A method that needs arguments is found too: called without them it is
+	// an error, as Twig's ArgumentCountError
 	ptr := reflect.PointerTo(t)
 	for _, name := range [...]string{attr, upper, "Get" + upper, "Is" + upper, "Has" + upper} {
-		if m, ok := t.MethodByName(name); ok && m.Type.NumIn() == 1 && m.Type.NumOut() > 0 {
+		if m, ok := t.MethodByName(name); ok && m.Type.NumOut() > 0 {
 			return attributeCacheEntry{kind: attrMethod, method: m.Index}
 		}
-		if m, ok := ptr.MethodByName(name); ok && m.Type.NumIn() == 1 && m.Type.NumOut() > 0 {
+		if m, ok := ptr.MethodByName(name); ok && m.Type.NumOut() > 0 {
 			return attributeCacheEntry{kind: attrPtrMethod, method: m.Index}
 		}
 	}
@@ -1278,13 +1280,9 @@ func (ctx *RenderContext) attrDefined(obj interface{}, attrName string) bool {
 		return err == nil && v != nil
 	}
 
-	// For other types, the attribute is there and reading it
-	// gives no error
-	if !attributeExists(obj, attrName) {
-		return false
-	}
-	_, err := ctx.getAttribute(obj, attrName)
-	return err == nil
+	// For other types, the attribute is there: as Twig, a method is not
+	// called to find out
+	return attributeExists(obj, attrName)
 }
 
 // itemExists reports whether container has the item index, as PHP's

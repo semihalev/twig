@@ -299,6 +299,16 @@ func TestFormatAndAttribute(t *testing.T) {
 			t.Errorf("%s: want an error, got %q", src, got)
 		}
 	}
+	// A method that needs arguments, read without them, is an error, as
+	// Twig's ArgumentCountError; it is defined
+	engine.RegisterString("t", `{{ obj.greet }}`)
+	if _, err := engine.Render("t", ctx); err == nil || !strings.Contains(err.Error(), "method expects 1 arguments, got 0") {
+		t.Errorf("obj.greet: want an argument count error, got %v", err)
+	}
+	engine.RegisterString("t", `{{ obj.greet is defined ? 'y' : 'n' }}{{ obj.greet('hi') }}`)
+	if got, err := engine.Render("t", ctx); err != nil || got != "yhi Ali" {
+		t.Errorf("obj.greet: got %q, %v", got, err)
+	}
 	// ...but not a macro imported under a core name, nor a filter or function Go code replaced
 	own := New()
 	own.AddFunction("cycle", func(args ...interface{}) (interface{}, error) { return "C", nil })
