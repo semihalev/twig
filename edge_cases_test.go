@@ -243,7 +243,7 @@ func TestErrorConditions(t *testing.T) {
 			name:        "Array out of bounds",
 			source:      "{{ [1, 2, 3][10] }}",
 			context:     nil,
-			shouldError: true,
+			shouldError: false, // null, as in Twig
 		},
 	}
 

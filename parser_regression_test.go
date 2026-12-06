@@ -908,6 +908,22 @@ func TestTitleAsPHP(t *testing.T) {
 	}
 }
 
+// A missing item of a sequence is null, as in Twig: not an error, and not
+// item 0 for a key that is not an index
+func TestMissingSequenceItem(t *testing.T) {
+	src := `[{{ s[5] }}{{ s[-1] }}{{ s['a'] }}{{ s['01'] }}{{ s[null] }}{{ s.5 }}]` +
+		`{{ s[-1] ?? 'none' }}|{{ s[3] is defined ? 'd' : 'nd' }}|{{ s['1'] }}{{ s[1.7] }}{{ s[true] }}{{ t[9] ?? 'none' }}`
+	e := New()
+	if err := e.RegisterString("t", src); err != nil {
+		t.Fatal(err)
+	}
+	ctx := map[string]interface{}{"s": []interface{}{1, 2, 3}, "t": []string{"x"}}
+	want := "[]none|nd|222none"
+	if got, err := e.Render("t", ctx); got != want || err != nil {
+		t.Errorf("got %q, %v, want %q", got, err, want)
+	}
+}
+
 // The wants are PHP 8's mb_strtoupper and mb_strtolower output
 func TestCaseAsPHP(t *testing.T) {
 	tests := []struct{ src, want string }{

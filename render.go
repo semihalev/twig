@@ -910,22 +910,34 @@ func resolveAttribute(t reflect.Type, attr string) attributeCacheEntry {
 	return attributeCacheEntry{kind: attrNone}
 }
 
+// seqIndex converts a key to a sequence index as PHP converts array keys:
+// 1.7 and true are 1 and '1' is 1, but 'a', '01' and null are no index
+func seqIndex(key interface{}) (int, bool) {
+	switch k := key.(type) {
+	case nil:
+		return 0, false
+	case string:
+		n, err := strconv.Atoi(k)
+		return n, err == nil && strconv.Itoa(n) == k
+	}
+	f, err := toFloat64(key)
+	return int(f), err == nil
+}
+
 // getItem gets an item from a container (array, slice, map) by index or key
 func (ctx *RenderContext) getItem(container, index interface{}) (interface{}, error) {
 	if container == nil {
 		return nil, nil
 	}
 
-	// Convert numeric indices to int for consistent handling
-	idx, _ := ctx.toNumber(index)
-	intIndex := int(idx)
+	// A missing item of a sequence is null, as in Twig
+	intIndex, isIndex := seqIndex(index)
 
 	// Handle different container types
 	switch c := container.(type) {
 	case []interface{}:
-		// Check bounds
-		if intIndex < 0 || intIndex >= len(c) {
-			return nil, fmt.Errorf("array index out of bounds: %d", intIndex)
+		if !isIndex || intIndex < 0 || intIndex >= len(c) {
+			return nil, nil
 		}
 		return c[intIndex], nil
 
@@ -951,9 +963,8 @@ func (ctx *RenderContext) getItem(container, index interface{}) (interface{}, er
 
 		switch v.Kind() {
 		case reflect.Slice, reflect.Array:
-			// Check bounds
-			if intIndex < 0 || intIndex >= v.Len() {
-				return nil, fmt.Errorf("array index out of bounds: %d", intIndex)
+			if !isIndex || intIndex < 0 || intIndex >= v.Len() {
+				return nil, nil
 			}
 			return v.Index(intIndex).Interface(), nil
 
