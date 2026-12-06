@@ -85,9 +85,26 @@ func TestUseTag(t *testing.T) {
 		}
 	}
 
+	// Twig's tags_use/parent_block3 fixture: "with foo" without an alias
+	// leaves foo out, as Twig sets the alias and then unsets the block
+	f := New()
+	for name, src := range map[string]string{
+		"index":           "{% use 'file2.html.twig' %}\n{% use 'file1.html.twig' with foo %}\n{% block foo %}\n    {{- parent() -}}\n    Content of foo (second override)\n{% endblock foo %}\n{% block bar %}\n    {{- parent() -}}\n    Content of bar (second override)\n{% endblock bar %}\n",
+		"file2.html.twig": "{% use 'file1.html.twig' %}\n{% block foo %}\n    {{- parent() -}}\n    Content of foo (first override)\n{% endblock foo %}\n{% block bar %}\n    {{- parent() -}}\n    Content of bar (first override)\n{% endblock bar %}\n",
+		"file1.html.twig": "{% block foo -%}\n    Content of foo\n{% endblock foo %}\n{% block bar -%}\n    Content of bar\n{% endblock bar %}\n",
+	} {
+		if err := f.RegisterString(name, src); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
+	want := "Content of foo\nContent of foo (first override)\nContent of foo (second override)\nContent of bar\nContent of bar (second override)\n"
+	if got, err := f.Render("index", nil); got != want || err != nil {
+		t.Errorf("parent_block3: got %q, %v, want %q", got, err, want)
+	}
+
 	for src, want := range map[string]string{
-		`{% use "blocks" with body %}`:                                  "expected 'block as alias'",
-		`{% use "blocks" with body as %}`:                               "expected 'block as alias'",
+		`{% use "blocks" with %}`:                                       "expected a block name in use",
+		`{% use "blocks" with body as %}`:                               "expected an alias after 'as' in use",
 		`{% use "blocks" x %}`:                                          "expected block end",
 		"\n{% if 1 %}{% use 'blocks' %}{% endif %}":                     "use must be a top-level tag at line 2",
 		`{% block a %}{% use 'blocks' %}{% endblock %}{% use 'more' %}`: "use must be a top-level tag at line 1",

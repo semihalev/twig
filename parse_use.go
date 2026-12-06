@@ -70,8 +70,10 @@ func (n *RootNode) usedBlocks(ctx *RenderContext, from *Template, blocks map[str
 			if !ok {
 				return fmt.Errorf("block %q is not defined in used template %q at line %d", block, ctx.ToString(name), use.line)
 			}
-			delete(used, block)
+			// As Twig: set the alias, then unset the block, so that
+			// "with foo" (foo as foo) leaves foo out
 			used[alias] = def
+			delete(used, block)
 		}
 		for block, def := range used {
 			blocks[block] = def
@@ -93,14 +95,22 @@ func (p *Parser) parseUse(parser *Parser) (Node, error) {
 		parser.tokenIndex++
 		node.aliases = make(map[string]string)
 		for {
-			if parser.tokenIndex+2 >= len(parser.tokens) ||
-				parser.tokens[parser.tokenIndex].Type != TOKEN_NAME ||
-				!(parser.tokens[parser.tokenIndex+1].Type == TOKEN_NAME && parser.tokens[parser.tokenIndex+1].Value == "as") ||
-				parser.tokens[parser.tokenIndex+2].Type != TOKEN_NAME {
-				return nil, fmt.Errorf("expected 'block as alias' in use at line %d, found %s", line, parser.describeToken())
+			// block, or block as alias, as Twig
+			if parser.tokenIndex >= len(parser.tokens) || parser.tokens[parser.tokenIndex].Type != TOKEN_NAME {
+				return nil, fmt.Errorf("expected a block name in use at line %d, found %s", line, parser.describeToken())
 			}
-			node.aliases[parser.tokens[parser.tokenIndex].Value] = parser.tokens[parser.tokenIndex+2].Value
-			parser.tokenIndex += 3
+			block := parser.tokens[parser.tokenIndex].Value
+			parser.tokenIndex++
+			alias := block
+			if parser.isName("as") {
+				parser.tokenIndex++
+				if parser.tokenIndex >= len(parser.tokens) || parser.tokens[parser.tokenIndex].Type != TOKEN_NAME {
+					return nil, fmt.Errorf("expected an alias after 'as' in use at line %d, found %s", line, parser.describeToken())
+				}
+				alias = parser.tokens[parser.tokenIndex].Value
+				parser.tokenIndex++
+			}
+			node.aliases[block] = alias
 			if !parser.isPunct(",") {
 				break
 			}
