@@ -88,6 +88,12 @@ func (p *Parser) Parse(source string) (Node, error) {
 	tokenizer.ApplyWhitespaceControl()
 
 	nodes, err := p.parseOuterTemplate()
+	// parseOuterTemplate stops before an end tag only for an enclosing
+	// block, and there is none at the top: the tag has no opening one
+	if err == nil && p.tokenIndex < len(p.tokens) && p.tokens[p.tokenIndex].Type != TOKEN_EOF {
+		tag := p.tokens[p.tokenIndex+1]
+		err = fmt.Errorf("unexpected %q tag at line %d", tag.Value, tag.Line)
+	}
 	p.tokens = nil
 	if err != nil {
 		return nil, fmt.Errorf("parsing error: %w", err)

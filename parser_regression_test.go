@@ -463,6 +463,11 @@ func TestInheritanceParseErrors(t *testing.T) {
 		"{% for i in [1] %}{% extends 'base' %}{% endfor %}":                                     "extends must be a top-level tag",
 		"{% embed 'base' %}{% extends 'base' %}{% endembed %}":                                   "multiple extends tags are forbidden",
 		"{% embed 'base' %}{% block b %}{% endblock %}{% block b %}{% endblock %}{% endembed %}": "block 'b'",
+		// An end tag without its opening one, as Twig (the rest was dropped)
+		"a\n{% endif %}b":                           `unexpected "endif" tag at line 2`,
+		"a{%- endfor -%}b":                          `unexpected "endfor" tag at line 1`,
+		"{% if 1 %}a{% endif %}{% else %}":          `unexpected "else" tag`,
+		"{% block a %}{% endblock %}{% endblock %}": `unexpected "endblock" tag`,
 	} {
 		_, err := New().ParseTemplate(src)
 		if err == nil || !strings.Contains(err.Error(), want) {
