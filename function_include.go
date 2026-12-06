@@ -19,7 +19,7 @@ func (ctx *RenderContext) callIncludeFunction(args []interface{}) (interface{}, 
 	ignoreMissing := len(args) > 3 && toBool(args[3])
 	sandboxed := len(args) > 4 && toBool(args[4])
 
-	template, err := ctx.engine.loadRelative(ctx.lastLoadedTemplate, ctx.ToString(args[0]))
+	template, err := ctx.loadTemplate(args[0])
 	if err != nil {
 		if ignoreMissing && errors.Is(err, ErrTemplateNotFound) {
 			return SafeString(""), nil

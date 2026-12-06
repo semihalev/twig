@@ -37,7 +37,7 @@ func (n *EmbedNode) Render(w io.Writer, ctx *RenderContext) error {
 		if ctx.engine == nil {
 			return fmt.Errorf("no template engine available to load embedded template: %v", name)
 		}
-		if _, err := ctx.engine.loadRelative(ctx.lastLoadedTemplate, ctx.ToString(name)); err != nil {
+		if _, err := ctx.loadTemplate(name); err != nil {
 			if errors.Is(err, ErrTemplateNotFound) {
 				return nil
 			}

@@ -529,7 +529,7 @@ func (n *ExtendsNode) Render(w io.Writer, ctx *RenderContext) error {
 	}
 
 	// Load the parent template, resolving relative paths against this one
-	parentTemplate, err := ctx.engine.loadRelative(ctx.lastLoadedTemplate, templateName)
+	parentTemplate, err := ctx.loadTemplate(templateExpr)
 	if err != nil {
 		return err
 	}
@@ -611,7 +611,7 @@ func (n *IncludeNode) Render(w io.Writer, ctx *RenderContext) error {
 	}
 
 	// Load the template, resolving relative paths against this one
-	template, err := ctx.engine.loadRelative(ctx.lastLoadedTemplate, templateName)
+	template, err := ctx.loadTemplate(templateExpr)
 	if err != nil {
 		if n.ignoreMissing && errors.Is(err, ErrTemplateNotFound) {
 			return nil

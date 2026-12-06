@@ -51,6 +51,7 @@ Templates written for Twig now render the same output here:
 
 - `attribute(object, name[, arguments])` function reads an attribute or calls a method by a dynamic name.
 - `include(template, variables, with_context, ignore_missing, sandboxed)` and `block(name[, template])` functions, as in Twig (`include()` used to report an error); `block('name') is defined` tells whether a block exists.
+- `extends`, `include`, `embed` and `include()` take a list of templates (`{% include ['custom.twig', 'default.twig'] %}`): the first that exists is used.
 - `join` of a hash joins its values, in key order.
 - Tags: `{% use 'blocks.twig' [with a as b] %}` (horizontal reuse: the template takes the other's blocks; its own ones override them and reach them with `parent()`), `{% embed %}`, `{% with %}`, `{% guard function|filter|test name %}...{% else %}...{% endguard %}`, `{% set %}` with several names (`set a, b = 1, 2`) and the block form (`{% set x %}...{% endset %}`); `{% flush %}`, `{% deprecated %}` and `{% types %}` are accepted and render nothing.
 - String interpolation: `"Hello #{name}!"`.

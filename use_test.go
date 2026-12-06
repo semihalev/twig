@@ -1,9 +1,43 @@
 package twig
 
 import (
+	"errors"
 	"strings"
 	"testing"
 )
+
+// extends, include, embed and include() take a list of templates: the
+// first that exists is used, as in Twig
+func TestTemplateLists(t *testing.T) {
+	e := New()
+	for name, src := range map[string]string{
+		"base":     `[{% block t %}B{% endblock %}]`,
+		"extends":  `{% extends ["nope", "base"] %}{% block t %}E{% endblock %}`,
+		"include":  `{% include ["nope", "base", "x"] %}`,
+		"func":     `{{ include(["nope", "base"]) }}`,
+		"embed":    `{% embed ["nope", "base"] %}{% block t %}M{% endblock %}{% endembed %}`,
+		"ignore":   `{% include ["nope", "nope2"] ignore missing %}ok`,
+		"embedign": `{% embed ["nope"] ignore missing %}{% endembed %}ok`,
+		"vars":     `{% include names %}`,
+		"none":     `{% include ["nope", "nope2"] %}`,
+	} {
+		if err := e.RegisterString(name, src); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
+	for name, want := range map[string]string{
+		"extends": "[E]", "include": "[B]", "func": "[B]", "embed": "[M]",
+		"ignore": "ok", "embedign": "ok", "vars": "[B]",
+	} {
+		got, err := e.Render(name, map[string]interface{}{"names": []string{"nope", "base"}})
+		if got != want || err != nil {
+			t.Errorf("%s: got %q, %v, want %q", name, got, err, want)
+		}
+	}
+	if _, err := e.Render("none", nil); !errors.Is(err, ErrTemplateNotFound) || !strings.Contains(err.Error(), "'nope', 'nope2'") {
+		t.Errorf("none: got %v", err)
+	}
+}
 
 func TestUseTag(t *testing.T) {
 	e := New()

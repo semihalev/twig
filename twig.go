@@ -312,6 +312,31 @@ func (e *Engine) loadRelative(from *Template, name string) (*Template, error) {
 	return template, err
 }
 
+// loadTemplate loads the template a template expression (extends, include,
+// embed) names, relative to the current one. A list names candidates, as
+// in Twig: the first that exists is loaded.
+func (ctx *RenderContext) loadTemplate(name interface{}) (*Template, error) {
+	var names []string
+	switch list := name.(type) {
+	case []string:
+		names = list
+	case []interface{}:
+		names = make([]string, len(list))
+		for i, item := range list {
+			names[i] = ctx.ToString(item)
+		}
+	default:
+		return ctx.engine.loadRelative(ctx.lastLoadedTemplate, ctx.ToString(name))
+	}
+	for _, candidate := range names {
+		template, err := ctx.engine.loadRelative(ctx.lastLoadedTemplate, candidate)
+		if err == nil || !errors.Is(err, ErrTemplateNotFound) {
+			return template, err
+		}
+	}
+	return nil, fmt.Errorf("%w: none of '%s'", ErrTemplateNotFound, strings.Join(names, "', '"))
+}
+
 // RegisterString registers a template from a string source
 func (e *Engine) RegisterString(name string, source string) error {
 	parser := &Parser{}
