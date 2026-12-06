@@ -389,8 +389,19 @@ func (t *ZeroAllocTokenizer) tokenize() ([]Token, error) {
 
 	src := t.source
 	pos := 0
+	// The ~ modifier ({{~ x ~}}, {%~ tag ~%}, {#~ c ~#}) trims spaces and
+	// tabs, not newlines, before or after the tag; lineTrim is set by a
+	// ~ at the end of the previous tag
+	const lineSpace = " \t\x00\x0B"
+	lineTrim := false
 
 	for pos < len(src) {
+		if lineTrim {
+			for pos < len(src) && strings.IndexByte(lineSpace, src[pos]) >= 0 {
+				pos++
+			}
+			lineTrim = false
+		}
 		tag := FindNextTag(src, pos)
 		if tag.Type == TAG_NONE {
 			t.addText(src[pos:])
@@ -405,10 +416,15 @@ func (t *ZeroAllocTokenizer) tokenize() ([]Token, error) {
 			continue
 		}
 
-		t.addText(src[pos:tag.Position])
+		contentStart := tag.Position + tag.Length
+		text := src[pos:tag.Position]
+		if contentStart < len(src) && src[contentStart] == '~' && tag.Type != TAG_VAR_TRIM && tag.Type != TAG_BLOCK_TRIM {
+			text = strings.TrimRight(text, lineSpace)
+			contentStart++
+		}
+		t.addText(text)
 
 		startLine := t.line
-		contentStart := tag.Position + tag.Length
 		endPos := findTagEnd(src, contentStart, tag.Type)
 		if endPos == -1 {
 			return nil, fmt.Errorf("unclosed %s tag at line %d", tagKind(tag.Type), startLine)
@@ -419,6 +435,9 @@ func (t *ZeroAllocTokenizer) tokenize() ([]Token, error) {
 		trimEnd := false
 		if tag.Type != TAG_COMMENT && len(content) > 0 && content[len(content)-1] == '-' {
 			trimEnd = true
+			content = content[:len(content)-1]
+		} else if len(content) > 0 && content[len(content)-1] == '~' {
+			lineTrim = true
 			content = content[:len(content)-1]
 		}
 
@@ -468,7 +487,15 @@ func (t *ZeroAllocTokenizer) tokenize() ([]Token, error) {
 			if end == -1 {
 				return nil, fmt.Errorf("unclosed verbatim tag at line %d", startLine)
 			}
-			t.addText(src[pos:end])
+			body := src[pos:end]
+			if lineTrim {
+				body = strings.TrimLeft(body, lineSpace)
+				lineTrim = false
+			}
+			if end+2 < len(src) && src[end+2] == '~' {
+				body = strings.TrimRight(body, lineSpace)
+			}
+			t.addText(body)
 			pos = end
 		}
 	}
@@ -563,7 +590,7 @@ func findEndVerbatim(source string, pos int) int {
 			if end == -1 {
 				return -1
 			}
-			name := strings.TrimSpace(strings.TrimSuffix(source[tag.Position+tag.Length:end], "-"))
+			name := strings.Trim(source[tag.Position+tag.Length:end], "-~ \t\r\n")
 			if name == "endverbatim" {
 				return tag.Position
 			}

@@ -55,6 +55,7 @@ Templates written for Twig now render the same output here:
 - `extends`, `include`, `embed` and `include()` take a list of templates (`{% include ['custom.twig', 'default.twig'] %}`): the first that exists is used.
 - `join` of a hash joins its values, in key order.
 - Tags: `{% use 'blocks.twig' [with a as b] %}` (horizontal reuse: the template takes the other's blocks; its own ones override them and reach them with `parent()`), `{% embed %}`, `{% with %}`, the short block form `{% block title page_title|title %}`, `{% guard function|filter|test name %}...{% else %}...{% endguard %}`, `{% set %}` with several names (`set a, b = 1, 2`) and the block form (`{% set x %}...{% endset %}`); `{% flush %}`, `{% deprecated %}` and `{% types %}` are accepted and render nothing.
+- The `~` whitespace modifier (`{{~ x ~}}`, `{%~ if a ~%}`, `{#~ c ~#}`) trims spaces and tabs around a tag but not newlines.
 - String interpolation: `"Hello #{name}!"`.
 - Arrow functions with the `map`, `filter`, `reduce` and `find` filters, `sort` with a comparator (`sort((a, b) => b <=> a)`), and `has some` / `has every` (`users has some u => u.admin`).
 - Operators `xor`, `<=>`, `b-and`, `b-or`, `b-xor`, and the spread operator in arrays and hashes (`[1, ...items]`, `{...defaults, a: 1}`) and in call arguments (`max(...items)`, `_self.m(...varargs)`; a hash gives a macro named arguments).
