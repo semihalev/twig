@@ -8,17 +8,17 @@ import (
 	"math"
 	"reflect"
 	"regexp"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
-	"time"
+	"sync/atomic"
 )
 
 // RenderContext holds the state during template rendering
 type RenderContext struct {
 	env                *Environment
-	context            map[string]interface{}
+	data               map[string]interface{} // Caller's variables, read only (never written to)
+	context            map[string]interface{} // Variables set while rendering; shadow data
 	blocks             map[string][]Node
 	parentBlocks       map[string][]Node // Original block content from parent templates
 	macros             map[string]Node
@@ -31,152 +31,82 @@ type RenderContext struct {
 	lastLoadedTemplate *Template  // The template that created this context (for resolving relative paths)
 }
 
-// contextMapPool is a pool for the maps used in RenderContext
-var contextMapPool = sync.Pool{
-	New: func() interface{} {
-		return make(map[string]interface{}, 16) // Pre-allocate with reasonable size
-	},
-}
-
-// blocksMapPool is a pool for the blocks map used in RenderContext
-var blocksMapPool = sync.Pool{
-	New: func() interface{} {
-		return make(map[string][]Node, 8) // Pre-allocate with reasonable size
-	},
-}
-
-// macrosMapPool is a pool for the macros map used in RenderContext
-var macrosMapPool = sync.Pool{
-	New: func() interface{} {
-		return make(map[string]Node, 8) // Pre-allocate with reasonable size
-	},
-}
-
-// renderContextPool is a sync.Pool for RenderContext objects
+// renderContextPool is a sync.Pool for RenderContext objects. A pooled
+// context keeps its (cleared) maps, so reusing it allocates nothing.
 var renderContextPool = sync.Pool{
 	New: func() interface{} {
 		return &RenderContext{
-			context:      contextMapPool.Get().(map[string]interface{}),
-			blocks:       blocksMapPool.Get().(map[string][]Node),
-			parentBlocks: blocksMapPool.Get().(map[string][]Node),
-			macros:       macrosMapPool.Get().(map[string]Node),
+			context:      make(map[string]interface{}, 8),
+			blocks:       make(map[string][]Node, 8),
+			parentBlocks: make(map[string][]Node, 8),
+			macros:       make(map[string]Node, 8),
 		}
 	},
 }
 
-// NewRenderContext gets a RenderContext from the pool and initializes it
+// NewRenderContext gets a RenderContext from the pool and initializes it.
+// The context map is used as is, never copied nor modified.
 func NewRenderContext(env *Environment, context map[string]interface{}, engine *Engine) *RenderContext {
 	ctx := renderContextPool.Get().(*RenderContext)
-
-	// Ensure all maps are initialized (should be from the pool)
-	if ctx.context == nil {
-		ctx.context = contextMapPool.Get().(map[string]interface{})
-	} else {
-		// Clear any existing data
-		for k := range ctx.context {
-			delete(ctx.context, k)
-		}
-	}
-
-	if ctx.blocks == nil {
-		ctx.blocks = blocksMapPool.Get().(map[string][]Node)
-	} else {
-		// Clear any existing data
-		for k := range ctx.blocks {
-			delete(ctx.blocks, k)
-		}
-	}
-
-	if ctx.parentBlocks == nil {
-		ctx.parentBlocks = blocksMapPool.Get().(map[string][]Node)
-	} else {
-		// Clear any existing data
-		for k := range ctx.parentBlocks {
-			delete(ctx.parentBlocks, k)
-		}
-	}
-
-	if ctx.macros == nil {
-		ctx.macros = macrosMapPool.Get().(map[string]Node)
-	} else {
-		// Clear any existing data
-		for k := range ctx.macros {
-			delete(ctx.macros, k)
-		}
-	}
-
-	// Set basic properties
 	ctx.env = env
 	ctx.engine = engine
-	ctx.extending = false
-	ctx.currentBlock = nil
-	ctx.parent = nil
-	ctx.inParentCall = false
-	ctx.sandboxed = false
-
-	// Copy the context values directly
-	if context != nil {
-		for k, v := range context {
-			ctx.context[k] = v
-		}
-	}
-
+	ctx.data = context
 	return ctx
 }
 
 // Release returns the RenderContext to the pool with proper cleanup
 func (ctx *RenderContext) Release() {
-	// Clear references to large objects to prevent memory leaks
-	ctx.env = nil
-	ctx.engine = nil
-	ctx.currentBlock = nil
-
-	// Save the maps so we can return them to their respective pools
-	contextMap := ctx.context
-	blocksMap := ctx.blocks
-	parentBlocksMap := ctx.parentBlocks
-	macrosMap := ctx.macros
-
-	// Clear the maps from the context
-	ctx.context = nil
-	ctx.blocks = nil
-	ctx.parentBlocks = nil
-	ctx.macros = nil
-
-	// Don't release parent contexts - they'll be released separately
-	ctx.parent = nil
-
-	// Return to pool
+	clear(ctx.context)
+	clear(ctx.blocks)
+	clear(ctx.parentBlocks)
+	clear(ctx.macros)
+	*ctx = RenderContext{
+		context:      ctx.context,
+		blocks:       ctx.blocks,
+		parentBlocks: ctx.parentBlocks,
+		macros:       ctx.macros,
+	}
 	renderContextPool.Put(ctx)
+}
 
-	// Clear map contents and return them to their pools
-	if contextMap != nil {
-		for k := range contextMap {
-			delete(contextMap, k)
+// lookup finds a variable: first the variables set while rendering, then the
+// caller's data, the globals, and finally the parent context.
+func (ctx *RenderContext) lookup(name string) (interface{}, bool) {
+	for c := ctx; c != nil; c = c.parent {
+		if value, ok := c.context[name]; ok {
+			return value, true
 		}
-		contextMapPool.Put(contextMap)
+		if value, ok := c.data[name]; ok {
+			return value, true
+		}
 	}
+	if ctx.env != nil {
+		if value, ok := ctx.env.globals[name]; ok {
+			return value, true
+		}
+	}
+	return nil, false
+}
 
-	if blocksMap != nil {
-		for k := range blocksMap {
-			delete(blocksMap, k)
+// Variables returns every variable visible in this context (not the globals)
+// as a new map, for handing them on to another context.
+func (ctx *RenderContext) Variables() map[string]interface{} {
+	vars := make(map[string]interface{}, len(ctx.data)+len(ctx.context))
+	var collect func(c *RenderContext)
+	collect = func(c *RenderContext) {
+		if c == nil {
+			return
 		}
-		blocksMapPool.Put(blocksMap)
-	}
-
-	if parentBlocksMap != nil {
-		for k := range parentBlocksMap {
-			delete(parentBlocksMap, k)
+		collect(c.parent)
+		for k, v := range c.data {
+			vars[k] = v
 		}
-		blocksMapPool.Put(parentBlocksMap)
-	}
-
-	if macrosMap != nil {
-		for k := range macrosMap {
-			delete(macrosMap, k)
+		for k, v := range c.context {
+			vars[k] = v
 		}
-		macrosMapPool.Put(macrosMap)
 	}
+	collect(ctx)
+	return vars
 }
 
 // Error types
@@ -190,93 +120,54 @@ var (
 
 // GetVariable gets a variable from the context
 func (ctx *RenderContext) GetVariable(name string) (interface{}, error) {
+	if value, ok := ctx.lookup(name); ok {
+		return value, nil
+	}
+
 	// Check if this looks like an array literal - this is a hack to handle
 	// the case where the array literal is parsed as a variable name
 	if len(name) >= 2 && name[0] == '[' && strings.Contains(name, "]") {
-		// This looks like an array literal that was parsed as a variable name
-		// We'll parse it manually here
-
-		// Extract the content between [ and ]
 		content := name[1:strings.LastIndex(name, "]")]
-
-		// Split by commas
 		parts := strings.Split(content, ",")
-
-		// Create a result array
 		result := make([]interface{}, 0, len(parts))
-
-		// Process each element
 		for _, part := range parts {
 			// Trim whitespace and quotes
 			element := strings.TrimSpace(part)
-
-			// If it's a quoted string, remove the quotes
 			if len(element) >= 2 && (element[0] == '"' || element[0] == '\'') && element[0] == element[len(element)-1] {
 				element = element[1 : len(element)-1]
 			}
-
 			result = append(result, element)
 		}
-
 		return result, nil
 	}
 
-	// Fallback ternary expression parser for backward compatibility
-	// This handles cases where the parser didn't correctly handle ternary expressions
+	// Fallback for ternary expressions the parser left as a variable name
 	if strings.Contains(name, "?") && strings.Contains(name, ":") {
-		LogDebug("Parsing inline ternary expression: %s", name)
-
-		// Simple ternary expression handler
 		parts := strings.SplitN(name, "?", 2)
 		condition := strings.TrimSpace(parts[0])
 		branches := strings.SplitN(parts[1], ":", 2)
-
 		if len(branches) != 2 {
 			return nil, fmt.Errorf("malformed ternary expression: %s", name)
 		}
 
-		trueExpr := strings.TrimSpace(branches[0])
-		falseExpr := strings.TrimSpace(branches[1])
-
-		// Evaluate condition
 		var condValue bool
-		if condition == "true" {
+		switch condition {
+		case "true":
 			condValue = true
-		} else if condition == "false" {
+		case "false":
 			condValue = false
-		} else {
-			// Try to get variable value
+		default:
 			condVar, _ := ctx.GetVariable(condition)
 			condValue = ctx.toBool(condVar)
 		}
 
-		// Evaluate the appropriate branch
 		if condValue {
-			return ctx.GetVariable(trueExpr)
-		} else {
-			return ctx.GetVariable(falseExpr)
+			return ctx.GetVariable(strings.TrimSpace(branches[0]))
 		}
+		return ctx.GetVariable(strings.TrimSpace(branches[1]))
 	}
 
-	// Check local context first
-	if value, ok := ctx.context[name]; ok {
-		return value, nil
-	}
-
-	// Check globals
-	if ctx.env != nil {
-		if value, ok := ctx.env.globals[name]; ok {
-			return value, nil
-		}
-	}
-
-	// Check parent context
-	if ctx.parent != nil {
-		return ctx.parent.GetVariable(name)
-	}
-
-	// Return nil with no error for undefined variables
-	// Twig treats undefined variables as empty strings during rendering
+	// Twig treats undefined variables as null (empty when printed)
 	return nil, nil
 }
 
@@ -319,58 +210,14 @@ func (ctx *RenderContext) IsSandboxed() bool {
 // Clone creates a new context as a child of the current context
 func (ctx *RenderContext) Clone() *RenderContext {
 	// Get a new context from the pool with empty maps
-	newCtx := renderContextPool.Get().(*RenderContext)
-
-	// Initialize the context
-	newCtx.env = ctx.env
-	newCtx.engine = ctx.engine
-	newCtx.extending = false
-	newCtx.currentBlock = nil
+	newCtx := NewRenderContext(ctx.env, nil, ctx.engine)
 	newCtx.parent = ctx
-	newCtx.inParentCall = false
 
 	// Inherit sandbox state
 	newCtx.sandboxed = ctx.sandboxed
 
 	// Copy the lastLoadedTemplate reference (crucial for relative path resolution)
 	newCtx.lastLoadedTemplate = ctx.lastLoadedTemplate
-
-	// Ensure maps are initialized (they should be from the pool already)
-	if newCtx.context == nil {
-		newCtx.context = contextMapPool.Get().(map[string]interface{})
-	} else {
-		// Clear any existing data
-		for k := range newCtx.context {
-			delete(newCtx.context, k)
-		}
-	}
-
-	if newCtx.blocks == nil {
-		newCtx.blocks = blocksMapPool.Get().(map[string][]Node)
-	} else {
-		// Clear any existing data
-		for k := range newCtx.blocks {
-			delete(newCtx.blocks, k)
-		}
-	}
-
-	if newCtx.macros == nil {
-		newCtx.macros = macrosMapPool.Get().(map[string]Node)
-	} else {
-		// Clear any existing data
-		for k := range newCtx.macros {
-			delete(newCtx.macros, k)
-		}
-	}
-
-	if newCtx.parentBlocks == nil {
-		newCtx.parentBlocks = blocksMapPool.Get().(map[string][]Node)
-	} else {
-		// Clear any existing data
-		for k := range newCtx.parentBlocks {
-			delete(newCtx.parentBlocks, k)
-		}
-	}
 
 	// Copy blocks by reference (no need to deep copy)
 	for name, nodes := range ctx.blocks {
@@ -408,14 +255,14 @@ func (ctx *RenderContext) GetMacros() map[string]Node {
 // InitMacros initializes the macros map if it's nil
 func (ctx *RenderContext) InitMacros() {
 	if ctx.macros == nil {
-		ctx.macros = macrosMapPool.Get().(map[string]Node)
+		ctx.macros = make(map[string]Node)
 	}
 }
 
 // SetMacro sets a macro in the context
 func (ctx *RenderContext) SetMacro(name string, macro Node) {
 	if ctx.macros == nil {
-		ctx.macros = macrosMapPool.Get().(map[string]Node)
+		ctx.macros = make(map[string]Node)
 	}
 	ctx.macros[name] = macro
 }
@@ -733,7 +580,13 @@ func (ctx *RenderContext) EvaluateExpression(node Node) (interface{}, error) {
 		}
 
 		// Implement short-circuit evaluation for logical operators
-		if n.operator == "and" || n.operator == "&&" {
+		if n.operator == "??" {
+			// Null coalescing: the right side only when the left is undefined or null
+			if left != nil {
+				return left, nil
+			}
+			return ctx.EvaluateExpression(n.right)
+		} else if n.operator == "and" || n.operator == "&&" {
 			// For "and" operator, if left side is false, return false without evaluating right side
 			if !ctx.toBool(left) {
 				return false, nil
@@ -865,6 +718,13 @@ func (ctx *RenderContext) EvaluateExpression(node Node) (interface{}, error) {
 				}
 			}
 
+			// A method of a Go value: obj.method(args)
+			if _, isMap := moduleObj.(map[string]interface{}); !isMap {
+				if result, ok, err := callObjectMethod(moduleObj, n.name, args); ok {
+					return result, err
+				}
+			}
+
 			// Fallback - try calling it like a regular function
 			if IsDebugEnabled() && debugger.level >= DebugVerbose {
 				LogVerbose("Fallback - calling '%s' as a regular function", n.name)
@@ -945,19 +805,8 @@ func (ctx *RenderContext) EvaluateExpression(node Node) (interface{}, error) {
 		if n.test == "not defined" {
 			// Check if it's a variable reference
 			if varNode, ok := n.node.(*VariableNode); ok {
-				// Check directly in context
-				if ctx.context != nil {
-					_, exists := ctx.context[varNode.name]
-					if exists {
-						// If it exists, "not defined" is false
-						return false, nil
-					}
-				}
-
-				// Try full variable lookup
-				val, err := ctx.GetVariable(varNode.name)
-				// Return true if not defined (err != nil or val is nil)
-				return err != nil || val == nil, nil
+				_, exists := ctx.lookup(varNode.name)
+				return !exists, nil
 			}
 
 			// For non-variable nodes, assume defined
@@ -1003,17 +852,8 @@ func (ctx *RenderContext) EvaluateExpression(node Node) (interface{}, error) {
 
 			// Check for simple variable references
 			if varNode, ok := n.node.(*VariableNode); ok {
-				// Check directly in context
-				if ctx.context != nil {
-					_, exists := ctx.context[varNode.name]
-					if exists {
-						return true, nil
-					}
-				}
-
-				// Try full variable lookup
-				val, err := ctx.GetVariable(varNode.name)
-				return err == nil && val != nil, nil
+				_, exists := ctx.lookup(varNode.name)
+				return exists, nil
 			}
 		}
 
@@ -1084,66 +924,61 @@ type attributeCacheKey struct {
 	attr string
 }
 
-// attributeCacheEntry represents a cached attribute lookup result
+// attrKind says how an attribute of a type is read
+type attrKind uint8
+
+const (
+	attrNone      attrKind = iota // the type has no such attribute
+	attrField                     // an exported struct field
+	attrMethod                    // a method on the value
+	attrPtrMethod                 // a method on the pointer to the value
+)
+
+// attributeCacheEntry is how an attribute resolved for a type
 type attributeCacheEntry struct {
-	fieldIndex  int       // Index of the field (-1 if not a field)
-	isMethod    bool      // Whether this is a method
-	methodIndex int       // Index of the method (-1 if not a method)
-	ptrMethod   bool      // Whether the method is on the pointer type
-	lastAccess  time.Time // When this entry was last accessed
-	accessCount int       // How many times this entry has been accessed
+	kind   attrKind
+	index  []int // field index path (attrField)
+	method int   // method index (attrMethod, attrPtrMethod)
 }
 
-// attributeCache caches attribute lookups by type and attribute name
-// Uses a simplified LRU strategy for eviction - when cache fills up,
-// we remove 10% of the least recently used entries to make room
-var attributeCache = struct {
-	sync.RWMutex
-	m           map[attributeCacheKey]attributeCacheEntry
-	maxSize     int     // Maximum number of entries to cache
-	currSize    int     // Current number of entries
-	evictionPct float64 // Percentage of cache to evict when full (0.0-1.0)
-}{
-	m:           make(map[attributeCacheKey]attributeCacheEntry),
-	maxSize:     1000, // Limit cache to 1000 entries to prevent unbounded growth
-	evictionPct: 0.1,  // Evict 10% of entries when cache is full
+// attributeCache maps attributeCacheKey to attributeCacheEntry. Its keys are
+// bounded by the types rendered times the attribute names in templates, so
+// it needs no eviction, and reads take no lock.
+var attributeCache sync.Map
+
+// upperFirst returns s with its first ASCII letter upper cased
+func upperFirst(s string) string {
+	if s == "" || s[0] < 'a' || s[0] > 'z' {
+		return s
+	}
+	return string(s[0]-'a'+'A') + s[1:]
 }
 
-// evictLRUEntries removes the least recently used entries from the cache
-// This function assumes that the caller holds the attributeCache lock
-func evictLRUEntries() {
-	// Calculate how many entries to evict
-	numToEvict := int(float64(attributeCache.maxSize) * attributeCache.evictionPct)
-	if numToEvict < 1 {
-		numToEvict = 1 // Always evict at least one entry
-	}
+// resolveAttribute finds the attribute attr of type t (not a pointer) the way
+// Twig does for objects: a field, then a method named attr, getAttr, isAttr or
+// hasAttr. Go names are exported, so "name" also matches Name and GetName.
+func resolveAttribute(t reflect.Type, attr string) attributeCacheEntry {
+	upper := upperFirst(attr)
 
-	// Create a slice of entries to sort by last access time
-	type cacheItem struct {
-		key   attributeCacheKey
-		entry attributeCacheEntry
-	}
-
-	entries := make([]cacheItem, 0, attributeCache.currSize)
-	for k, v := range attributeCache.m {
-		entries = append(entries, cacheItem{k, v})
-	}
-
-	// Sort entries by last access time (oldest first)
-	sort.Slice(entries, func(i, j int) bool {
-		// If access counts differ by a significant amount, prefer keeping frequently accessed items
-		if entries[i].entry.accessCount < entries[j].entry.accessCount/2 {
-			return true
+	if t.Kind() == reflect.Struct {
+		for _, name := range [...]string{attr, upper} {
+			if f, ok := t.FieldByName(name); ok && f.IsExported() {
+				return attributeCacheEntry{kind: attrField, index: f.Index}
+			}
 		}
-		// Otherwise, use recency as the deciding factor
-		return entries[i].entry.lastAccess.Before(entries[j].entry.lastAccess)
-	})
-
-	// Remove the oldest entries
-	for i := 0; i < numToEvict && i < len(entries); i++ {
-		delete(attributeCache.m, entries[i].key)
-		attributeCache.currSize--
 	}
+
+	ptr := reflect.PointerTo(t)
+	for _, name := range [...]string{attr, upper, "Get" + upper, "Is" + upper, "Has" + upper} {
+		if m, ok := t.MethodByName(name); ok && m.Type.NumIn() == 1 && m.Type.NumOut() > 0 {
+			return attributeCacheEntry{kind: attrMethod, method: m.Index}
+		}
+		if m, ok := ptr.MethodByName(name); ok && m.Type.NumIn() == 1 && m.Type.NumOut() > 0 {
+			return attributeCacheEntry{kind: attrPtrMethod, method: m.Index}
+		}
+	}
+
+	return attributeCacheEntry{kind: attrNone}
 }
 
 // getItem gets an item from a container (array, slice, map) by index or key
@@ -1200,6 +1035,9 @@ func (ctx *RenderContext) getItem(container, index interface{}) (interface{}, er
 			// Convert the index to the map's key type if possible
 			keyType := v.Type().Key()
 			indexValue := reflect.ValueOf(index)
+			if !indexValue.IsValid() {
+				return nil, nil // A null key is in no map
+			}
 
 			if indexValue.Type().ConvertibleTo(keyType) {
 				mapKey = indexValue.Convert(keyType)
@@ -1216,6 +1054,12 @@ func (ctx *RenderContext) getItem(container, index interface{}) (interface{}, er
 			mapValue := v.MapIndex(mapKey)
 			if mapValue.IsValid() {
 				return mapValue.Interface(), nil
+			}
+
+		default:
+			// obj['name'] reads an attribute, as in Twig
+			if name, ok := index.(string); ok {
+				return ctx.getAttribute(container, name)
 			}
 		}
 	}
@@ -1240,142 +1084,132 @@ func (ctx *RenderContext) getAttribute(obj interface{}, attr string) (interface{
 		return nil, nil
 	}
 
-	// Get the reflect.Value and type for the object
-	objValue := reflect.ValueOf(obj)
-	origType := objValue.Type()
-
-	// Handle pointer indirection
-	isPtr := origType.Kind() == reflect.Ptr
-	if isPtr {
+	ptrValue := reflect.ValueOf(obj)
+	objValue := ptrValue
+	if objValue.Kind() == reflect.Pointer {
+		if objValue.IsNil() {
+			return nil, nil
+		}
 		objValue = objValue.Elem()
-	}
-
-	// Only use caching for struct types
-	if objValue.Kind() != reflect.Struct {
-		// Instead of returning an error for non-struct types, return nil
-		return nil, nil
-	}
-
-	objType := objValue.Type()
-
-	// Create a cache key
-	key := attributeCacheKey{
-		typ:  objType,
-		attr: attr,
-	}
-
-	// Get a read lock to check the cache first
-	attributeCache.RLock()
-	entry, found := attributeCache.m[key]
-	if found {
-		// Found in cache, update access stats later with a write lock
-		attributeCache.RUnlock()
-
-		// Update the entry's access statistics with a write lock
-		attributeCache.Lock()
-		// Need to check again after acquiring write lock
-		if cachedEntry, stillExists := attributeCache.m[key]; stillExists {
-			// Update access time and count
-			cachedEntry.lastAccess = time.Now()
-			cachedEntry.accessCount++
-			attributeCache.m[key] = cachedEntry
-			entry = cachedEntry
-		}
-		attributeCache.Unlock()
 	} else {
-		// Not found in cache - release read lock and get write lock for update
-		attributeCache.RUnlock()
-		attributeCache.Lock()
-
-		// Double-check if another goroutine added it while we were waiting
-		entry, found = attributeCache.m[key]
-		if !found {
-			// Still not found, need to populate the cache
-
-			// Check if cache has reached maximum size
-			if attributeCache.currSize >= attributeCache.maxSize {
-				// Cache is full, use our LRU eviction strategy
-				evictLRUEntries()
-			}
-
-			// Create a new entry with current timestamp
-			entry = attributeCacheEntry{
-				fieldIndex:  -1,
-				methodIndex: -1,
-				lastAccess:  time.Now(),
-				accessCount: 1,
-			}
-
-			// Look for a field
-			field, found := objType.FieldByName(attr)
-			if found {
-				entry.fieldIndex = field.Index[0] // Assuming single-level field access
-			}
-
-			// Look for a method on the value
-			method, found := objType.MethodByName(attr)
-			if found && method.Type.NumIn() == 1 { // The receiver is the first argument
-				entry.isMethod = true
-				entry.methodIndex = method.Index
-			} else {
-				// Look for a method on the pointer to the value
-				ptrType := reflect.PtrTo(objType)
-				method, found := ptrType.MethodByName(attr)
-				if found && method.Type.NumIn() == 1 {
-					entry.isMethod = true
-					entry.ptrMethod = true
-					entry.methodIndex = method.Index
-				}
-			}
-
-			// Store in cache
-			attributeCache.m[key] = entry
-			attributeCache.currSize++
-		}
-		attributeCache.Unlock()
+		ptrValue = reflect.Value{}
 	}
 
-	// Use the cached lookup information to get the attribute
-
-	// Try field access first
-	if entry.fieldIndex >= 0 {
-		field := objValue.Field(entry.fieldIndex)
-		if field.IsValid() && field.CanInterface() {
-			return field.Interface(), nil
-		}
-	}
-
-	// Try method access
-	if entry.isMethod && entry.methodIndex >= 0 {
-		var method reflect.Value
-
-		if entry.ptrMethod {
-			// Need a pointer to the struct
-			if isPtr {
-				// Object is already a pointer, use the original value
-				method = reflect.ValueOf(obj).Method(entry.methodIndex)
-			} else {
-				// Create a new pointer to the struct
-				ptrValue := reflect.New(objType)
-				ptrValue.Elem().Set(objValue)
-				method = ptrValue.Method(entry.methodIndex)
+	switch objValue.Kind() {
+	case reflect.Map:
+		// Maps of any type: attr is a key
+		if objValue.Type().Key().Kind() == reflect.String {
+			v := objValue.MapIndex(reflect.ValueOf(attr).Convert(objValue.Type().Key()))
+			if v.IsValid() {
+				return v.Interface(), nil
 			}
-		} else {
-			// Method is directly on the struct type
-			method = objValue.Method(entry.methodIndex)
+			return nil, nil
 		}
-
-		if method.IsValid() {
-			results := method.Call(nil)
-			if len(results) > 0 {
-				return results[0].Interface(), nil
+	case reflect.Slice, reflect.Array:
+		// items.0 reads an element, as in Twig
+		if i, err := strconv.Atoi(attr); err == nil {
+			if i >= 0 && i < objValue.Len() {
+				return objValue.Index(i).Interface(), nil
 			}
 			return nil, nil
 		}
 	}
 
-	// Instead of returning an error for attributes not found, just return nil
-	return nil, nil
+	key := attributeCacheKey{typ: objValue.Type(), attr: attr}
+	var entry attributeCacheEntry
+	if cached, ok := attributeCache.Load(key); ok {
+		entry = cached.(attributeCacheEntry)
+	} else {
+		entry = resolveAttribute(key.typ, attr)
+		attributeCache.Store(key, entry)
+	}
+
+	var method reflect.Value
+	switch entry.kind {
+	case attrField:
+		field, err := objValue.FieldByIndexErr(entry.index)
+		if err != nil || !field.CanInterface() {
+			return nil, nil // through a nil or unexported embedded pointer
+		}
+		return field.Interface(), nil
+	case attrMethod:
+		method = objValue.Method(entry.method)
+	case attrPtrMethod:
+		if !ptrValue.IsValid() {
+			// Methods on *T need an addressable copy of the value
+			ptrValue = reflect.New(objValue.Type())
+			ptrValue.Elem().Set(objValue)
+		}
+		method = ptrValue.Method(entry.method)
+	default:
+		return nil, nil
+	}
+
+	return callMethod(method, nil)
+}
+
+// callMethod calls a method found by attribute lookup with args converted to
+// its parameter types. A trailing error result is returned as the error.
+func callMethod(method reflect.Value, args []interface{}) (interface{}, error) {
+	mt := method.Type()
+	if mt.IsVariadic() || mt.NumIn() != len(args) {
+		return nil, fmt.Errorf("method expects %d arguments, got %d", mt.NumIn(), len(args))
+	}
+
+	in := make([]reflect.Value, len(args))
+	for i, arg := range args {
+		want := mt.In(i)
+		v := reflect.ValueOf(arg)
+		switch {
+		case !v.IsValid():
+			v = reflect.Zero(want)
+		case v.Type().AssignableTo(want):
+		case v.Type().ConvertibleTo(want) && v.Kind() != reflect.String && want.Kind() != reflect.String:
+			// Numbers convert to the parameter's numeric type; numbers and
+			// strings never convert into each other (Go would give runes)
+			v = v.Convert(want)
+		default:
+			return nil, fmt.Errorf("cannot use %T as %s argument %d", arg, want, i+1)
+		}
+		in[i] = v
+	}
+
+	results := method.Call(in)
+	switch len(results) {
+	case 0:
+		return nil, nil
+	case 1:
+		return results[0].Interface(), nil
+	}
+	if err, ok := results[len(results)-1].Interface().(error); ok && err != nil {
+		return nil, err
+	}
+	return results[0].Interface(), nil
+}
+
+// callObjectMethod calls obj.name(args...) for a Go value, finding the method
+// the same way as an attribute. ok is false when obj has no such method.
+func callObjectMethod(obj interface{}, name string, args []interface{}) (result interface{}, ok bool, err error) {
+	v := reflect.ValueOf(obj)
+	if !v.IsValid() {
+		return nil, false, nil
+	}
+	for _, n := range [...]string{name, upperFirst(name)} {
+		if m := v.MethodByName(n); m.IsValid() {
+			result, err = callMethod(m, args)
+			return result, true, err
+		}
+		if v.Kind() != reflect.Pointer {
+			// Methods on *T need an addressable copy of the value
+			p := reflect.New(v.Type())
+			p.Elem().Set(v)
+			if m := p.MethodByName(n); m.IsValid() {
+				result, err = callMethod(m, args)
+				return result, true, err
+			}
+		}
+	}
+	return nil, false, nil
 }
 
 // evaluateBinaryOp evaluates a binary operation
@@ -1455,13 +1289,28 @@ func (ctx *RenderContext) evaluateBinaryOp(operator string, left, right interfac
 			}
 		}
 
-	case "^":
+	case "//":
+		// Floor division
+		if lNum, lok := ctx.toNumber(left); lok {
+			if rNum, rok := ctx.toNumber(right); rok {
+				if rNum == 0 {
+					return nil, errors.New("division by zero")
+				}
+				return math.Floor(lNum / rNum), nil
+			}
+		}
+
+	case "^", "**":
 		// Exponentiation operator
 		if lNum, lok := ctx.toNumber(left); lok {
 			if rNum, rok := ctx.toNumber(right); rok {
 				return math.Pow(lNum, rNum), nil
 			}
 		}
+
+	case "..":
+		// a..b is range(a, b)
+		return ctx.CallFunction("range", []interface{}{left, right})
 
 	case "==":
 		return ctx.equals(left, right), nil
@@ -1549,24 +1398,11 @@ func (ctx *RenderContext) evaluateBinaryOp(operator string, left, right interfac
 
 		// Handle escaped character sequences
 		pattern = strings.ReplaceAll(pattern, "\\\\", "\\")
-
-		// Special handling for regex character classes
-		// When working with backslashes in strings, we need 2 levels of escaping
-		// 1. In Go source, \d is written as \\d
-		// 2. After string processing, we need to handle it specially
-		pattern = strings.ReplaceAll(pattern, "\\d", "[0-9]")        // digits
-		pattern = strings.ReplaceAll(pattern, "\\w", "[a-zA-Z0-9_]") // word chars
-		pattern = strings.ReplaceAll(pattern, "\\s", "[ \\t\\n\\r]") // whitespace
-
-		// Compile the regex with appropriate flags
-		var regex *regexp.Regexp
-		var err error
 		if caseInsensitive {
-			regex, err = regexp.Compile("(?i)" + pattern)
-		} else {
-			regex, err = regexp.Compile(pattern)
+			pattern = "(?i)" + pattern
 		}
 
+		regex, err := compileRegex(pattern)
 		if err != nil {
 			return false, fmt.Errorf("invalid regular expression: %s", err)
 		}
@@ -1594,6 +1430,30 @@ func (ctx *RenderContext) evaluateBinaryOp(operator string, left, right interfac
 	return nil, fmt.Errorf("unsupported binary operator: %s", operator)
 }
 
+// regexCache holds compiled "matches" patterns. Patterns normally come from
+// templates; regexCacheSize bounds it when they come from data.
+var (
+	regexCache     sync.Map
+	regexCacheSize atomic.Int32
+)
+
+const maxRegexCacheSize = 1024
+
+// compileRegex compiles pattern once and reuses it afterwards
+func compileRegex(pattern string) (*regexp.Regexp, error) {
+	if re, ok := regexCache.Load(pattern); ok {
+		return re.(*regexp.Regexp), nil
+	}
+	re, err := regexp.Compile(pattern)
+	if err != nil {
+		return nil, err
+	}
+	if regexCacheSize.Add(1) <= maxRegexCacheSize {
+		regexCache.Store(pattern, re)
+	}
+	return re, nil
+}
+
 // contains checks if a value is contained in a container (string, slice, array, map)
 func (ctx *RenderContext) contains(container, item interface{}) (bool, error) {
 	if container == nil {
@@ -1606,36 +1466,6 @@ func (ctx *RenderContext) contains(container, item interface{}) (bool, error) {
 		// Use string conversion only once
 		return strings.Contains(c, ctx.ToString(item)), nil
 	case []interface{}:
-		// For small slices, linear search is fine
-		// For larger slices (>50 items), consider a map-based approach
-		if len(c) > 50 {
-			// Create a temporary map for O(1) lookups
-			// Only worth doing for sufficiently large slices
-			tempMap := make(map[interface{}]struct{}, len(c))
-			for _, v := range c {
-				tempMap[v] = struct{}{}
-			}
-
-			// For numeric items, try direct lookup first
-			if _, ok := tempMap[item]; ok {
-				return true, nil
-			}
-
-			// For string-comparable items, try string version
-			if _, ok := tempMap[ctx.ToString(item)]; ok {
-				return true, nil
-			}
-
-			// Fall back to deep equality comparison
-			for k := range tempMap {
-				if ctx.equals(k, item) {
-					return true, nil
-				}
-			}
-			return false, nil
-		}
-
-		// For small slices, linear search
 		for _, v := range c {
 			if ctx.equals(v, item) {
 				return true, nil
@@ -1655,34 +1485,6 @@ func (ctx *RenderContext) contains(container, item interface{}) (bool, error) {
 	case reflect.String:
 		return strings.Contains(rv.String(), ctx.ToString(item)), nil
 	case reflect.Array, reflect.Slice:
-		// Optimize for large slices/arrays
-		if rv.Len() > 50 {
-			// Same map-based optimization as above
-			tempMap := make(map[interface{}]struct{}, rv.Len())
-			for i := 0; i < rv.Len(); i++ {
-				tempMap[rv.Index(i).Interface()] = struct{}{}
-			}
-
-			// Try direct lookup
-			if _, ok := tempMap[item]; ok {
-				return true, nil
-			}
-
-			// Try string-based lookup
-			if _, ok := tempMap[ctx.ToString(item)]; ok {
-				return true, nil
-			}
-
-			// Fall back to equality comparison
-			for k := range tempMap {
-				if ctx.equals(k, item) {
-					return true, nil
-				}
-			}
-			return false, nil
-		}
-
-		// For small collections, linear search
 		for i := 0; i < rv.Len(); i++ {
 			if ctx.equals(rv.Index(i).Interface(), item) {
 				return true, nil
@@ -1787,14 +1589,13 @@ func (ctx *RenderContext) toBool(val interface{}) bool {
 	switch v := val.(type) {
 	case bool:
 		return v
-	case int, int8, int16, int32, int64:
+	case int:
 		return v != 0
-	case uint, uint8, uint16, uint32, uint64:
-		return v != 0
-	case float32, float64:
+	case float64:
 		return v != 0
 	case string:
-		return v != ""
+		// As in Twig (PHP), "0" is false too
+		return v != "" && v != "0"
 	case []interface{}:
 		return len(v) > 0
 	case map[string]interface{}:
@@ -1813,9 +1614,11 @@ func (ctx *RenderContext) toBool(val interface{}) bool {
 	case reflect.Float32, reflect.Float64:
 		return rv.Float() != 0
 	case reflect.String:
-		return rv.String() != ""
+		return rv.String() != "" && rv.String() != "0"
 	case reflect.Array, reflect.Slice, reflect.Map:
 		return rv.Len() > 0
+	case reflect.Pointer, reflect.Interface:
+		return !rv.IsNil()
 	}
 
 	// Default to true for other non-nil values

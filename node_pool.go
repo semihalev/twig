@@ -65,8 +65,7 @@ var RootNodePool = sync.Pool{
 // GetRootNode gets a RootNode from the pool and initializes it
 func GetRootNode(children []Node, line int) *RootNode {
 	node := RootNodePool.Get().(*RootNode)
-	node.children = children
-	node.line = line
+	*node = RootNode{children: children, line: line}
 	return node
 }
 

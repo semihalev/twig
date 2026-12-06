@@ -39,10 +39,7 @@ func (d dynamicType) Display() string {
 // Benchmark the attribute cache with a small number of types
 func BenchmarkAttributeCache_FewTypes(b *testing.B) {
 	// Reset the attribute cache
-	attributeCache.Lock()
-	attributeCache.m = make(map[attributeCacheKey]attributeCacheEntry)
-	attributeCache.currSize = 0
-	attributeCache.Unlock()
+	attributeCache.Clear()
 
 	// Create a render context
 	ctx := NewRenderContext(nil, nil, nil)
@@ -69,10 +66,7 @@ func BenchmarkAttributeCache_FewTypes(b *testing.B) {
 // Benchmark the attribute cache with many different types
 func BenchmarkAttributeCache_ManyTypes(b *testing.B) {
 	// Reset the attribute cache
-	attributeCache.Lock()
-	attributeCache.m = make(map[attributeCacheKey]attributeCacheEntry)
-	attributeCache.currSize = 0
-	attributeCache.Unlock()
+	attributeCache.Clear()
 
 	// Create a render context
 	ctx := NewRenderContext(nil, nil, nil)
@@ -100,55 +94,24 @@ func BenchmarkAttributeCache_ManyTypes(b *testing.B) {
 	}
 }
 
-// Verify that the attribute cache properly performs LRU eviction
-func TestAttributeCacheLRUEviction(t *testing.T) {
-	// Reset the attribute cache
-	attributeCache.Lock()
-	attributeCache.m = make(map[attributeCacheKey]attributeCacheEntry)
-	attributeCache.currSize = 0
-	attributeCache.maxSize = 10 // Small size for testing
-	attributeCache.Unlock()
+// Verify that attribute lookups are cached per type and attribute
+func TestAttributeCacheStoresLookups(t *testing.T) {
+	attributeCache.Clear()
 
-	// Create a render context
 	ctx := NewRenderContext(nil, nil, nil)
 	defer ctx.Release()
 
-	// Create 20 different types (more than the cache size)
-	types := make([]interface{}, 20)
-	for i := 0; i < 20; i++ {
-		types[i] = dynamicType{
-			name: fmt.Sprintf("Type%d", i),
-			fields: map[string]interface{}{
-				"field1": fmt.Sprintf("value%d", i),
-			},
-		}
+	obj := &testType{Field1: "test"}
+	if v, _ := ctx.getAttribute(obj, "field1"); v != "test" {
+		t.Fatalf("field1 = %v, want test", v)
 	}
 
-	// First access all types once
-	for i := 0; i < 20; i++ {
-		_, _ = ctx.getAttribute(types[i], "name")
+	key := attributeCacheKey{typ: reflect.TypeOf(*obj), attr: "field1"}
+	cached, found := attributeCache.Load(key)
+	if !found {
+		t.Fatal("expected the lookup to be cached")
 	}
-
-	// Now access the last 5 types more frequently
-	for i := 0; i < 100; i++ {
-		typeIdx := 15 + (i % 5) // Types 15-19
-		_, _ = ctx.getAttribute(types[typeIdx], "name")
-	}
-
-	// Check which types are in the cache
-	attributeCache.RLock()
-	defer attributeCache.RUnlock()
-
-	// The most recently/frequently used types should be in the cache
-	for i := 15; i < 20; i++ {
-		typeKey := attributeCacheKey{
-			typ:  reflect.TypeOf(types[i]),
-			attr: "name",
-		}
-
-		_, found := attributeCache.m[typeKey]
-		if !found {
-			t.Errorf("Expected type %d to be in cache, but it wasn't", i)
-		}
+	if cached.(attributeCacheEntry).kind != attrField {
+		t.Errorf("cached kind = %v, want attrField", cached.(attributeCacheEntry).kind)
 	}
 }

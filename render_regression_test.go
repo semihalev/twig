@@ -1,0 +1,143 @@
+package twig
+
+import "testing"
+
+type renderTestInner struct{ City string }
+
+type renderTestUser struct {
+	renderTestInner
+	Name string
+	Age  int
+}
+
+func (u renderTestUser) Greeting() string       { return "hi " + u.Name }
+func (u *renderTestUser) IsAdult() bool         { return u.Age >= 18 }
+func (u renderTestUser) Add(a, b int) int       { return a + b }
+func (u renderTestUser) Suffix(s string) string { return u.Name + s }
+
+func TestRenderGoValues(t *testing.T) {
+	big := make([]interface{}, 60)
+	for i := range big {
+		big[i] = map[string]interface{}{"i": i}
+	}
+	context := map[string]interface{}{
+		"user":     renderTestUser{renderTestInner{"Istanbul"}, "Ali", 3},
+		"userPtr":  &renderTestUser{renderTestInner{"Ankara"}, "Veli", 40},
+		"nilPtr":   (*renderTestUser)(nil),
+		"strMap":   map[string]string{"key": "value"},
+		"intMap":   map[int]string{1: "one"},
+		"maps":     big,
+		"float0":   0.0,
+		"int8zero": int8(0),
+		"zeroStr":  "0",
+	}
+
+	tests := []struct {
+		name, source, want string
+	}{
+		{"field by Twig name", "{{ user.name }}|{{ user.age }}", "Ali|3"},
+		{"field by Go name", "{{ user.Name }}", "Ali"},
+		{"embedded field", "{{ user.city }}|{{ userPtr.City }}", "Istanbul|Ankara"},
+		{"pointer fields", "{{ userPtr.name }}", "Veli"},
+		{"nil pointer", "[{{ nilPtr.name }}]", "[]"},
+		{"method as attribute", "{{ user.greeting }}", "hi Ali"},
+		{"is-prefixed pointer method", "{{ user.adult ? 'y' : 'n' }}{{ userPtr.adult ? 'y' : 'n' }}", "ny"},
+		{"method call", "{{ user.Greeting() }}", "hi Ali"},
+		{"method call with arguments", "{{ user.add(2, 3) }}|{{ user.suffix('!') }}", "5|Ali!"},
+		{"attribute through subscript", "{{ user['name'] }}", "Ali"},
+		{"typed map attribute", "{{ strMap.key }}|{{ strMap['key'] }}", "value|value"},
+		{"int map with null key", "{{ intMap[1] }}|{{ intMap[missing] }}", "one|"},
+		{"in over many maps", "{{ 5 in maps ? 'y' : 'n' }}", "n"},
+		{"falsy values", "{{ float0 ? 'T' : 'F' }}{{ int8zero ? 'T' : 'F' }}{{ zeroStr ? 'T' : 'F' }}", "FFF"},
+		{"map loop in key order", "{% for k, v in {'b': 2, 'a': 1, 'c': 3} %}{{ k }}{{ v }}{% endfor %}", "a1b2c3"},
+		{"loop restores outer variable", "{% set i = 'outer' %}{% for i in [1, 2] %}{{ i }}{% endfor %}{{ i }}", "12outer"},
+		{"loop variable does not leak", "{% for i in [1] %}{% endfor %}[{{ i }}][{{ loop }}]", "[][]"},
+		{"string loop index", "{% for c in 'ağb' %}{{ loop.index0 }}{{ c }}{{ loop.revindex0 }}{% endfor %}", "0a21ğ12b0"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := renderString(t, tt.source, context); got != tt.want {
+				t.Errorf("%s\n got: %q\nwant: %q", tt.source, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestRenderDoesNotModifyContext(t *testing.T) {
+	context := map[string]interface{}{"name": "Ali"}
+	renderString(t, "{% set name = 'Veli' %}{% set other = 1 %}{{ name }}", context)
+	if len(context) != 1 || context["name"] != "Ali" {
+		t.Errorf("context changed: %v", context)
+	}
+}
+
+func TestIncludeWithVariablesDoesNotLeak(t *testing.T) {
+	engine := New()
+	engine.RegisterString("partial", "{{ title }}")
+	engine.RegisterString("page", "{% include 'partial' with {'title': 'inner'} %}|{{ title }}")
+	got, err := engine.Render("page", map[string]interface{}{"title": "outer"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != "inner|outer" {
+		t.Errorf("got %q, want %q", got, "inner|outer")
+	}
+}
+
+func TestDefinedTestSeesNullVariables(t *testing.T) {
+	got := renderString(t, "{{ x is defined ? 'y' : 'n' }}{{ y is defined ? 'y' : 'n' }}", map[string]interface{}{"x": nil})
+	if got != "yn" {
+		t.Errorf("got %q, want %q", got, "yn")
+	}
+}
+
+func TestBinaryOperators(t *testing.T) {
+	ctx := NewRenderContext(New().environment, map[string]interface{}{"set": "v", "null": nil}, nil)
+	defer ctx.Release()
+
+	lit := func(v interface{}) Node { return NewLiteralNode(v, 1) }
+	tests := []struct {
+		name string
+		node Node
+		want string
+	}{
+		{"floor division", NewBinaryNode("//", lit(7), lit(2), 1), "3"},
+		{"negative floor division", NewBinaryNode("//", lit(-7), lit(2), 1), "-4"},
+		{"power", NewBinaryNode("**", lit(2), lit(10), 1), "1024"},
+		{"range", NewBinaryNode("..", lit(1), lit(3), 1), "[1 2 3]"},
+		{"coalesce undefined", NewBinaryNode("??", NewVariableNode("missing", 1), lit("d"), 1), "d"},
+		{"coalesce null", NewBinaryNode("??", NewVariableNode("null", 1), lit("d"), 1), "d"},
+		{"coalesce set", NewBinaryNode("??", NewVariableNode("set", 1), lit("d"), 1), "v"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := ctx.EvaluateExpression(tt.node)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if s := ctx.ToString(got); s != tt.want {
+				t.Errorf("got %q, want %q", s, tt.want)
+			}
+		})
+	}
+
+	// The right side of ?? is not evaluated when the left is set
+	if _, err := ctx.EvaluateExpression(NewBinaryNode("??", lit("x"), NewFunctionNode("nope", nil, 1), 1)); err != nil {
+		t.Errorf("right side of ?? evaluated: %v", err)
+	}
+}
+
+func TestMatchesUsesGoRegexpClasses(t *testing.T) {
+	ctx := NewRenderContext(nil, nil, nil)
+	defer ctx.Release()
+	for pattern, want := range map[string]bool{`/^\d+$/`: true, `/^[\d]+$/`: true, `/^\w+$/`: true, `/^\s+$/`: false} {
+		got, err := ctx.evaluateBinaryOp("matches", "123", pattern)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != want {
+			t.Errorf("%q matches %s = %v, want %v", "123", pattern, got, want)
+		}
+	}
+}

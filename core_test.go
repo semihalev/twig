@@ -406,11 +406,11 @@ func TestCorePool(t *testing.T) {
 	}
 
 	// Verify the context has the expected values
-	if name, ok := ctx.context["name"]; !ok || name != "John" {
+	if name, ok := ctx.lookup("name"); !ok || name != "John" {
 		t.Errorf("Expected 'name' to be 'John', got %v", name)
 	}
 
-	if age, ok := ctx.context["age"]; !ok || age != 30 {
+	if age, ok := ctx.lookup("age"); !ok || age != 30 {
 		t.Errorf("Expected 'age' to be 30, got %v", age)
 	}
 

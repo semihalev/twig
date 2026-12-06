@@ -157,15 +157,15 @@ func TraceSection(name string) func() {
 // DebugRender enables detailed rendering information
 func DebugRender(w io.Writer, tmpl *Template, ctx *RenderContext) error {
 	if !debugger.enabled {
-		return tmpl.RenderTo(w, ctx.context)
+		return tmpl.RenderTo(w, ctx.data)
 	}
 
 	LogInfo("Rendering template %s with context containing %d variables",
-		tmpl.name, len(ctx.context))
+		tmpl.name, len(ctx.data))
 
 	// Log context variables at verbose level
 	if debugger.level >= DebugVerbose {
-		for k, v := range ctx.context {
+		for k, v := range ctx.data {
 			typeName := "nil"
 			if v != nil {
 				typeName = fmt.Sprintf("%T", v)
@@ -177,7 +177,7 @@ func DebugRender(w io.Writer, tmpl *Template, ctx *RenderContext) error {
 	// Trace full template rendering
 	defer StartTrace(tmpl.name)()
 
-	return tmpl.RenderTo(w, ctx.context)
+	return tmpl.RenderTo(w, ctx.data)
 }
 
 // FormatErrorContext creates a formatted context for syntax errors

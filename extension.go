@@ -2438,7 +2438,7 @@ func (e *CoreExtension) functionParent(args ...interface{}) (interface{}, error)
 		var result bytes.Buffer
 
 		// Create a clean context without parent() function to prevent recursion
-		cleanCtx := NewRenderContext(ctx.env, ctx.context, ctx.engine)
+		cleanCtx := NewRenderContext(ctx.env, ctx.Variables(), ctx.engine)
 		defer cleanCtx.Release()
 
 		// Copy all blocks and variables

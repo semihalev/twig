@@ -6,8 +6,11 @@ import (
 	"fmt"
 	"io"
 	"reflect"
+	"sort"
 	"strconv"
 	"strings"
+	"sync"
+	"unicode/utf8"
 )
 
 // Node represents a node in the template parse tree
@@ -119,6 +122,20 @@ const (
 type RootNode struct {
 	children []Node
 	line     int
+
+	// The blocks defined anywhere in the template, collected on first render
+	blocksOnce sync.Once
+	blocks     map[string][]Node
+}
+
+// templateBlocks returns the blocks defined in the template. The tree does
+// not change once parsed, so they are collected only once.
+func (n *RootNode) templateBlocks() map[string][]Node {
+	n.blocksOnce.Do(func() {
+		n.blocks = make(map[string][]Node)
+		collectBlocks(n, n.blocks)
+	})
+	return n.blocks
 }
 
 // TextNode represents a raw text node
@@ -357,210 +374,141 @@ func (n *ForNode) Render(w io.Writer, ctx *RenderContext) error {
 
 // renderForLoop handles the actual for loop iteration after sequence is determined
 func (n *ForNode) renderForLoop(w io.Writer, ctx *RenderContext, seq interface{}) error {
-
-	// If sequence is nil or invalid, render the else branch
-	if seq == nil {
-		if n.elseBranch != nil {
-			for _, node := range n.elseBranch {
-				err := node.Render(w, ctx)
-				if err != nil {
-					return err
-				}
-			}
-		}
-		return nil
-	}
-
-	// Get the value as a reflect.Value for iteration
 	val := reflect.ValueOf(seq)
 
-	// Create a new context for the loop variables
-	loopCtx := ctx
-
-	// Keep track of loop variables
-	loopVars := map[string]interface{}{
-		"loop": map[string]interface{}{
-			"index":     0,
-			"index0":    0,
-			"revindex":  0,
-			"revindex0": 0,
-			"first":     false,
-			"last":      false,
-			"length":    0,
-		},
-	}
-
-	// Variables to track iteration state
 	length := 0
-	isIterable := true
 	switch val.Kind() {
-	case reflect.Slice, reflect.Array:
-		length = val.Len()
-
-		// Convert typed slices to []interface{} for consistent iteration
-		// This is essential for for-loop compatibility with filter results
-		if val.Type().Elem().Kind() != reflect.Interface {
-			// Debug logging for this conversion operation
-			if IsDebugEnabled() {
-				LogDebug("Converting %s to []interface{} for for-loop compatibility", val.Type())
-			}
-
-			// Create a new []interface{} and copy all values
-			interfaceSlice := make([]interface{}, length)
-			for i := 0; i < length; i++ {
-				if val.Index(i).CanInterface() {
-					interfaceSlice[i] = val.Index(i).Interface()
-				}
-			}
-
-			// Replace the original sequence with our new interface slice
-			seq = interfaceSlice
-			val = reflect.ValueOf(seq)
-		}
-	case reflect.Map:
+	case reflect.Slice, reflect.Array, reflect.Map:
 		length = val.Len()
 	case reflect.String:
-		length = val.Len()
-	default:
-		// For other types, try to convert to an interface slice
-		// to support custom iterables
-		if strVal, ok := seq.(string); ok {
-			// Convert string to runes for iteration
-			length = len([]rune(strVal))
-		} else if seqSlice, ok := seq.([]interface{}); ok {
-			// Already an interface slice
-			length = len(seqSlice)
-			seq = seqSlice
-			val = reflect.ValueOf(seq)
-		} else {
-			// Not directly iterable
-			isIterable = false
-		}
+		length = utf8.RuneCountInString(val.String())
 	}
 
-	// If not iterable or length is 0, render the else branch if available
-	if !isIterable || length == 0 {
-		if n.elseBranch != nil {
-			for _, node := range n.elseBranch {
-				err := node.Render(w, ctx)
-				if err != nil {
-					return err
-				}
+	// An empty sequence, or one that cannot be iterated, renders the else branch
+	if length == 0 {
+		for _, node := range n.elseBranch {
+			if err := node.Render(w, ctx); err != nil {
+				return err
 			}
 		}
 		return nil
 	}
 
-	// Update loop.length
-	loopVars["loop"].(map[string]interface{})["length"] = length
+	// The loop variables shadow outer variables of the same name only
+	// during the loop
+	saved := [...]savedVar{ctx.saveVar(n.valueVar), ctx.saveVar(n.keyVar), ctx.saveVar("loop")}
+	defer func() {
+		for _, s := range saved {
+			ctx.restoreVar(s)
+		}
+	}()
 
-	// Iterate based on the type
+	loop := make(map[string]interface{}, 8)
+	loop["length"] = length
+	ctx.context["loop"] = loop
+
+	iterate := func(i int, key, value interface{}) error {
+		loop["index"] = i + 1
+		loop["index0"] = i
+		loop["revindex"] = length - i
+		loop["revindex0"] = length - i - 1
+		loop["first"] = i == 0
+		loop["last"] = i == length-1
+
+		ctx.context[n.valueVar] = value
+		if n.keyVar != "" {
+			ctx.context[n.keyVar] = key
+		}
+
+		for _, node := range n.body {
+			if err := node.Render(w, ctx); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+
 	switch val.Kind() {
 	case reflect.Slice, reflect.Array:
-		for i := 0; i < val.Len(); i++ {
-			// Set the loop variables
-			loopVars["loop"].(map[string]interface{})["index"] = i + 1
-			loopVars["loop"].(map[string]interface{})["index0"] = i
-			loopVars["loop"].(map[string]interface{})["revindex"] = length - i
-			loopVars["loop"].(map[string]interface{})["revindex0"] = length - i - 1
-			loopVars["loop"].(map[string]interface{})["first"] = i == 0
-			loopVars["loop"].(map[string]interface{})["last"] = i == length-1
-
-			// Set the value variable
-			if val.Index(i).CanInterface() {
-				loopCtx.SetVariable(n.valueVar, val.Index(i).Interface())
-			} else {
-				loopCtx.SetVariable(n.valueVar, nil)
-			}
-
-			// Set the key variable if provided
-			if n.keyVar != "" {
-				loopCtx.SetVariable(n.keyVar, i)
-			}
-
-			// Set the loop variables
-			loopCtx.SetVariable("loop", loopVars["loop"])
-
-			// Render the body
-			for _, node := range n.body {
-				err := node.Render(w, loopCtx)
-				if err != nil {
+		if items, ok := seq.([]interface{}); ok {
+			for i, item := range items {
+				if err := iterate(i, i, item); err != nil {
 					return err
 				}
+			}
+			return nil
+		}
+		for i := 0; i < length; i++ {
+			if err := iterate(i, i, val.Index(i).Interface()); err != nil {
+				return err
 			}
 		}
 
 	case reflect.Map:
-		keys := val.MapKeys()
-		for i, key := range keys {
-			// Set the loop variables
-			loopVars["loop"].(map[string]interface{})["index"] = i + 1
-			loopVars["loop"].(map[string]interface{})["index0"] = i
-			loopVars["loop"].(map[string]interface{})["revindex"] = length - i
-			loopVars["loop"].(map[string]interface{})["revindex0"] = length - i - 1
-			loopVars["loop"].(map[string]interface{})["first"] = i == 0
-			loopVars["loop"].(map[string]interface{})["last"] = i == length-1
-
-			// Set the value variable
-			if val.MapIndex(key).CanInterface() {
-				loopCtx.SetVariable(n.valueVar, val.MapIndex(key).Interface())
-			} else {
-				loopCtx.SetVariable(n.valueVar, nil)
-			}
-
-			// Set the key variable if provided
-			if n.keyVar != "" {
-				if key.CanInterface() {
-					loopCtx.SetVariable(n.keyVar, key.Interface())
-				} else {
-					loopCtx.SetVariable(n.keyVar, nil)
-				}
-			}
-
-			// Set the loop variables
-			loopCtx.SetVariable("loop", loopVars["loop"])
-
-			// Render the body
-			for _, node := range n.body {
-				err := node.Render(w, loopCtx)
-				if err != nil {
-					return err
-				}
+		// Go maps have no order: iterate in key order to render the same
+		// output every time
+		for i, key := range sortedMapKeys(val) {
+			if err := iterate(i, key.Interface(), val.MapIndex(key).Interface()); err != nil {
+				return err
 			}
 		}
 
 	case reflect.String:
-		for i, char := range val.String() {
-			// Set the loop variables
-			loopVars["loop"].(map[string]interface{})["index"] = i + 1
-			loopVars["loop"].(map[string]interface{})["index0"] = i
-			loopVars["loop"].(map[string]interface{})["revindex"] = length - i
-			loopVars["loop"].(map[string]interface{})["revindex0"] = length - i - 1
-			loopVars["loop"].(map[string]interface{})["first"] = i == 0
-			loopVars["loop"].(map[string]interface{})["last"] = i == length-1
-
-			// Set the value variable
-			loopCtx.SetVariable(n.valueVar, string(char))
-
-			// Set the key variable if provided
-			if n.keyVar != "" {
-				loopCtx.SetVariable(n.keyVar, i)
+		i := 0
+		for _, char := range val.String() {
+			if err := iterate(i, i, string(char)); err != nil {
+				return err
 			}
-
-			// Set the loop variables
-			loopCtx.SetVariable("loop", loopVars["loop"])
-
-			// Render the body
-			for _, node := range n.body {
-				err := node.Render(w, loopCtx)
-				if err != nil {
-					return err
-				}
-			}
+			i++
 		}
 	}
 
 	return nil
+}
+
+// savedVar is a variable of a context saved to be restored later
+type savedVar struct {
+	name  string
+	value interface{}
+	ok    bool
+}
+
+// saveVar saves the variable name set in this context, to restoreVar it
+func (ctx *RenderContext) saveVar(name string) savedVar {
+	value, ok := ctx.context[name]
+	return savedVar{name: name, value: value, ok: ok}
+}
+
+// restoreVar sets a saved variable back, or removes it when it was not set
+func (ctx *RenderContext) restoreVar(s savedVar) {
+	if s.name == "" {
+		return
+	}
+	if s.ok {
+		ctx.context[s.name] = s.value
+	} else {
+		delete(ctx.context, s.name)
+	}
+}
+
+// sortedMapKeys returns the keys of map m in ascending order
+func sortedMapKeys(m reflect.Value) []reflect.Value {
+	keys := m.MapKeys()
+	sort.Slice(keys, func(i, j int) bool {
+		a, b := keys[i], keys[j]
+		switch a.Kind() {
+		case reflect.String:
+			return a.String() < b.String()
+		case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+			return a.Int() < b.Int()
+		case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
+			return a.Uint() < b.Uint()
+		case reflect.Float32, reflect.Float64:
+			return a.Float() < b.Float()
+		}
+		return fmt.Sprint(a.Interface()) < fmt.Sprint(b.Interface())
+	})
+	return keys
 }
 
 // BlockNode represents a block definition
@@ -678,7 +626,12 @@ func (n *ExtendsNode) Render(w io.Writer, ctx *RenderContext) error {
 
 	// Create a new context for the parent template, but with our child blocks
 	// This ensures the parent template knows it's being extended and preserves our blocks
-	parentCtx := NewRenderContext(ctx.env, ctx.context, ctx.engine)
+	parentCtx := NewRenderContext(ctx.env, ctx.data, ctx.engine)
+	for k, v := range ctx.context {
+		parentCtx.context[k] = v
+	}
+	parentCtx.parent = ctx.parent
+	parentCtx.sandboxed = ctx.sandboxed
 	parentCtx.extending = true // Flag that the parent is being extended
 
 	// Pass along the parent template as lastLoadedTemplate for relative path resolution
@@ -698,11 +651,8 @@ func (n *ExtendsNode) Render(w io.Writer, ctx *RenderContext) error {
 	// for any blocks defined in the child but not yet in the parent chain
 	if rootNode, ok := parentTemplate.nodes.(*RootNode); ok {
 		// Use recursive collection to find all blocks in parent template
-		parentBlocks := make(map[string][]Node)
-		collectBlocks(rootNode, parentBlocks)
-
 		// Store parent blocks that we don't already have
-		for blockName, blockBody := range parentBlocks {
+		for blockName, blockBody := range rootNode.templateBlocks() {
 			if _, exists := parentCtx.parentBlocks[blockName]; !exists {
 				parentCtx.parentBlocks[blockName] = blockBody
 			}
@@ -778,20 +728,14 @@ func (n *IncludeNode) Render(w io.Writer, ctx *RenderContext) error {
 		return template.nodes.Render(w, includeCtx)
 	}
 
-	// Need a new context for 'only' mode, sandboxed mode, or with variables
-	includeCtx := ctx
+	// Need a new context for 'only' mode, sandboxed mode, or with variables,
+	// so the included template's variables never leak into ours
+	var includeCtx *RenderContext
 	if n.only || n.sandboxed {
 		var contextVars map[string]interface{}
-
-		if n.only {
-			// Only mode - create empty context
-			contextVars = make(map[string]interface{}, len(n.variables))
-		} else {
-			// For sandboxed mode but not 'only' mode, copy the parent context
-			contextVars = make(map[string]interface{}, len(ctx.context)+len(n.variables))
-			for k, v := range ctx.context {
-				contextVars[k] = v
-			}
+		if !n.only {
+			// For sandboxed mode but not 'only' mode, pass on every visible variable
+			contextVars = ctx.Variables()
 		}
 
 		// Create a new context
@@ -809,6 +753,10 @@ func (n *IncludeNode) Render(w io.Writer, ctx *RenderContext) error {
 				return fmt.Errorf("cannot use sandboxed include without a security policy")
 			}
 		}
+	} else {
+		includeCtx = ctx.Clone()
+		includeCtx.lastLoadedTemplate = template
+		defer includeCtx.Release()
 	}
 
 	// Pre-evaluate all variables before setting them
@@ -1434,11 +1382,8 @@ func (n *RootNode) Render(w io.Writer, ctx *RenderContext) error {
 	// First register all blocks in this template before processing extends
 	// Needed to ensure all blocks are available for parent() calls
 	// Use recursive collection to find blocks at all levels
-	templateBlocks := make(map[string][]Node)
-	collectBlocks(n, templateBlocks)
-
 	// Register collected blocks
-	for blockName, blockBody := range templateBlocks {
+	for blockName, blockBody := range n.templateBlocks() {
 		// Only register blocks that haven't been defined by a child template
 		if !hasChildBlocks || ctx.blocks[blockName] == nil {
 			// Register the block
