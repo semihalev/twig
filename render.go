@@ -30,6 +30,8 @@ type RenderContext struct {
 	sandboxed          bool      // Flag indicating if this context is sandboxed
 	autoescape         string    // Escaping strategy for printed values, "" for none
 	lastLoadedTemplate *Template // The template that created this context (for resolving relative paths)
+	loopDepth          int       // The for loops being rendered
+	loopSet            []string  // Variables first set inside them, removed when their loop ends
 }
 
 // blockDef is a block's definition and the template that defines it, which
@@ -76,6 +78,7 @@ func (ctx *RenderContext) Release() {
 		blocks:       ctx.blocks,
 		parentBlocks: ctx.parentBlocks,
 		macros:       ctx.macros,
+		loopSet:      ctx.loopSet[:0],
 	}
 	renderContextPool.Put(ctx)
 }
@@ -147,6 +150,12 @@ func (ctx *RenderContext) GetVariableOrNil(name string) interface{} {
 
 // SetVariable sets a variable in the context
 func (ctx *RenderContext) SetVariable(name string, value interface{}) {
+	if ctx.loopDepth > 0 {
+		// Only a name not defined anywhere: Twig keeps the others
+		if _, ok := ctx.lookup(name); !ok {
+			ctx.loopSet = append(ctx.loopSet, name)
+		}
+	}
 	ctx.context[name] = value
 }
 

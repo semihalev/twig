@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"unicode/utf8"
 )
 
@@ -313,7 +314,15 @@ func (n *ForNode) renderForLoop(w io.Writer, ctx *RenderContext, seq interface{}
 	// The loop variables shadow outer variables of the same name only
 	// during the loop
 	saved := [...]savedVar{ctx.saveVar(n.valueVar), ctx.saveVar(n.keyVar), ctx.saveVar("loop")}
+	// Variables first defined in the loop end with it, as in Twig
+	mark := len(ctx.loopSet)
+	ctx.loopDepth++
 	defer func() {
+		for _, name := range ctx.loopSet[mark:] {
+			delete(ctx.context, name)
+		}
+		ctx.loopSet = ctx.loopSet[:mark]
+		ctx.loopDepth--
 		for _, s := range saved {
 			ctx.restoreVar(s)
 		}
@@ -792,6 +801,10 @@ type MacroNode struct {
 	defaults map[string]Node
 	body     []Node
 	line     int
+
+	// The template that defines it, which its _self and relative paths
+	// refer to; set when the template registers its macros
+	template atomic.Pointer[Template]
 }
 
 func (n *MacroNode) Type() NodeType {
@@ -811,6 +824,9 @@ func (n *MacroNode) Release() {
 func (n *MacroNode) Render(w io.Writer, ctx *RenderContext) error {
 	// Register the macro in the context
 	ctx.macros[n.name] = n
+	if t := ctx.lastLoadedTemplate; t != nil && n.template.Load() != t {
+		n.template.Store(t)
+	}
 	return nil
 }
 
@@ -937,6 +953,12 @@ func (n *MacroNode) CallMacro(w io.Writer, ctx *RenderContext, args ...interface
 	// Create a new context for the macro
 	macroCtx := NewRenderContext(ctx.env, nil, ctx.engine)
 	macroCtx.parent = ctx
+	// Its _self is the template that defines it. A macro of the current
+	// template, used through _self before its definition, is not set yet.
+	macroCtx.lastLoadedTemplate = n.template.Load()
+	if macroCtx.lastLoadedTemplate == nil {
+		macroCtx.lastLoadedTemplate = ctx.lastLoadedTemplate
+	}
 
 	// Ensure context is released even in error paths
 	defer macroCtx.Release()

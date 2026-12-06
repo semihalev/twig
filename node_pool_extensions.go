@@ -169,6 +169,7 @@ func ReleaseMacroNode(node *MacroNode) {
 	node.params = nil
 	node.defaults = nil
 	node.body = nil
+	node.template.Store(nil)
 	MacroNodePool.Put(node)
 }
 

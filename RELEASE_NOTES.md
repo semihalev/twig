@@ -7,7 +7,7 @@ Templates written for Twig now render the same output here:
 - **Output is HTML escaped by default** (autoescape), as in Twig: `{{ var }}` prints `&lt;b&gt;` for `<b>`. Literals printed directly (`{{ '<br>' }}`) are not escaped. Use `|raw`, a `twig.SafeString` value, `{% autoescape false %}...{% endautoescape %}` (or `{% autoescape 'js' %}` for another strategy), or `engine.SetAutoescape(false)` for the old behavior. `escape`, `raw`, `nl2br` and `spaceless` output and `{% set x %}...{% endset %}` captures are not escaped again; `nl2br` escapes its input first.
 - `{{ true }}` prints `1` and `{{ false }}` prints nothing (was `true` / `false`), also in `~` concatenation.
 - `0.0`, `"0"` and zero values of every integer type are false in conditions.
-- `for` loops restore the loop variable, the key variable and `loop` afterwards (they leaked into the template); maps are iterated in key order.
+- `for` loops restore the loop variable, the key variable and `loop` afterwards (they leaked into the template); maps are iterated in key order. A variable first set inside a loop is undefined after it, as in Twig; one set before the loop keeps the value the loop gave it.
 - `include ... with {...}` no longer leaks its variables into the including template.
 - `capitalize` upper cases only the first character of the string and lower cases the rest (`'hello WORLD'|capitalize` is `Hello world`, was `Hello World`); use `title` for every word. `title` keeps the original whitespace.
 - `nl2br` inserts `<br />` before each newline and keeps the newline (was: replaced it with `<br>`).
@@ -38,6 +38,7 @@ Templates written for Twig now render the same output here:
 - Arithmetic on integers gives an integer, as in PHP: `9007199254740993 + 0` no longer loses precision and `(10 / 2) is same as(5)`; a result that overflows, or a division that is not exact, is a float. `%` truncates its operands to integers (`7.5 % 2` is `1`, was `1.5`). Integer expressions no longer allocate (`i % 2` in a loop).
 - `}}` closing a hash inside `{{ }}` no longer ends the tag: `{{ {a: {b: 1}}|length }}` and `{{ include('x', {v: {w: 1}}) }}` parse.
 - In a child template, top-level `import`, `from`, `set` and `macro` tags run before the parent renders, so its blocks see them; `_self` and relative paths in its blocks are the child's, not the parent's.
+- `_self` and relative paths in a macro are those of the template that defines it: an imported macro calling `_self.other()` failed with `function 'other' not found`.
 - `format` follows PHP's `sprintf`: `'%s-%s'|format(1, 2)` is `1-2` (printed `%!s(int=1)`), `%d` converts strings, booleans print as `1`/empty, positional (`%2$s`) and custom padding (`%'*5d`) directives work, too few arguments is an error.
 
 ## New Features
