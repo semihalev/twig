@@ -1637,11 +1637,6 @@ func (e *CoreExtension) filterFirst(value interface{}, args ...interface{}) (int
 			return v[0], nil
 		}
 		return nil, nil
-	case map[string]interface{}:
-		for _, val := range v {
-			return val, nil // Return first value found
-		}
-		return nil, nil
 	}
 
 	// Try reflection for other types
@@ -1659,8 +1654,9 @@ func (e *CoreExtension) filterFirst(value interface{}, args ...interface{}) (int
 		}
 		return nil, nil
 	case reflect.Map:
-		for _, key := range rv.MapKeys() {
-			return rv.MapIndex(key).Interface(), nil // Return first value found
+		// In key order, as a for loop iterates it
+		if keys := sortedMapKeys(rv); len(keys) > 0 {
+			return rv.MapIndex(keys[0]).Interface(), nil
 		}
 		return nil, nil
 	}
@@ -1698,6 +1694,11 @@ func (e *CoreExtension) filterLast(value interface{}, args ...interface{}) (inte
 	case reflect.Array, reflect.Slice:
 		if rv.Len() > 0 {
 			return rv.Index(rv.Len() - 1).Interface(), nil
+		}
+		return nil, nil
+	case reflect.Map:
+		if keys := sortedMapKeys(rv); len(keys) > 0 {
+			return rv.MapIndex(keys[len(keys)-1]).Interface(), nil
 		}
 		return nil, nil
 	}
@@ -1839,6 +1840,15 @@ func (e *CoreExtension) filterSlice(value interface{}, args ...interface{}) (int
 		result := reflect.MakeSlice(reflect.SliceOf(rv.Type().Elem()), to-from, to-from)
 		for i := from; i < to; i++ {
 			result.Index(i - from).Set(rv.Index(i))
+		}
+		return result.Interface(), nil
+	case reflect.Map:
+		// The entries in key order, as a for loop iterates them
+		keys := sortedMapKeys(rv)
+		from, to := bounds(len(keys))
+		result := reflect.MakeMapWithSize(rv.Type(), to-from)
+		for _, key := range keys[from:to] {
+			result.SetMapIndex(key, rv.MapIndex(key))
 		}
 		return result.Interface(), nil
 	}

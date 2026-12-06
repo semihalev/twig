@@ -29,6 +29,7 @@ Templates written for Twig now render the same output here:
 - `trim` side argument, `join` last delimiter, `split('', n)`, `slice` without a length, numeric `sort`, `replace({...})`, `range(3, 1)` and `range('a', 'e')`, `max([...])`/`min([...])`, `merge` of different element types (panicked), and `escape` strategies `url`, `js`, `css`, `html_attr`.
 - `number_format` and `round` round halves away from zero, as PHP: `1234.5|number_format` is `1,235` (was `1,234`), `2.675|round(2)` and `0.285|round(2)` are `2.68` and `0.29`; `number_format` never prints `-0`.
 - `length`, `first`, `last`, `slice` and `reverse` count characters, not bytes.
+- `first`, `last` and `slice` of a hash take its entries in key order, as a `for` loop iterates them (`first` returned a random value; `last` and `slice` were errors).
 - Attributes of Go values work the Twig way: `user.name` reads the field `Name` or the methods `Name()`, `GetName()`, `IsName()`, `HasName()`; embedded fields, typed maps (`map[string]string`), `items.0`, `obj['attr']` and method calls with arguments (`obj.method(1, 'a')`) are supported.
 - No panic on a null key into a typed map (`intMap[missing]`) nor on `in` over a list of more than 50 maps.
 - `matches` accepts Go regexp classes such as `[\d]` and caches compiled patterns.

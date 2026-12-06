@@ -57,6 +57,10 @@ func TestFilterRegressions(t *testing.T) {
 		{`{{ [1,2,3,4,5]|slice(1, -1)|join(",") }}`, "2,3,4"},
 		{`{{ "abcdef"|slice(-3, 2) }}`, "de"},
 		{`{{ "héllo wörld"|slice(1, 4) }}|{{ "héllo wörld"|slice(-5) }}|{{ "héllo"|slice(9) }}`, "éllo|wörld|"},
+		// first, last and slice of a hash go in key order, as a for loop
+		{`{{ {b: 2, a: 1}|first }}{{ {b: 2, a: 1}|last }}{{ {}|first }}`, "12"},
+		{`{% for k, v in {b: 2, a: 1, c: 3}|slice(1, 1) %}{{ k }}={{ v }}{% endfor %}`, "b=2"},
+		{`{{ {b: 2, a: 1, c: 3}|slice(-2)|join(",") }}`, "2,3"},
 		// numbers sort numerically
 		{`{{ [10,9,1]|sort|join(",") }}`, "1,9,10"},
 		// replace takes a map
