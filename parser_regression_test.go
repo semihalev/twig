@@ -580,13 +580,14 @@ func TestKeysShuffleInvoke(t *testing.T) {
 // the \u of an escape below
 func TestJsonEncodePHP(t *testing.T) {
 	for src, want := range map[string]string{
-		`{{ {a: '<b>/é', b: [1, 2.5, true, null]}|json_encode|raw }}`: `{"a":"<b>\/%00e9","b":[1,2.5,true,null]}`,
-		`{{ 'é😀'|json_encode|raw }}`:                                  `"%00e9%d83d%de00"`,
-		`{{ 'a/é'|json_encode(64 b-or 256)|raw }}`:                    `"a/é"`,
-		`{{ '<a & \'b\'>'|json_encode(1 b-or 2 b-or 4)|raw }}`:        `"%003Ca %0026 %0027b%0027%003E"`,
-		`{{ 'q"\\"'|json_encode(8)|raw }}`:                            `"q%0022\\%0022"`,
-		`{{ {a: [1], b: []}|json_encode(128)|raw }}`:                  "{\n    \"a\": [\n        1\n    ],\n    \"b\": []\n}",
-		`{{ '<b>'|json_encode }}`:                                     `&quot;&lt;b&gt;&quot;`,
+		`{{ {a: '<b>/é', b: [1, 2.5, true, null]}|json_encode|raw }}`:             `{"a":"<b>\/%00e9","b":[1,2.5,true,null]}`,
+		`{{ 'é😀'|json_encode|raw }}`:                                              `"%00e9%d83d%de00"`,
+		`{{ 'a/é'|json_encode(64 b-or 256)|raw }}`:                                `"a/é"`,
+		`{{ '<a & \'b\'>'|json_encode(1 b-or 2 b-or 4)|raw }}`:                    `"%003Ca %0026 %0027b%0027%003E"`,
+		`{{ 'q"\\"'|json_encode(8)|raw }}`:                                        `"q%0022\\%0022"`,
+		`{{ {a: [1], b: []}|json_encode(128)|raw }}`:                              "{\n    \"a\": [\n        1\n    ],\n    \"b\": []\n}",
+		`{{ '<b>'|json_encode }}`:                                                 `&quot;&lt;b&gt;&quot;`,
+		`{{ {}|json_encode|raw }}{{ {a: {}, '{}': '"{}'}|json_encode(128)|raw }}`: "[]{\n    \"a\": [],\n    \"{}\": \"\\\"{}\"\n}",
 	} {
 		want = strings.ReplaceAll(want, "%", "\\"+"u")
 		e := New()

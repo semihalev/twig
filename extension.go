@@ -3033,9 +3033,18 @@ func (e *CoreExtension) filterJsonEncode(value interface{}, args ...interface{})
 	// Outside strings JSON is ASCII and has none of the characters below
 	var out strings.Builder
 	out.Grow(len(data))
-	escaped := false
-	for _, r := range string(data) {
+	escaped, inString, skip := false, false, false
+	for i, r := range string(data) {
 		switch {
+		case skip:
+			skip = false
+		case r == '"' && !escaped:
+			inString = !inString
+			out.WriteRune(r)
+		case r == '{' && !inString && i+1 < len(data) && data[i+1] == '}':
+			// An empty hash is an empty PHP array
+			out.WriteString("[]")
+			skip = true
 		case escaped:
 			escaped = false
 			if r == '"' && flags&jsonHexQuot != 0 {
