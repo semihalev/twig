@@ -925,6 +925,20 @@ func TestMissingSequenceItem(t *testing.T) {
 	}
 }
 
+// Values convert to strings as PHP: true is "1", false "", an array "Array"
+func TestStringConversionAsPHP(t *testing.T) {
+	src := `{{ [1, null, true, false, 1.5]|join(',') }}|{{ [1, [2, 3]]|join(',') }}|{{ 'a' ~ [1] }}|` +
+		`{{ {a: 1} }}|{{ x }}|{{ true|upper }}|{{ [1, {a: 1}]|join(',', ' and ') }}`
+	e := New()
+	if err := e.RegisterString("t", src); err != nil {
+		t.Fatal(err)
+	}
+	want := "1,,1,,1.5|1,Array|aArray|Array|Array|1|1 and Array"
+	if got, err := e.Render("t", map[string]interface{}{"x": []string{"a"}}); got != want || err != nil {
+		t.Errorf("got %q, %v, want %q", got, err, want)
+	}
+}
+
 // number_format casts its value to float, as Twig
 func TestNumberFormatCast(t *testing.T) {
 	src := `{{ '1,234'|number_format }}|{{ ' 12.5abc'|number_format(1) }}|{{ 'abc'|number_format }}|{{ null|number_format }}|{{ '1e3'|number_format }}`

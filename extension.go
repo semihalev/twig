@@ -1714,14 +1714,31 @@ func toString(v interface{}) string {
 	case float64:
 		return formatFloat(val)
 	case bool:
-		return strconv.FormatBool(val)
+		// As PHP: true is "1", false is ""
+		if val {
+			return "1"
+		}
+		return ""
 	case []byte:
 		return string(val)
 	case fmt.Stringer:
 		return val.String()
 	}
 
+	if isArray(v) {
+		return "Array"
+	}
 	return fmt.Sprintf("%v", v)
+}
+
+// isArray reports whether v is a sequence or a hash, which PHP converts to
+// the string "Array"
+func isArray(v interface{}) bool {
+	switch reflect.ValueOf(v).Kind() {
+	case reflect.Slice, reflect.Array, reflect.Map:
+		return true
+	}
+	return false
 }
 
 func toInt(v interface{}) (int, error) {

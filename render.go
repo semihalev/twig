@@ -1873,5 +1873,8 @@ func (ctx *RenderContext) ToString(val interface{}) string {
 		return v.String()
 	}
 
+	if isArray(val) {
+		return "Array"
+	}
 	return fmt.Sprintf("%v", val)
 }

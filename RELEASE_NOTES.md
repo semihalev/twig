@@ -7,7 +7,8 @@ Templates written for Twig now render the same output here:
 - **Output is HTML escaped by default** (autoescape), as in Twig: `{{ var }}` prints `&lt;b&gt;` for `<b>`. Literals printed directly (`{{ '<br>' }}`) are not escaped. Use `|raw`, a `twig.SafeString` value, `{% autoescape false %}...{% endautoescape %}` (or `{% autoescape 'js' %}` for another strategy), or `engine.SetAutoescape(false)` for the old behavior. `escape`, `raw`, `nl2br` and `spaceless` output and `{% set x %}...{% endset %}` captures are not escaped again; `nl2br` escapes its input first.
 - The first newline after a tag (`%}`) or a comment (`#}`) is removed, as in Twig and PHP, so a tag alone on its line leaves no blank line; `}}` keeps it. `{#- c -#}` trims whitespace as `{%- -%}` does.
 - A block defined twice, a second `extends` and an `extends` that is not a top-level tag (inside a block, a macro, `if` or `for`) are parse errors, as in Twig. `extends` inside a block overflowed the stack; inside `if` it applied only when the condition held, where Twig always applies it: use `{% extends cond ? 'a.twig' : 'b.twig' %}`.
-- `{{ true }}` prints `1` and `{{ false }}` prints nothing (was `true` / `false`), also in `~` concatenation.
+- `{{ true }}` prints `1` and `{{ false }}` prints nothing (was `true` / `false`), also in `~` concatenation and in filters (`join`, `upper`, ...).
+- A sequence or hash converted to a string is `Array`, as in PHP: `{{ [1, 2] }}`, `'a' ~ [1]` and a nested list in `join` (was Go's `[1 2]`).
 - `0.0`, `"0"` and zero values of every integer type are false in conditions.
 - `for` loops restore the loop variable, the key variable and `loop` afterwards (they leaked into the template); maps are iterated in key order. A variable first set inside a loop is undefined after it, as in Twig; one set before the loop keeps the value the loop gave it.
 - `include ... with {...}` no longer leaks its variables into the including template.

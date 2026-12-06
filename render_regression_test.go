@@ -1,6 +1,9 @@
 package twig
 
-import "testing"
+import (
+	"fmt"
+	"testing"
+)
 
 type renderTestInner struct{ City string }
 
@@ -116,7 +119,7 @@ func TestBinaryOperators(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if s := ctx.ToString(got); s != tt.want {
+			if s := fmt.Sprint(got); s != tt.want {
 				t.Errorf("got %q, want %q", s, tt.want)
 			}
 		})
