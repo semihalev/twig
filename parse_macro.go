@@ -160,5 +160,6 @@ func (p *Parser) parseMacro(parser *Parser) (Node, error) {
 
 	macro := NewMacroNode(macroName, params, defaults, bodyNodes, macroLine)
 	macro.variadic = variadic
+	parser.scope.macros = append(parser.scope.macros, macro)
 	return macro, nil
 }

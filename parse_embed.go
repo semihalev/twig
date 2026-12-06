@@ -108,6 +108,7 @@ func (p *Parser) parseEmbed(parser *Parser) (Node, error) {
 	outer := parser.scope
 	parser.scope = templateScope{extends: true}
 	body, err := parser.parseOuterTemplate()
+	macros := parser.scope.macros
 	parser.scope = outer
 	if err != nil {
 		return nil, err
@@ -124,6 +125,7 @@ func (p *Parser) parseEmbed(parser *Parser) (Node, error) {
 
 	children := append([]Node{NewExtendsNode(template, embedLine)}, body...)
 	node.root = NewRootNode(children, embedLine)
+	node.root.macroDefs = macros
 	return node, nil
 }
 

@@ -507,3 +507,24 @@ func TestUnknownMacro(t *testing.T) {
 		}
 	}
 }
+
+// TestNestedMacroDefinition checks that a macro defined inside another tag
+// is a macro of the template, as Twig, even where that tag does not render
+func TestNestedMacroDefinition(t *testing.T) {
+	lib := `{% if false %}{% macro m() %}lib{% endmacro %}{% endif %}`
+	for src, want := range map[string]string{
+		`{% if false %}{% macro m() %}a{% endmacro %}{% endif %}{{ _self.m() }}`:                                                      "a",
+		`{% import _self as s %}{{ s.m() }}{% for i in [] %}{% macro m() %}b{% endmacro %}{% endfor %}`:                               "b",
+		`{% from 'lib' import m %}{{ m() }}{% import 'lib' as l %}{{ l.m() }}`:                                                        "liblib",
+		`{{ _self.m is defined ? 'y' : 'n' }}{% block x %}{% macro m() %}{% endmacro %}{% endblock %}`:                                "y",
+		`{% macro m() %}1{% endmacro %}{% if true %}{% macro m() %}2{% endmacro %}{% endif %}{{ _self.m() }}`:                         "2",
+		`{% guard filter nope %}{% macro m() %}1{% endmacro %}{% else %}{% macro m() %}2{% endmacro %}{% endguard %}{{ _self.m() }}`:  "2",
+		`{% embed 'lib' %}{% block x %}{% macro m() %}{% endmacro %}{% endblock %}{% endembed %}{{ _self.m is defined ? 'y' : 'n' }}`: "n",
+	} {
+		engine := New()
+		engine.RegisterLoader(NewArrayLoader(map[string]string{"index.twig": src, "lib": lib}))
+		if got, err := engine.Render("index.twig", nil); got != want || err != nil {
+			t.Errorf("%s: got %q, %v, want %q", src, got, err, want)
+		}
+	}
+}

@@ -53,6 +53,7 @@ type templateScope struct {
 	blockDepth int
 	macroDepth int
 	extends    bool
+	macros     []*MacroNode // every macro defined, at any depth, in order
 }
 
 // Token represents a lexical token
@@ -98,6 +99,7 @@ func (p *Parser) Parse(source string) (Node, error) {
 
 	root := NewRootNode(nodes, 1)
 	root.tags = p.tags
+	root.macroDefs = p.scope.macros
 	return root, nil
 }
 

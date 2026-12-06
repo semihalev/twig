@@ -135,21 +135,24 @@ type RootNode struct {
 	blocks     map[string][]Node
 	uses       []*UseNode // Its top-level use tags, collected with the blocks
 
-	// Its top-level macros, collected on first use of _self, and its
-	// top-level import and from tags, which its macros see
+	// Its macros, collected on first use of _self, and its top-level import
+	// and from tags, which its macros see
 	macrosOnce sync.Once
+	macroDefs  []*MacroNode // every macro the parser found, at any depth
 	macros     map[string]Node
 	imports    []Node
 }
 
-// templateMacros returns the macros defined at the top level of the template
+// templateMacros returns the macros defined in the template, at any depth
+// as Twig: the last definition of a name wins
 func (n *RootNode) templateMacros() map[string]Node {
 	n.macrosOnce.Do(func() {
-		n.macros = make(map[string]Node)
+		n.macros = make(map[string]Node, len(n.macroDefs))
+		for _, m := range n.macroDefs {
+			n.macros[m.name] = m
+		}
 		for _, child := range n.children {
 			switch c := child.(type) {
-			case *MacroNode:
-				n.macros[c.name] = c
 			case *ImportNode, *FromImportNode:
 				n.imports = append(n.imports, c)
 			}
