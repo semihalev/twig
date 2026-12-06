@@ -40,9 +40,10 @@ type Parser struct {
 	line       int
 	uses       []*UseNode // The use tags parsed and not yet found at a template's top level
 	scope      templateScope
-	tags       []string     // The tags the template uses, each once, for the sandbox
-	env        *Environment // The callables a guard tag checks; nil: guard decides when it renders
-	dropping   int          // Inside a guard branch that is dropped, where unknown callables are allowed
+	tags       []string        // The tags the template uses, each once, for the sandbox
+	env        *Environment    // The callables a guard tag checks; nil: guard decides when it renders
+	dropping   int             // Inside a guard branch that is dropped, where unknown callables are allowed
+	imported   map[string]bool // The names a from tag imports macros as: a call of one is the macro's
 }
 
 // templateScope is what the parser tracks of the template it is in (an
@@ -788,7 +789,7 @@ func (p *Parser) parsePrimary() (Node, error) {
 			if err != nil {
 				return nil, err
 			}
-			if args, err = bindNamed("function", token.Value, args, token.Line); err != nil {
+			if args, err = p.bindCall("function", token.Value, args, token.Line); err != nil {
 				return nil, err
 			}
 			// attribute(obj, name) is obj.name, as Twig's GetAttrExpression:
@@ -1003,7 +1004,7 @@ func (p *Parser) parsePostfix(node Node) (Node, error) {
 					return nil, err
 				}
 			}
-			args, err := bindNamed("filter", filterName, args, token.Line)
+			args, err := p.bindCall("filter", filterName, args, token.Line)
 			if err != nil {
 				return nil, err
 			}

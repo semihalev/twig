@@ -28,7 +28,7 @@ func (p *Parser) parseApply(parser *Parser) (Node, error) {
 				return nil, err
 			}
 		}
-		args, err := bindNamed("filter", name, args, applyLine)
+		args, err := parser.bindCall("filter", name, args, applyLine)
 		if err != nil {
 			return nil, err
 		}

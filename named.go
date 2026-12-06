@@ -154,6 +154,19 @@ var functionParams = map[string][]param{
 	"template_from_string": {{"template", required{}}, {"name", nil}},
 }
 
+// bindCall binds the arguments of a call of the filter or function name as
+// bindNamed, when name is the core one: not a macro a from tag imports as
+// name, nor a filter or function Go code added
+func (p *Parser) bindCall(kind, name string, args []Node, line int) ([]Node, error) {
+	if kind == "function" && p.imported[name] {
+		return args, nil
+	}
+	if p.env != nil && (kind == "filter" && p.env.customFilters[name] || kind == "function" && p.env.customFunctions[name]) {
+		return args, nil
+	}
+	return bindNamed(kind, name, args, line)
+}
+
 // bindNamed puts the named arguments of a call of the core filter or
 // function name in the positions of its parameters, and the defaults of the
 // parameters it skips. It returns args unchanged when there are none, or when

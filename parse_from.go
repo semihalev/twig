@@ -52,6 +52,10 @@ func (p *Parser) parseFrom(parser *Parser) (Node, error) {
 		if err := assignable(alias, fromLine); err != nil {
 			return nil, err
 		}
+		if parser.imported == nil {
+			parser.imported = map[string]bool{}
+		}
+		parser.imported[alias] = true
 
 		if parser.tokenIndex < len(parser.tokens) &&
 			parser.tokens[parser.tokenIndex].Type == TOKEN_PUNCTUATION &&

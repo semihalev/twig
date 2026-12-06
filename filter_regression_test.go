@@ -291,6 +291,21 @@ func TestFormatAndAttribute(t *testing.T) {
 			t.Errorf("%s: want a required argument error, got %v", src, err)
 		}
 	}
+	// ...but not a macro imported under a core name, nor a filter or function Go code replaced
+	own := New()
+	own.AddFunction("cycle", func(args ...interface{}) (interface{}, error) { return "C", nil })
+	own.AddFilter("split", func(v interface{}, args ...interface{}) (interface{}, error) { return "S", nil })
+	for src, want := range map[string]string{
+		`{% macro cycle() %}M{% endmacro %}{% from _self import cycle %}{{ cycle() }}`:           "M",
+		`{% macro r(a) %}R{{ a }}{% endmacro %}{% from _self import r as range %}{{ range(1) }}`: "R1",
+		`{{ cycle() }}{{ 'a'|split }}`: "CS",
+	} {
+		if err := own.RegisterString("t", src); err != nil {
+			t.Errorf("%s: %v", src, err)
+		} else if got, err := own.Render("t", nil); got != want {
+			t.Errorf("%s: got %q (%v), want %q", src, got, err, want)
+		}
+	}
 	// As Twig's DefinedTest, only simple expressions can be tested
 	for _, src := range []string{`{{ 'a'|upper is defined }}`, `{{ (1 + 2) is defined }}`, `{{ -nope is defined }}`,
 		`{{ (nope ?? 1) is defined }}`, `{{ "a#{nope}" is defined }}`, `{{ 'a'|upper is not defined }}`,

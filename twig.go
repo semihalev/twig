@@ -56,6 +56,10 @@ type Environment struct {
 
 	// The filters, functions and tests whose name has a *, in the order added
 	dynamicFilters, dynamicFunctions, dynamicTests []dynamicName
+
+	// The filters and functions Go code added: a core one they replace no
+	// longer has the core parameters
+	customFilters, customFunctions map[string]bool
 }
 
 // New creates a new Twig engine instance
@@ -515,6 +519,10 @@ func matchDynamic(names []dynamicName, name string) (string, []interface{}) {
 // part of a name, as Twig: the filter *_path used as foo_path gets the
 // value, "foo" and then its arguments.
 func (e *Engine) AddFilter(name string, filter FilterFunc) {
+	if e.environment.customFilters == nil {
+		e.environment.customFilters = map[string]bool{}
+	}
+	e.environment.customFilters[name] = true
 	// Go code gets a hash as a map
 	e.addFilter(name, func(value interface{}, args ...interface{}) (interface{}, error) {
 		return filter(goValue(value), goArgs(args)...)
@@ -530,6 +538,10 @@ func (e *Engine) addFilter(name string, filter FilterFunc) {
 // of a name, as Twig: the function *_path used as foo_path gets "foo" and
 // then its arguments.
 func (e *Engine) AddFunction(name string, function FunctionFunc) {
+	if e.environment.customFunctions == nil {
+		e.environment.customFunctions = map[string]bool{}
+	}
+	e.environment.customFunctions[name] = true
 	// Go code gets a hash as a map
 	e.addFunction(name, func(args ...interface{}) (interface{}, error) {
 		return function(goArgs(args)...)
