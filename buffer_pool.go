@@ -216,101 +216,12 @@ func (b *Buffer) formatInt(i int64) (int, error) {
 	return digits, nil
 }
 
-// WriteFloat writes a float to the buffer with optimizations for common cases
+// WriteFloat writes a float to the buffer as strconv.FormatFloat formats
+// it, appending in place without allocating
 func (b *Buffer) WriteFloat(f float64, fmt byte, prec int) (n int, err error) {
-	// Special case for integers or near-integers with default precision
-	if prec == -1 && fmt == 'f' {
-		// If it's a whole number within integer range, use integer formatting
-		if f == float64(int64(f)) && f <= 9007199254740991 && f >= -9007199254740991 {
-			// It's a whole number that can be represented exactly as an int64
-			return b.formatInt(int64(f))
-		}
-	}
-
-	// Special case for small, common floating-point values with 1-2 decimal places
-	if fmt == 'f' && f >= 0 && f < 1000 && (prec == 1 || prec == 2 || prec == -1) {
-		// Try to format common floats manually without allocation
-		intPart := int64(f)
-
-		// Get the fractional part based on precision
-		var fracFactor int64
-		var fracPrec int
-		if prec == -1 {
-			// Default precision, up to 6 decimal places
-			// Check if we can represent this exactly with fewer digits
-			fracPart := f - float64(intPart)
-			if fracPart == 0 {
-				// It's a whole number
-				return b.formatInt(intPart)
-			}
-
-			// Test if 1-2 decimal places is enough
-			if fracPart*100 == float64(int64(fracPart*100)) {
-				// Two decimal places is sufficient
-				fracFactor = 100
-				fracPrec = 2
-			} else if fracPart*10 == float64(int64(fracPart*10)) {
-				// One decimal place is sufficient
-				fracFactor = 10
-				fracPrec = 1
-			} else {
-				// Needs more precision, use strconv
-				goto useStrconv
-			}
-		} else if prec == 1 {
-			fracFactor = 10
-			fracPrec = 1
-		} else {
-			fracFactor = 100
-			fracPrec = 2
-		}
-
-		// Format integer part first
-		intLen, err := b.formatInt(intPart)
-		if err != nil {
-			return intLen, err
-		}
-
-		// Add decimal point
-		if err := b.WriteByte('.'); err != nil {
-			return intLen, err
-		}
-
-		// Format fractional part, ensuring proper padding with zeros
-		fracPart := int64((f-float64(intPart))*float64(fracFactor) + 0.5) // Round
-		if fracPart >= fracFactor {
-			// Rounding caused carry
-			fracPart = 0
-			// Adjust integer part
-			b.Reset()
-			intLen, err = b.formatInt(intPart + 1)
-			if err != nil {
-				return intLen, err
-			}
-			if err := b.WriteByte('.'); err != nil {
-				return intLen, err
-			}
-		}
-
-		// Write fractional part with leading zeros if needed
-		if fracPrec == 2 && fracPart < 10 {
-			if err := b.WriteByte('0'); err != nil {
-				return intLen + 1, err
-			}
-		}
-
-		fracLen, err := b.formatInt(fracPart)
-		if err != nil {
-			return intLen + 1, err
-		}
-
-		return intLen + 1 + fracLen, nil
-	}
-
-useStrconv:
-	// Fallback to standard formatting for complex or unusual cases
-	s := strconv.FormatFloat(f, fmt, prec, 64)
-	return b.WriteString(s)
+	start := len(b.buf)
+	b.buf = strconv.AppendFloat(b.buf, f, fmt, prec, 64)
+	return len(b.buf) - start, nil
 }
 
 // WriteFormat appends a formatted string to the buffer with minimal allocations

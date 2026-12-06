@@ -1,6 +1,7 @@
 package twig
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -112,6 +113,29 @@ func TestWriteInt(t *testing.T) {
 
 		if buf.String() != test.expected {
 			t.Errorf("WriteInt(%d) = %q, want %q", test.value, buf.String(), test.expected)
+		}
+	}
+}
+
+// WriteFloat appends what strconv.FormatFloat gives, after what the buffer
+// holds
+func TestWriteFloat(t *testing.T) {
+	buf := GetBuffer()
+	defer buf.Release()
+
+	for _, test := range []struct {
+		value float64
+		prec  int
+	}{
+		{0.1, -1}, {0.5, -1}, {3.14, -1}, {-1.5, -1}, {1234567, -1}, {-9876543, -1},
+		{0.999, 2}, {999.999, 2}, {0.96, 1}, {0.125, 2}, {2.5, 0},
+	} {
+		buf.Reset()
+		buf.WriteString("x=")
+		n, _ := buf.WriteFloat(test.value, 'f', test.prec)
+		want := strconv.FormatFloat(test.value, 'f', test.prec, 64)
+		if buf.String() != "x="+want || n != len(want) {
+			t.Errorf("WriteFloat(%v, %d) = %q (%d), want %q", test.value, test.prec, buf.String(), n, "x="+want)
 		}
 	}
 }
