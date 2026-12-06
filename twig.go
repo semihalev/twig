@@ -326,10 +326,10 @@ func (ctx *RenderContext) loadTemplate(name interface{}) (*Template, error) {
 			names[i] = ctx.ToString(item)
 		}
 	default:
-		return ctx.engine.loadRelative(ctx.lastLoadedTemplate, ctx.ToString(name))
+		return ctx.loadRelative(ctx.lastLoadedTemplate, ctx.ToString(name))
 	}
 	for _, candidate := range names {
-		template, err := ctx.engine.loadRelative(ctx.lastLoadedTemplate, candidate)
+		template, err := ctx.loadRelative(ctx.lastLoadedTemplate, candidate)
 		if err == nil || !errors.Is(err, ErrTemplateNotFound) {
 			return template, err
 		}

@@ -338,6 +338,9 @@ func (ctx *RenderContext) CallFunction(name string, args []interface{}) (interfa
 	// Check if it's a function in the environment
 	if ctx.env != nil {
 		if fn, ok := ctx.env.functions[name]; ok {
+			if err := ctx.checkFunction(name); err != nil {
+				return nil, err
+			}
 			if err := noNamed(name, args); err != nil {
 				return nil, err
 			}
@@ -351,9 +354,13 @@ func (ctx *RenderContext) CallFunction(name string, args []interface{}) (interfa
 
 	// Check if it's a built-in function
 	switch name {
-	case "include":
-		return ctx.callIncludeFunction(args)
-	case "block":
+	case "include", "block":
+		if err := ctx.checkFunction(name); err != nil {
+			return nil, err
+		}
+		if name == "include" {
+			return ctx.callIncludeFunction(args)
+		}
 		return ctx.callBlockFunction(args)
 	}
 
@@ -428,12 +435,9 @@ func (ctx *RenderContext) EvaluateExpression(node Node) (interface{}, error) {
 	}
 
 	// Check sandbox security if enabled
+	// (functions are checked where they are called: a macro call is not one)
 	if ctx.sandboxed && ctx.env.securityPolicy != nil {
 		switch n := node.(type) {
-		case *FunctionNode:
-			if !ctx.env.securityPolicy.IsFunctionAllowed(n.name) {
-				return nil, NewFunctionViolation(n.name)
-			}
 		case *FilterNode:
 			if !ctx.env.securityPolicy.IsFilterAllowed(n.filter) {
 				return nil, NewFilterViolation(n.filter)
@@ -660,6 +664,10 @@ func (ctx *RenderContext) EvaluateExpression(node Node) (interface{}, error) {
 			// A method of a Go value: obj.method(args)
 			if _, isMap := moduleObj.(map[string]interface{}); !isMap {
 				if err := noNamed(n.name, args); err != nil {
+					return nil, err
+				}
+				// The policy has no methods: a method is allowed as a function
+				if err := ctx.checkFunction(n.name); err != nil {
 					return nil, err
 				}
 				if result, ok, err := callObjectMethod(moduleObj, n.name, args); ok {

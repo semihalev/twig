@@ -127,6 +127,7 @@ const (
 type RootNode struct {
 	children []Node
 	line     int
+	tags     []string // The tags it uses, checked when it renders in a sandbox
 
 	// The blocks defined anywhere in the template, collected on first render
 	blocksOnce sync.Once
@@ -694,6 +695,9 @@ func (n *IncludeNode) Render(w io.Writer, ctx *RenderContext) error {
 			if ctx.env.securityPolicy == nil {
 				return fmt.Errorf("cannot use sandboxed include without a security policy")
 			}
+			if err := includeCtx.checkTags(template); err != nil {
+				return err
+			}
 		}
 	} else {
 		includeCtx = ctx.Clone()
@@ -1034,7 +1038,7 @@ func importedMacros(ctx *RenderContext, templateNode Node) (map[string]Node, str
 	}
 
 	// Load the template, resolving relative paths against this one
-	template, err := ctx.engine.loadRelative(ctx.lastLoadedTemplate, templateName)
+	template, err := ctx.loadRelative(ctx.lastLoadedTemplate, templateName)
 	if err != nil {
 		return nil, "", err
 	}

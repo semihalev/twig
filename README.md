@@ -1055,7 +1055,9 @@ The most common use for sandbox mode is including templates with restricted perm
 When a template is included with the `sandboxed` option:
 1. The included template runs in a sandbox with the security policy
 2. Any functions or filters not explicitly allowed will fail
-3. The main template remains unaffected by the sandbox restrictions
+3. Every tag the template uses, and the tags of the templates it includes, extends or imports, must be allowed, even a tag that does not run (allow `include`, `import`, `macro`, ... with `policy.AllowedTags["include"] = true`)
+4. Macro calls are not functions: the `import`, `from` and `macro` tags allow them
+5. The main template remains unaffected by the sandbox restrictions
 
 ### Default Security Policy
 

@@ -46,6 +46,9 @@ func (ctx *RenderContext) callIncludeFunction(args []interface{}) (interface{}, 
 			return nil, errors.New("cannot use sandboxed include without a security policy")
 		}
 		includeCtx.sandboxed = true
+		if err := includeCtx.checkTags(template); err != nil {
+			return nil, err
+		}
 	}
 
 	if len(args) > 1 && args[1] != nil {
@@ -102,7 +105,7 @@ func (ctx *RenderContext) findBlock(args []interface{}) (name string, content []
 		if ctx.engine == nil {
 			return name, nil, nil, false, false, errors.New("no template engine available to load a template")
 		}
-		template, err = ctx.engine.loadRelative(ctx.lastLoadedTemplate, ctx.ToString(args[1]))
+		template, err = ctx.loadRelative(ctx.lastLoadedTemplate, ctx.ToString(args[1]))
 		if err != nil {
 			return name, nil, nil, false, false, err
 		}

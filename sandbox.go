@@ -105,6 +105,52 @@ func NewFunctionViolation(function string) error {
 	}
 }
 
+// NewTagViolation creates a tag security violation
+func NewTagViolation(tag string) error {
+	return &SecurityViolation{
+		Message: fmt.Sprintf("Tag '%s' is not allowed in sandbox mode", tag),
+	}
+}
+
+// checkFunction checks a function called in a sandboxed context against the
+// policy
+func (ctx *RenderContext) checkFunction(name string) error {
+	if ctx.sandboxed && ctx.env != nil && ctx.env.securityPolicy != nil && !ctx.env.securityPolicy.IsFunctionAllowed(name) {
+		return NewFunctionViolation(name)
+	}
+	return nil
+}
+
+// loadRelative loads a template, as the engine's loadRelative, and checks
+// its tags when the context is sandboxed
+func (ctx *RenderContext) loadRelative(from *Template, name string) (*Template, error) {
+	template, err := ctx.engine.loadRelative(from, name)
+	if err != nil {
+		return nil, err
+	}
+	if err := ctx.checkTags(template); err != nil {
+		return nil, err
+	}
+	return template, nil
+}
+
+// checkTags checks the tags of a template that renders in a sandboxed
+// context against the policy, as Twig does: every tag the template uses,
+// whether it runs or not
+func (ctx *RenderContext) checkTags(t *Template) error {
+	if !ctx.sandboxed || ctx.env == nil || ctx.env.securityPolicy == nil || t == nil {
+		return nil
+	}
+	if root, ok := t.nodes.(*RootNode); ok {
+		for _, tag := range root.tags {
+			if !ctx.env.securityPolicy.IsTagAllowed(tag) {
+				return NewTagViolation(tag)
+			}
+		}
+	}
+	return nil
+}
+
 // NewFilterViolation creates a filter security violation
 func NewFilterViolation(filter string) error {
 	return &SecurityViolation{

@@ -47,7 +47,7 @@ func (n *RootNode) usedBlocks(ctx *RenderContext, from *Template, blocks map[str
 		if ctx.engine == nil {
 			return fmt.Errorf("no template engine available to load used template: %v", name)
 		}
-		template, err := ctx.engine.loadRelative(from, ctx.ToString(name))
+		template, err := ctx.loadRelative(from, ctx.ToString(name))
 		if err != nil {
 			return err
 		}

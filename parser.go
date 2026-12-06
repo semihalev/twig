@@ -2,6 +2,7 @@ package twig
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -39,6 +40,7 @@ type Parser struct {
 	line       int
 	uses       []*UseNode // The use tags parsed and not yet found at a template's top level
 	scope      templateScope
+	tags       []string // The tags the template uses, each once, for the sandbox
 }
 
 // templateScope is what the parser tracks of the template it is in (an
@@ -67,6 +69,7 @@ func (p *Parser) Parse(source string) (Node, error) {
 	p.tokenIndex = 0
 	p.uses = nil
 	p.scope = templateScope{}
+	p.tags = nil
 
 	// The tokens live in the pooled tokenizer's buffer, so the tokenizer
 	// goes back to the pool only after parsing is done with them
@@ -92,7 +95,9 @@ func (p *Parser) Parse(source string) (Node, error) {
 		return nil, fmt.Errorf("parsing error: use must be a top-level tag at line %d", line)
 	}
 
-	return NewRootNode(nodes, 1), nil
+	root := NewRootNode(nodes, 1)
+	root.tags = p.tags
+	return root, nil
 }
 
 // blockHandlers maps a block tag name to its parser. It is filled in init
@@ -225,6 +230,9 @@ func (p *Parser) parseOuterTemplate() ([]Node, error) {
 			handler, ok := blockHandlers[blockName]
 			if !ok {
 				return nil, fmt.Errorf("unknown block type '%s' at line %d", blockName, token.Line)
+			}
+			if !slices.Contains(p.tags, blockName) {
+				p.tags = append(p.tags, blockName)
 			}
 
 			node, err := handler(p, p)

@@ -201,9 +201,11 @@ func TestSandboxFilters(t *testing.T) {
 // checked against the policy too
 func TestSandboxMacroBody(t *testing.T) {
 	engine := New()
+	// A macro call is not a function: only the tags are allowed
 	policy := NewDefaultSecurityPolicy()
-	policy.AllowedFunctions["bad"] = true // The macro calls
-	policy.AllowedFunctions["good"] = true
+	for _, tag := range []string{"import", "from", "macro"} {
+		policy.AllowedTags[tag] = true
+	}
 	engine.EnableSandbox(policy)
 	engine.RegisterLoader(NewArrayLoader(map[string]string{
 		"macros":  `{% macro bad(x) %}{{ x|json_encode }}{% endmacro %}{% macro good(x) %}{{ x|upper }}{% endmacro %}`,
@@ -226,7 +228,9 @@ func TestSandboxMacroBody(t *testing.T) {
 // An include inside a sandboxed one stays in the sandbox, also with only
 func TestSandboxNestedInclude(t *testing.T) {
 	engine := New()
-	engine.EnableSandbox(NewDefaultSecurityPolicy())
+	policy := NewDefaultSecurityPolicy()
+	policy.AllowedTags["include"] = true
+	engine.EnableSandbox(policy)
 	engine.RegisterLoader(NewArrayLoader(map[string]string{
 		"bad":  `{{ 'a'|json_encode }}`,
 		"only": `{% include 'bad' only %}`,
@@ -237,6 +241,51 @@ func TestSandboxNestedInclude(t *testing.T) {
 		if got, err := engine.Render("main", map[string]interface{}{"tpl": tpl}); err == nil || !strings.Contains(err.Error(), "json_encode") {
 			t.Errorf("%s: got %q, %v, want an error for json_encode", tpl, got, err)
 		}
+	}
+}
+
+// TestSandboxTags checks that the tags of every template rendered in a
+// sandbox are checked against the policy, as Twig: also those that do not run
+func TestSandboxTags(t *testing.T) {
+	engine := New()
+	policy := NewDefaultSecurityPolicy()
+	policy.AllowedFunctions["include"] = true
+	engine.EnableSandbox(policy)
+	engine.RegisterLoader(NewArrayLoader(map[string]string{
+		"ok":       `{% for i in 1..2 %}{% if i > 1 %}{% set x = i %}{{ x }}{% endif %}{% endfor %}`,
+		"unrun":    `{% if false %}{% do 1 %}{% endif %}x`,
+		"include":  `{% include 'ok' %}`,
+		"func":     `{{ include('unrun') }}`,
+		"extends":  `{% extends 'ok' %}`,
+		"import":   `{% import 'ok' as m %}`,
+		"inner":    `{% if true %}{{ include('unrun') }}{% endif %}`,
+		"sandbox":  `{% include tpl sandboxed %}`,
+		"function": `{{ include(tpl, sandboxed = true) }}`,
+	}))
+	for tpl, want := range map[string]string{
+		"ok":      "",
+		"unrun":   "Tag 'do'",
+		"include": "Tag 'include'",
+		"func":    "Tag 'do'", // include() is allowed, the template it includes is checked
+		"extends": "Tag 'extends'",
+		"import":  "Tag 'import'",
+		"inner":   "Tag 'do'",
+	} {
+		for _, main := range []string{"sandbox", "function"} {
+			got, err := engine.Render(main, map[string]interface{}{"tpl": tpl})
+			if want == "" {
+				if err != nil || got != "2" {
+					t.Errorf("%s %s: got %q, %v, want %q", main, tpl, got, err, "2")
+				}
+			} else if err == nil || !strings.Contains(err.Error(), want) {
+				t.Errorf("%s %s: got %q, %v, want an error for %s", main, tpl, got, err, want)
+			}
+		}
+	}
+
+	// Outside the sandbox, nothing is checked
+	if got, err := engine.Render("unrun", nil); err != nil || got != "x" {
+		t.Errorf("unrun: got %q, %v, want %q", got, err, "x")
 	}
 }
 
