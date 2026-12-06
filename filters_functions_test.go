@@ -397,6 +397,11 @@ func TestDateFilters(t *testing.T) {
 			context:  map[string]interface{}{"empty": ""},
 			expected: time.Now().Format("2006-01-02"),
 		},
+		{
+			name:     "A date past its range overflows, as PHP's",
+			source:   "{{ '2020-02-30'|date('Y-m-d') }}|{{ '2020-00-10'|date('Y-m-d') }}|{{ '2020-01-00'|date('Y-m-d') }}|{{ '2020-02-10 24:30'|date('Y-m-d H:i') }}|{{ '2020-02-10 10:30:60'|date('H:i:s') }}|{{ '02/30/2020 10:00'|date('Y-m-d H:i') }}",
+			expected: "2020-03-01|2019-12-10|2019-12-31|2020-02-11 00:30|10:31:00|2020-03-01 10:00",
+		},
 	}
 
 	for _, tt := range tests {

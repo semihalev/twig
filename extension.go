@@ -734,7 +734,33 @@ func parseDateLayouts(s string, loc *time.Location) (time.Time, bool) {
 			return dt, true
 		}
 	}
-	return time.Time{}, false
+	return parseOverflowDate(s, loc)
+}
+
+// overflowDate matches the dates of dateLayouts PHP takes with a field past
+// its range: a day past its month's end, a month or day of 0, an hour of 24,
+// a second of 60
+var overflowDate = regexp.MustCompile(`^(?:(\d{4})-(\d{2})-(\d{2})|(\d{2})/(\d{2})/(\d{4}))(?:[ T](\d{2}):(\d{2})(?::(\d{2}))?)?$`)
+
+// parseOverflowDate parses such a date as PHP does: 2020-02-30 is 2020-03-01
+func parseOverflowDate(s string, loc *time.Location) (time.Time, bool) {
+	m := overflowDate.FindStringSubmatch(s)
+	if m == nil {
+		return time.Time{}, false
+	}
+	field := func(i int) int {
+		n, _ := strconv.Atoi(m[i])
+		return n
+	}
+	year, month, day := field(1), field(2), field(3)
+	if m[1] == "" {
+		year, month, day = field(6), field(4), field(5)
+	}
+	hour, minute, second := field(7), field(8), field(9)
+	if month > 12 || day > 31 || hour > 24 || minute > 59 || second > 60 {
+		return time.Time{}, false
+	}
+	return time.Date(year, time.Month(month), day, hour, minute, second, 0, loc), true
 }
 
 // filterDateModify moves a date by a relative format, as Twig's date_modify:
