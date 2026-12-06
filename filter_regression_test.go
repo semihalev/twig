@@ -382,6 +382,34 @@ func TestEscapeUnknownStrategy(t *testing.T) {
 }
 
 // constant() of an unknown name or of a class errors, as Twig
+// null given to a filter or test of items is an error, as Twig's "expects a
+// sequence or a mapping"; an empty array is not
+func TestNullSequenceErrors(t *testing.T) {
+	for _, src := range []string{
+		`{{ null|sort }}`, `{{ u|sort }}`, `{{ null|batch(2) }}`, `{{ null|column('a') }}`,
+		`{{ null|filter(x => x) }}`, `{{ null|map(x => x) }}`, `{{ null|find(x => x) }}`,
+		`{{ null|reduce((c, x) => c, 5) }}`, `{{ null has some x => x }}`, `{{ null has every x => x }}`,
+	} {
+		e := New()
+		if err := e.RegisterString("t", src); err != nil {
+			t.Fatalf("%s: %v", src, err)
+		}
+		if got, err := e.Render("t", map[string]interface{}{"u": nil}); err == nil {
+			t.Errorf("%s: got %q, want an error", src, got)
+		}
+	}
+	e := New()
+	src := `{{ []|sort|length }}{{ []|batch(2)|length }}{{ []|column('a')|length }}{{ []|filter(x => x)|length }}` +
+		`{{ []|map(x => x)|length }}{{ []|find(x => x) is null ? 'n' }}{{ []|reduce((c, x) => c, 5) }}` +
+		`{{ ([] has some x => x) ? 'y' : 'n' }}{{ ([] has every x => x) ? 'y' : 'n' }}`
+	if err := e.RegisterString("t", src); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := e.Render("t", nil); got != "00000n5ny" || err != nil {
+		t.Errorf("got %q, %v", got, err)
+	}
+}
+
 func TestConstantErrors(t *testing.T) {
 	for src, want := range map[string]string{
 		`{{ constant('NOPE') }}`:                  `constant "NOPE" is undefined`,

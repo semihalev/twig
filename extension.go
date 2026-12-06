@@ -2819,6 +2819,9 @@ func (e *CoreExtension) filterBatch(value interface{}, args ...interface{}) (int
 	// As PHP's array_chunk: the rows keep the items' keys unless
 	// preserve_keys is false, so the second row of [1, 2, 3]|batch(2) is
 	// {2: 3}; the fill goes under the next integer keys
+	if err := nullItems("batch", value); err != nil {
+		return nil, err
+	}
 	keys, values, err := entries(value)
 	if err != nil {
 		return nil, err
@@ -2853,6 +2856,9 @@ func (e *CoreExtension) filterBatch(value interface{}, args ...interface{}) (int
 func (e *CoreExtension) filterColumn(value interface{}, args ...interface{}) (interface{}, error) {
 	if len(args) == 0 {
 		return nil, errors.New("column filter requires a name")
+	}
+	if err := nullItems("column", value); err != nil {
+		return nil, err
 	}
 	column := func(item, name interface{}) (interface{}, bool) {
 		if m, ok := item.(map[string]interface{}); ok {
@@ -3000,8 +3006,8 @@ var (
 )
 
 func (e *CoreExtension) filterSort(value interface{}, args ...interface{}) (interface{}, error) {
-	if value == nil {
-		return nil, nil
+	if err := nullItems("sort", value); err != nil {
+		return nil, err
 	}
 	var fn func(...interface{}) (interface{}, error)
 	if len(args) > 0 {

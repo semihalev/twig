@@ -69,12 +69,24 @@ func arrowArg(filter string, args []interface{}) (func(args ...interface{}) (int
 	return nil, fmt.Errorf("the %s filter expects an arrow function", filter)
 }
 
+// nullItems is the error of a filter or test given null for its items, as
+// Twig's: eachItem walks null as empty, as a for loop does
+func nullItems(name string, value interface{}) error {
+	if value == nil {
+		return fmt.Errorf("the %q filter expects a sequence or a mapping, got null", name)
+	}
+	return nil
+}
+
 // hasItems is "has some" (every false) and "has every": whether the arrow
 // function holds for some or every item of value
 func hasItems(every bool, value, arrow interface{}) (bool, error) {
 	fn, ok := arrow.(func(args ...interface{}) (interface{}, error))
 	if !ok {
 		return false, fmt.Errorf("the right side of 'has' must be an arrow function")
+	}
+	if value == nil {
+		return false, fmt.Errorf("the 'has' test expects a sequence or a mapping, got null")
 	}
 	result := every
 	_, err := eachItem(value, func(key, val interface{}) (bool, error) {
@@ -159,6 +171,9 @@ func eachItem(value interface{}, fn func(key, val interface{}) (bool, error)) (b
 // or items|map((v, k) => ...). The items keep their keys.
 func (e *CoreExtension) filterMap(value interface{}, args ...interface{}) (interface{}, error) {
 	fn, err := arrowArg("map", args)
+	if err == nil {
+		err = nullItems("map", value)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -179,6 +194,9 @@ func (e *CoreExtension) filterMap(value interface{}, args ...interface{}) (inter
 // as PHP's array_filter: [1, 5]|filter(v => v > 1) is {1: 5}
 func (e *CoreExtension) filterFilter(value interface{}, args ...interface{}) (interface{}, error) {
 	fn, err := arrowArg("filter", args)
+	if err == nil {
+		err = nullItems("filter", value)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -292,6 +310,9 @@ func nextIndex(keys []string) int {
 // items|reduce((carry, v) => carry + v, initial)
 func (e *CoreExtension) filterReduce(value interface{}, args ...interface{}) (interface{}, error) {
 	fn, err := arrowArg("reduce", args)
+	if err == nil {
+		err = nullItems("reduce", value)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -312,6 +333,9 @@ func (e *CoreExtension) filterReduce(value interface{}, args ...interface{}) (in
 // filterFind returns the first item an arrow function accepts, or null
 func (e *CoreExtension) filterFind(value interface{}, args ...interface{}) (interface{}, error) {
 	fn, err := arrowArg("find", args)
+	if err == nil {
+		err = nullItems("find", value)
+	}
 	if err != nil {
 		return nil, err
 	}

@@ -49,6 +49,7 @@ Templates written for Twig now render the same output here:
 - `cycle(values, position)` is Twig's: the values must be a non-empty array (`cycle('a', 1)` and `cycle([], 1)` are errors; they gave `a` and empty), and the item is the one whose key is `position % count`, so `cycle(['a', 'b'], -1)` and `cycle({a: 1, b: 2}, 1)` are null (a negative position wrapped, and a hash was printed whole).
 - A Go method that takes arguments, read as an attribute without them (`user.greet` for `Greet(s string)`), is the error `method expects 1 arguments, got 0`, as Twig's `ArgumentCountError`; it was null. `user.greet is defined` is true, and `is defined` no longer calls the method, as in Twig.
 - A hash literal's key is a name, a quoted string, a number or an expression in parentheses, as in Twig: `{1 + 1: 2}`, `{'a' ~ 'b': 1}` and `{-1: 2}` are syntax errors (they were accepted); write `{(1 + 1): 2}`.
+- `null` (or an undefined variable) given to `sort`, `batch`, `column`, `filter`, `map`, `reduce`, `find`, `has some` or `has every` is an error, as Twig's `expects a sequence or a mapping`; they gave an empty result (`reduce` its initial value). Write `(items ?? [])|sort` for a value that may be null.
 
 ## Bug Fixes
 
