@@ -884,6 +884,18 @@ func TestMatchesPCRE(t *testing.T) {
 	}
 }
 
+func TestEscapeFilterAsAutoescape(t *testing.T) {
+	src := `{{ x|e }}|{{ x|escape('html') }}|{{ x }}`
+	e := New()
+	if err := e.RegisterString("t", src); err != nil {
+		t.Fatal(err)
+	}
+	want := "q&quot;&#039;&lt;|q&quot;&#039;&lt;|q&quot;&#039;&lt;"
+	if got, err := e.Render("t", map[string]interface{}{"x": `q"'<`}); got != want || err != nil {
+		t.Errorf("got %q, %v, want %q", got, err, want)
+	}
+}
+
 func TestTitleAsPHP(t *testing.T) {
 	src := `{{ "mc-donald o'neil hello123world a.b ǆemal éCOLE"|title }}`
 	e := New()

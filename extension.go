@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"html"
 	"math"
 	"math/rand"
 	"net/url"
@@ -2861,7 +2860,7 @@ func (e *CoreExtension) functionAttribute(args ...interface{}) (interface{}, err
 }
 
 func escapeHTML(s string) string {
-	return html.EscapeString(s)
+	return htmlEscaper.Replace(s)
 }
 
 // filterFormat implements the format filter similar to fmt.Sprintf

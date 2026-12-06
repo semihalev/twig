@@ -71,7 +71,7 @@ func TestMacrosWithEscaping(t *testing.T) {
 		t.Fatalf("Error parsing/rendering template: %v", err)
 	}
 
-	expected := `<input type="text" name="test" value="&lt;script&gt;alert(&#34;XSS&#34;)&lt;/script&gt;">`
+	expected := `<input type="text" name="test" value="&lt;script&gt;alert(&quot;XSS&quot;)&lt;/script&gt;">`
 	if !strings.Contains(result, expected) {
 		t.Errorf("Expected escaped output %q in result, but got: %s", expected, result)
 	}
