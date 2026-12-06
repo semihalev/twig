@@ -134,16 +134,21 @@ func encodingName(name string) string {
 }
 
 // filterConvertEncoding converts a string from one charset to another, as
-// Twig's iconv: UTF-8, ISO-8859-1 and ASCII only. An unknown charset, an
-// invalid string or a character the target charset lacks gives an empty
-// string, as iconv's false does
+// Twig's iconv: UTF-8, ISO-8859-1 and ASCII only, another charset is an
+// error. An invalid string or a character the target charset lacks gives an
+// empty string, as iconv's false does
 func (e *CoreExtension) filterConvertEncoding(value interface{}, args ...interface{}) (interface{}, error) {
 	if len(args) < 2 {
 		return nil, fmt.Errorf("convert_encoding filter requires the to and from charsets")
 	}
 	s := toString(value)
 	to, from := encodingName(toString(args[0])), encodingName(toString(args[1]))
-	if to == "" || from == "" || from == "UTF-8" && !utf8.ValidString(s) {
+	for i, name := range []string{to, from} {
+		if name == "" {
+			return nil, fmt.Errorf("convert_encoding: unsupported charset %q", toString(args[i]))
+		}
+	}
+	if from == "UTF-8" && !utf8.ValidString(s) {
 		return "", nil
 	}
 
