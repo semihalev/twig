@@ -782,6 +782,19 @@ func (ctx *RenderContext) EvaluateExpression(node Node) (interface{}, error) {
 				return err == nil, nil
 			}
 
+			// An item that exists is defined even when its value is null
+			if getItemNode, ok := n.node.(*GetItemNode); ok {
+				obj, err := ctx.EvaluateExpression(getItemNode.node)
+				if err != nil {
+					return false, nil
+				}
+				key, err := ctx.EvaluateExpression(getItemNode.item)
+				if err != nil {
+					return false, nil
+				}
+				return ctx.itemExists(obj, key), nil
+			}
+
 			// Check for simple variable references
 			if varNode, ok := n.node.(*VariableNode); ok {
 				_, exists := ctx.lookup(varNode.name)
@@ -925,6 +938,21 @@ func seqIndex(key interface{}) (int, bool) {
 }
 
 // getItem gets an item from a container (array, slice, map) by index or key
+// itemExists reports whether container has the item index, as PHP's
+// array_key_exists: an item whose value is null exists.
+func (ctx *RenderContext) itemExists(container, index interface{}) bool {
+	if m, ok := container.(map[string]interface{}); ok {
+		_, exists := m[ctx.ToString(index)]
+		return exists
+	}
+	if v := reflect.ValueOf(container); v.Kind() == reflect.Slice || v.Kind() == reflect.Array {
+		i, ok := seqIndex(index)
+		return ok && i >= 0 && i < v.Len()
+	}
+	value, err := ctx.getItem(container, index)
+	return err == nil && value != nil
+}
+
 func (ctx *RenderContext) getItem(container, index interface{}) (interface{}, error) {
 	if container == nil {
 		return nil, nil

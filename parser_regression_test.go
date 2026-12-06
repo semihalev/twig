@@ -924,6 +924,21 @@ func TestMissingSequenceItem(t *testing.T) {
 	}
 }
 
+// An item whose value is null exists, so it is defined, as array_key_exists
+func TestNullItemDefined(t *testing.T) {
+	src := `{% set s = [null] %}{% set h = {a: null} %}` +
+		`{{ s[0] is defined ? 'y' : 'n' }}{{ s[0] is not defined ? 'y' : 'n' }}{{ s[1] is defined ? 'y' : 'n' }}` +
+		`{{ h['a'] is defined ? 'y' : 'n' }}{{ h['b'] is defined ? 'y' : 'n' }}{{ g[0] is defined ? 'y' : 'n' }}`
+	e := New()
+	if err := e.RegisterString("t", src); err != nil {
+		t.Fatal(err)
+	}
+	want := "ynnynn"
+	if got, err := e.Render("t", nil); got != want || err != nil {
+		t.Errorf("got %q, %v, want %q", got, err, want)
+	}
+}
+
 // The wants are PHP 8's mb_strtoupper and mb_strtolower output
 func TestCaseAsPHP(t *testing.T) {
 	tests := []struct{ src, want string }{
