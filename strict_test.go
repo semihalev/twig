@@ -39,13 +39,16 @@ func TestStrictVariables(t *testing.T) {
 		`{{ user.Nope() }}`:             `a method "Nope" does not exist on *twig.strictTestUser`,
 		`{{ (nope ~ 'x') ?? 'd' }}`:     `variable "nope" does not exist`,
 		`{{ nope|upper|default('d') }}`: `variable "nope" does not exist`,
+		`{{ attribute(v, 'missing') }}`: `key "missing" for sequence/mapping with keys "a" does not exist`,
+		`{{ attribute(u, 'a') }}`:       `impossible to access an attribute ("a") on a null variable`,
 	}
 	ok := map[string]string{
-		`{{ nope ?? 'd' }}|{{ v.x.y ?? 'd' }}|{{ u.a ?? 'd' }}|{{ seq[5] ?? 'd' }}`:                "d|d|d|d",
-		`{{ nope|default('d') }}|{{ v.x.y|default('d') }}|{{ u.a|default('d') }}`:                  "d|d|d",
-		`{{ nope is defined ? 1 : 0 }}{{ v.x.y is defined ? 1 : 0 }}{{ v.a is defined ? 1 : 0 }}`:  "001",
-		`{% if nope is not defined %}n{% endif %}{{ u?.a.b }}{{ user.Name }}{{ v.a }}{{ seq[1] }}`: "nal12",
-		`{% set x = 1 %}{{ x }}{% for i in seq %}{{ loop.index }}{% endfor %}{{ _self }}`:          "112t",
+		`{{ nope ?? 'd' }}|{{ v.x.y ?? 'd' }}|{{ u.a ?? 'd' }}|{{ seq[5] ?? 'd' }}`:                            "d|d|d|d",
+		`{{ nope|default('d') }}|{{ v.x.y|default('d') }}|{{ u.a|default('d') }}`:                              "d|d|d",
+		`{{ nope is defined ? 1 : 0 }}{{ v.x.y is defined ? 1 : 0 }}{{ v.a is defined ? 1 : 0 }}`:              "001",
+		`{% if nope is not defined %}n{% endif %}{{ u?.a.b }}{{ user.Name }}{{ v.a }}{{ seq[1] }}`:             "nal12",
+		`{{ attribute(nope, 'a') ?? 'd' }}|{{ attribute(v, 'x') is defined ? 1 : 0 }}|{{ attribute(v, 'a') }}`: "d|0|1",
+		`{% set x = 1 %}{{ x }}{% for i in seq %}{{ loop.index }}{% endfor %}{{ _self }}`:                      "112t",
 	}
 	e := New()
 	e.SetStrictVars(true)

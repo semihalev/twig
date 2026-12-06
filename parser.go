@@ -767,6 +767,11 @@ func (p *Parser) parsePrimary() (Node, error) {
 			if args, err = bindNamed("function", token.Value, args, token.Line); err != nil {
 				return nil, err
 			}
+			// attribute(obj, name) is obj.name, as Twig's GetAttrExpression:
+			// is defined, ?? and strict variables treat it the same
+			if token.Value == "attribute" && len(args) == 2 {
+				return NewGetAttrNode(args[0], args[1], token.Line), nil
+			}
 			fn := NewFunctionNode(token.Value, args, token.Line)
 			fn.moduleExpr = nil
 			return fn, nil
