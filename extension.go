@@ -737,10 +737,10 @@ func parseDateLayouts(s string, loc *time.Location) (time.Time, bool) {
 	return parseOverflowDate(s, loc)
 }
 
-// overflowDate matches the dates of dateLayouts PHP takes with a field past
-// its range: a day past its month's end, a month or day of 0, an hour of 24,
-// a second of 60
-var overflowDate = regexp.MustCompile(`^(?:(\d{4})-(\d{2})-(\d{2})|(\d{2})/(\d{2})/(\d{4}))(?:[ T](\d{2}):(\d{2})(?::(\d{2}))?)?$`)
+// overflowDate matches the dates of dateLayouts PHP takes but they do not: a
+// field past its range (a day past its month's end, a month or day of 0, an
+// hour of 24, a second of 60), unpadded fields, fractional seconds
+var overflowDate = regexp.MustCompile(`^(?:(\d{4})-(\d{1,2})-(\d{1,2})|(\d{1,2})/(\d{1,2})/(\d{4}))(?:[ T](\d{1,2}):(\d{1,2})(?::(\d{1,2})(?:\.(\d+))?)?)?$`)
 
 // parseOverflowDate parses such a date as PHP does: 2020-02-30 is 2020-03-01
 func parseOverflowDate(s string, loc *time.Location) (time.Time, bool) {
@@ -760,7 +760,9 @@ func parseOverflowDate(s string, loc *time.Location) (time.Time, bool) {
 	if month > 12 || day > 31 || hour > 24 || minute > 59 || second > 60 {
 		return time.Time{}, false
 	}
-	return time.Date(year, time.Month(month), day, hour, minute, second, 0, loc), true
+	// The fraction's first 9 digits, in nanoseconds
+	nsec, _ := strconv.Atoi((m[10] + "000000000")[:9])
+	return time.Date(year, time.Month(month), day, hour, minute, second, nsec, loc), true
 }
 
 // filterDateModify moves a date by a relative format, as Twig's date_modify:
@@ -2084,9 +2086,10 @@ func formatPHPDate(t time.Time, format string) string {
 		case 's':
 			pad2(t.Second())
 		case 'u':
-			b.WriteString(t.Format("000000"))
+			// Go formats a fraction only after a dot
+			b.WriteString(t.Format(".000000")[1:])
 		case 'v':
-			b.WriteString(t.Format("000"))
+			b.WriteString(t.Format(".000")[1:])
 		// Timezone
 		case 'e':
 			b.WriteString(zoneIdentifier(t))
