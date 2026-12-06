@@ -1,4 +1,4 @@
-# Unreleased
+# Twig v1.1.0 Release Notes
 
 This release makes the engine render templates as Twig 3 for PHP does: the same output, the same errors and the same syntax. Run with strict variables as Twig's own test suite runs, 447 of the 475 template fixtures of Twig 3.31 pass; the others need Twig's PHP test extension, or test behavior Twig 4 removes. Many templates render differently than before, so read [Upgrading](#upgrading) first.
 
