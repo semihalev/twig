@@ -162,7 +162,8 @@ As in Twig, every printed value is HTML escaped by default (a string literal wri
 {% set html = '<b>bold</b>' %}
 {{ html }}                                             {# Output: &lt;b&gt;bold&lt;/b&gt; #}
 {{ html|raw }}                                         {# Output: <b>bold</b> #}
-{% autoescape 'js' %}{{ html }}{% endautoescape %}     {# Output: <b>bold<\/b> #}
+{% set path = 'a/b' %}
+{% autoescape 'js' %}{{ path }}{% endautoescape %}     {# Output: a\/b #}
 {% autoescape false %}{{ html }}{% endautoescape %}    {# Output: <b>bold</b> #}
 ```
 
@@ -236,6 +237,7 @@ The filters give the results Twig's PHP filters give:
 - `constant`: The value of a PHP constant such as `PHP_EOL`, `PHP_INT_MAX` or `M_PI`
 - `attribute(object, name)`: An attribute with a dynamic name
 - `include`, `source`, `block`, `parent`: Render or read other templates and blocks
+- `template_from_string`: A template made from a string, to include or extend
 - `dump`: Prints its arguments for debugging
 
 ### Supported Tests
