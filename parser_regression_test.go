@@ -309,6 +309,36 @@ func TestBlockShorthand(t *testing.T) {
 	}
 }
 
+// apply takes a filter chain with arguments, as in Twig
+func TestApplyFilterChain(t *testing.T) {
+	for src, want := range map[string]string{
+		`{% apply upper %}ab{% endapply %}`:                              "AB",
+		`{% apply lower|replace({'b': 'x'})|title %}aB cd{% endapply %}`: "Ax Cd",
+		`{% apply trim('-', side='left') %}--a--{% endapply %}`:          "a--",
+		`{% apply upper|escape %}{{ '<b>' }}{% endapply %}`:              "&lt;B&gt;",
+		`{% apply split(',')|join('+')|upper %}a,{{ v }}{% endapply %}`:  "A+&LT;I&GT;",
+		`{% apply spaceless|upper %}<b> x </b> <i></i>{% endapply %}`:    "<B> X </B><I></I>",
+	} {
+		e := New()
+		if err := e.RegisterString("t", src); err != nil {
+			t.Errorf("%s: %v", src, err)
+			continue
+		}
+		if got, err := e.Render("t", map[string]interface{}{"v": "<i>"}); got != want || err != nil {
+			t.Errorf("%s: got %q, %v, want %q", src, got, err, want)
+		}
+	}
+	for src, want := range map[string]string{
+		`{% apply %}x{% endapply %}`:         "expected filter name in apply tag",
+		`{% apply upper| %}x{% endapply %}`:  "expected filter name in apply tag",
+		`{% apply upper x %}x{% endapply %}`: "expected block end token after apply filter",
+	} {
+		if err := New().RegisterString("bad", src); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: got error %v, want %q", src, err, want)
+		}
+	}
+}
+
 func TestConcurrentParse(t *testing.T) {
 	tpl := `{% if a %}{{ a ~ "x" }}{% endif %}{% for i in [1,2,3] %}{{ i }}{% endfor %}`
 	var wg sync.WaitGroup

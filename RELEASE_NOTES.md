@@ -42,6 +42,7 @@ Templates written for Twig now render the same output here:
 - `{% import _self as f %}` and `{% from _self import m %}` work, also before the macros' definitions (`template not found: ''`).
 - `import` and `from` take the macros of a template without rendering it, as Twig: an error in its body or a missing parent no longer fails the import, and importing is about 5 times faster.
 - Arithmetic on integers gives an integer, as in PHP: `9007199254740993 + 0` no longer loses precision and `(10 / 2) is same as(5)`; a result that overflows, or a division that is not exact, is a float. `%` truncates its operands to integers (`7.5 % 2` is `1`, was `1.5`). Integer expressions no longer allocate (`i % 2` in a loop).
+- `{% apply %}` takes a filter chain with arguments (`{% apply lower|replace({'a': 'b'}) %}`); it took a single filter without arguments.
 - `}}` closing a hash inside `{{ }}` no longer ends the tag: `{{ {a: {b: 1}}|length }}` and `{{ include('x', {v: {w: 1}}) }}` parse.
 - In a child template, top-level `import`, `from`, `set` and `macro` tags run before the parent renders, so its blocks see them; `_self` and relative paths in its blocks are the child's, not the parent's.
 - `_self` and relative paths in a macro are those of the template that defines it: an imported macro calling `_self.other()` failed with `function 'other' not found`.

@@ -1109,6 +1109,7 @@ type ApplyNode struct {
 	body   []Node
 	filter string
 	args   []Node
+	chain  Node // the filters after the first: a FilterNode chain on no base
 	line   int
 }
 
@@ -1156,6 +1157,15 @@ func (n *ApplyNode) Render(w io.Writer, ctx *RenderContext) error {
 	result, err := ctx.ApplyFilter(n.filter, content, filterArgs...)
 	if err != nil {
 		return err
+	}
+	if n.chain != nil {
+		_, chain, err := ctx.DetectFilterChain(n.chain)
+		if err != nil {
+			return err
+		}
+		if result, err = ctx.ApplyFilterChain(result, chain); err != nil {
+			return err
+		}
 	}
 
 	// Write the filtered result

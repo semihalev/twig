@@ -300,5 +300,6 @@ func ReleaseApplyNode(node *ApplyNode) {
 	node.body = nil
 	node.filter = ""
 	node.args = nil
+	node.chain = nil
 	ApplyNodePool.Put(node)
 }
