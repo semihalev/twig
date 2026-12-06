@@ -650,6 +650,17 @@ func (p *Parser) parseTest(node Node, op string, line int) (Node, error) {
 		}
 	}
 
+	if test == "defined" {
+		// As Twig's DefinedTest: only names, attributes, items, calls,
+		// literals and arrays can be tested
+		switch node.(type) {
+		case *VariableNode, *GetAttrNode, *GetItemNode, *FunctionNode,
+			*LiteralNode, *ArrayNode, *HashNode, *nullSafeNode:
+		default:
+			return nil, fmt.Errorf(`the "defined" test only works with simple variables at line %d`, line)
+		}
+	}
+
 	var result Node = NewTestNode(node, test, args, line)
 	if op != "is" {
 		result = NewUnaryNode("not", result, line)

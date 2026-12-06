@@ -62,6 +62,7 @@ Templates written for Twig now render the same output here:
 - A missing item of a sequence is null, as in Twig: `items[10]` and `items[-1]` were an error, even in `items[10] ?? 'x'` and `items[10] is defined`, and `items['a']` was `items[0]`.
 - `items[0] is defined` is true when the item exists with a null value, as in Twig; it was false.
 - `x.attr is defined` is false when `x` has no such attribute, as in Twig: a struct without the field or method, a typed Go map (`map[string]int`) without the key, a number or a string (`n.x`, `'abc'.length`). It was always true for these.
+- `is defined` tests a name, an attribute, an item, a function call, a literal or an array, as in Twig: on a filter, an operator, a ternary, `??` or an interpolated string it is a syntax error, `The "defined" test only works with simple variables` (it was true). `null is defined` is true, as in Twig (it was false).
 - `same as` panicked on sequences and mappings; it now compares them as PHP's `===`.
 - Cached templates rendered empty output from their second render on.
 - Concurrent renders raced on the engine's current template and on `FileSystemLoader`'s path cache.

@@ -992,6 +992,10 @@ func (ctx *RenderContext) EvaluateExpression(node Node) (interface{}, error) {
 			if call, ok := n.node.(*FunctionNode); ok && call.name == "constant" && call.moduleExpr == nil {
 				return ctx.constantDefined(call)
 			}
+			// A literal is defined, null too, as Twig's ConstantExpression
+			if _, ok := n.node.(*LiteralNode); ok {
+				return true, nil
+			}
 		}
 
 		// Standard test evaluation for all other cases

@@ -111,6 +111,7 @@ func TestFilterRegressions(t *testing.T) {
 		// constant(name) is defined is PHP's defined(name); keys of a scalar is []
 		{`{{ constant('NOPE') is defined ? 1 : 0 }}|{{ constant('DATE_ATOM') is not defined ? 1 : 0 }}|{{ constant('PHP_INT_MAX') }}|{{ constant('M_PI') }}|{{ 'a' ~ constant('PHP_EOL') ~ 'b' }}|{{ 5|keys|length }}|{{ 'a'|keys|join }}`, "0|0|9223372036854775807|3.1415926535898|a\nb|0|"},
 		{`{{ constant('NOPE') ?? 'd' }}|{{ constant('PHP_INT_SIZE') ?? 'd' }}|{{ constant('NOPE') ?? constant('NOPE2') ?? 'z' }}`, "d|8|z"},
+		{`{{ null is defined ? 'y' : 'n' }}|{{ 'a' is defined ? 'y' : 'n' }}|{{ [nope] is defined ? 'y' : 'n' }}|{{ (nope) is defined ? 'y' : 'n' }}`, "y|y|y|n"},
 		// json_encode writes a hash keyed 0, 1, 2... as a list, as PHP
 		{`{{ {0: 'a', 1: {0: 2.0}}|json_encode|raw }}|{{ {1: 'a', 0: 'b'}|json_encode|raw }}|{{ [3, 1, 2]|slice(1, 2, true)|json_encode|raw }}`, `["a",[2]]|{"1":"a","0":"b"}|{"1":1,"2":2}`},
 		// A float's negative zero is -0, as PHP; round returns a float
@@ -275,6 +276,13 @@ func TestFormatAndAttribute(t *testing.T) {
 	}
 	if err := engine.RegisterString("t", `{{ attribute(object=map, attribute="k") }}`); err == nil {
 		t.Error("want a syntax error for an unknown attribute() argument")
+	}
+	// As Twig's DefinedTest, only simple expressions can be tested
+	for _, src := range []string{`{{ 'a'|upper is defined }}`, `{{ (1 + 2) is defined }}`, `{{ -nope is defined }}`,
+		`{{ (nope ?? 1) is defined }}`, `{{ "a#{nope}" is defined }}`, `{{ 'a'|upper is not defined }}`} {
+		if err := engine.RegisterString("t", src); err == nil || !strings.Contains(err.Error(), `the "defined" test only works with simple variables`) {
+			t.Errorf("%s: want the defined test syntax error, got %v", src, err)
+		}
 	}
 	if err := engine.RegisterString("t", `{{ "%s %s"|format(1) }}`); err != nil {
 		t.Fatal(err)
