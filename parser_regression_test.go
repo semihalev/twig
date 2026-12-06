@@ -52,6 +52,9 @@ func TestParserExpressions(t *testing.T) {
 		{`{{ '' ?: 'e' }}`, "e"},
 		// Tests
 		{`{{ 6 is divisible by(3) ? 'd' : 'n' }}`, "d"},
+		{`{{ 6 is divisible by 3 ? 'd' : 'n' }}{{ 7 is not divisible by 3 and true }}`, "d1"},
+		{`{% set h = {n: 2} %}{{ 6 is divisible by h.n }}`, "1"},
+		{`{{ false is same as false }}{{ name is same as 'bob' ? 'y' : 'n' }}`, "1y"},
 		{`{{ name is not null ? 'y' : 'n' }}`, "y"},
 		{`{{ zz not defined ? 'u' : 'd' }}`, "u"},
 		{`{{ name starts with 'b' }}`, "1"},

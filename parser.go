@@ -606,6 +606,16 @@ func (p *Parser) parseTest(node Node, op string, line int) (Node, error) {
 			if args, err = bindNamed("test", test, args, line); err != nil {
 				return nil, err
 			}
+		} else if test == "divisible_by" || test == "same_as" {
+			// As in Twig, their one argument may be given without parentheses
+			arg, err := p.parsePrimary()
+			if err != nil {
+				return nil, err
+			}
+			if arg, err = p.parsePostfix(arg); err != nil {
+				return nil, err
+			}
+			args = []Node{arg}
 		}
 	}
 
