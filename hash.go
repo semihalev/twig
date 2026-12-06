@@ -177,6 +177,20 @@ func goValue(v interface{}) interface{} {
 func goConvert(v interface{}) (interface{}, bool) {
 	switch v := v.(type) {
 	case *Hash:
+		// Integer keys only, as a sorted or filtered list has: its values in
+		// order, as Go code got the list before
+		list := make([]interface{}, 0, v.Len())
+		v.Each(func(k string, item interface{}) bool {
+			if _, isInt := seqIndex(k); !isInt {
+				list = nil
+				return false
+			}
+			list = append(list, goValue(item))
+			return true
+		})
+		if list != nil && v.Len() > 0 {
+			return list, true
+		}
 		m := make(map[string]interface{}, v.Len())
 		v.Each(func(k string, item interface{}) bool {
 			m[k] = goValue(item)

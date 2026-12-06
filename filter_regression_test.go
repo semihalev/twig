@@ -1,6 +1,7 @@
 package twig
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -356,6 +357,42 @@ func TestArrayFiltersKeepOrder(t *testing.T) {
 			t.Errorf("%s: %v", c.src, err)
 		} else if got != c.want {
 			t.Errorf("%s: got %q, want %q", c.src, got, c.want)
+		}
+	}
+}
+
+type sumObject struct{}
+
+func (sumObject) Sum(items []interface{}) int {
+	total := 0
+	for _, v := range items {
+		n, _ := toFloat64(v)
+		total += int(n)
+	}
+	return total
+}
+
+// Go code gets a hash with integer keys only, such as a sorted or filtered
+// list, as a list of its values in order, and any other hash as a map
+func TestHashWithIntegerKeysReachesGoAsList(t *testing.T) {
+	engine := New()
+	engine.AddFilter("show", func(value interface{}, args ...interface{}) (interface{}, error) {
+		return fmt.Sprintf("%T %v", value, value), nil
+	})
+	data := map[string]interface{}{"obj": sumObject{}, "nums": []int{3, 1, 2}}
+	for src, want := range map[string]string{
+		`{{ [3, 1, 2]|sort|show }}`:                   "[]interface {} [1 2 3]",
+		`{{ nums|sort|show }}`:                        "[]interface {} [1 2 3]",
+		`{{ [1, 5, 7]|filter(v => v > 1)|show }}`:     "[]interface {} [5 7]",
+		`{{ obj.sum([1, 5, 7]|filter(v => v > 1)) }}`: "12",
+		`{{ {b: 2, a: 1}|sort|show }}`:                "map[string]interface {} map[a:1 b:2]",
+		`{{ {}|show }}`:                               "map[string]interface {} map[]",
+	} {
+		if err := engine.RegisterString("t", src); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := engine.Render("t", data); err != nil || got != want {
+			t.Errorf("%s: got %q, %v, want %q", src, got, err, want)
 		}
 	}
 }
