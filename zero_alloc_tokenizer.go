@@ -500,7 +500,9 @@ func (t *ZeroAllocTokenizer) tokenize() ([]Token, error) {
 
 		t.line += countNewlines(src[tag.Position:endPos])
 		pos = endPos + 2
-		skipNewline = tag.Type != TAG_VAR && tag.Type != TAG_VAR_TRIM
+		// Only a plain %} or #} takes the newline; after ~%} the spaces go
+		// but the newline stays, as in Twig
+		skipNewline = !lineTrim && !trimEnd && tag.Type != TAG_VAR && tag.Type != TAG_VAR_TRIM
 
 		// The body of a verbatim block is raw text up to its endverbatim tag
 		if (tag.Type == TAG_BLOCK || tag.Type == TAG_BLOCK_TRIM) && strings.TrimSpace(content) == "verbatim" {
