@@ -244,6 +244,37 @@ func TestSandboxNestedInclude(t *testing.T) {
 	}
 }
 
+// The sandbox tag sandboxes the includes in it, as Twig's; nothing else
+// may be inside
+func TestSandboxTag(t *testing.T) {
+	engine := New()
+	policy := NewDefaultSecurityPolicy()
+	engine.EnableSandbox(policy)
+	engine.RegisterLoader(NewArrayLoader(map[string]string{
+		"bad":  `{{ 'a'|json_encode }}`,
+		"ok":   `{% if true %}ok{% endif %}`,
+		"main": "{% sandbox %}\n  {# c #}{% include tpl %}\n{% endsandbox %}|{% include tpl %}",
+	}))
+	if got, err := engine.Render("main", map[string]interface{}{"tpl": "ok"}); err != nil || got != "  ok|ok" {
+		t.Errorf("ok: got %q, %v, want %q", got, err, "  ok|ok")
+	}
+	if got, err := engine.Render("main", map[string]interface{}{"tpl": "bad"}); err == nil || !strings.Contains(err.Error(), "json_encode") {
+		t.Errorf("bad: got %q, %v, want an error for json_encode", got, err)
+	}
+
+	for src, want := range map[string]string{
+		"{% sandbox %}x{% include 'ok' %}{% endsandbox %}":                     `only "include" tags are allowed within a "sandbox" section at line 1`,
+		"{% sandbox %}\n{{ include('ok') }}{% endsandbox %}":                   `only "include" tags are allowed within a "sandbox" section at line 2`,
+		"{% sandbox %}{% if 1 %}{% include 'ok' %}{% endif %}{% endsandbox %}": `only "include" tags are allowed`,
+		"{% sandbox %}{% include 'ok' %}":                                      "unclosed tag",
+		"{% sandbox x %}{% endsandbox %}":                                      "expected block end after sandbox",
+	} {
+		if err := New().RegisterString("t", src); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: got error %v, want %q", src, err, want)
+		}
+	}
+}
+
 // TestSandboxTags checks that the tags of every template rendered in a
 // sandbox are checked against the policy, as Twig: also those that do not run
 func TestSandboxTags(t *testing.T) {
