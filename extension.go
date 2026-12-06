@@ -2272,8 +2272,6 @@ func (e *CoreExtension) filterMerge(value interface{}, args ...interface{}) (int
 			return value, nil
 		}
 		return e.functionMerge(append([]interface{}{value}, args...)...)
-	case reflect.Invalid:
-		return value, nil
 	}
 
 	return nil, fmt.Errorf(`the merge filter only works with sequences or mappings, got "%T" for argument 1`, value)
@@ -2723,7 +2721,7 @@ func (e *CoreExtension) functionMerge(args ...interface{}) (interface{}, error) 
 	}
 	for i, arg := range args[1:] {
 		switch reflect.ValueOf(arg).Kind() {
-		case reflect.Slice, reflect.Array, reflect.Map, reflect.Invalid:
+		case reflect.Slice, reflect.Array, reflect.Map:
 		default:
 			return nil, fmt.Errorf(`the merge filter only works with sequences or mappings, got "%T" for argument %d`, arg, i+2)
 		}

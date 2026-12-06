@@ -604,8 +604,8 @@ func TestStriptagsAllowedAndMergeErrors(t *testing.T) {
 	for src, want := range map[string]string{
 		`{{ '<p>a<br>b</p><BR/><b>c</b>'|striptags('<br><b>')|raw }}`: `a<br>b<BR/><b>c</b>`,
 		`{{ '<p>a</p>'|striptags|raw }}`:                              `a`,
-		`{{ [1]|merge(none, [2])|join }}`:                             `12`,
-		`{{ none|merge([1]) is null }}`:                               `1`,
+		`{{ [1]|merge(none, [2])|join }}`:                             `error`,
+		`{{ none|merge([1]) }}`:                                       `error`,
 		`{{ 'x'|merge([1]) }}`:                                        `error`,
 		`{{ [1]|merge('x') }}`:                                        `error`,
 		`{{ {a: 1}|merge(2) }}`:                                       `error`,

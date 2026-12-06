@@ -18,7 +18,7 @@ Templates written for Twig now render the same output here:
 - `default` and the `empty` test no longer treat `0` as empty.
 - `join` without an argument joins with an empty string (was a space).
 - `json_encode` encodes as PHP's `json_encode`: `/` is `\/` and characters other than ASCII are `\uXXXX`, `<`, `>` and `&` are no longer escaped; the flags (`64` unescaped slashes, `128` pretty print with 4 spaces, `256` unescaped unicode, `1`/`2`/`4`/`8` hex tag/amp/apos/quot) work as in PHP (any flag used to pretty print).
-- `merge` of a value or with an argument that is not a sequence or mapping (a string, a number) is an error, as in Twig (it returned the value or appended the argument); `null` merges as empty.
+- `merge` of a value or with an argument that is not a sequence or mapping (a string, a number, `null`) is an error, as in Twig (it returned the value or appended the argument).
 - `date` without a format uses Twig's default `F j, Y H:i` (was `Y-m-d H:i:s`). A date string it cannot parse is an error (it printed the current time); `0` is the Unix epoch, not the current time. Date strings and timestamps are in the local timezone (strings were parsed as UTC).
 - Floats print as PHP does, with 14 significant digits: `0.1 + 0.2` is `0.3` (was `0.30000000000000004`), `1 / 3` is `0.33333333333333`, `1e20` is `1.0E+20` and `0.00001` is `1.0E-5`.
 - A macro sees only its arguments, the globals and the `import`/`from` imports of the template that defines it, as in Twig; it no longer sees the variables of the template that calls it (pass them as arguments).
