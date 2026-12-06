@@ -60,7 +60,8 @@ func checkChildBody(nodes []Node) error {
 func emptyOutput(n Node) bool {
 	switch n := n.(type) {
 	case *TextNode:
-		return strings.Trim(n.content, " \t\n\r\x00\x0B") == ""
+		// A file saved with a UTF-8 BOM may have it before {% extends %}
+		return strings.Trim(strings.TrimPrefix(n.content, "\xEF\xBB\xBF"), " \t\n\r\x00\x0B") == ""
 	case *VerbatimNode:
 		return strings.Trim(n.content, " \t\n\r\x00\x0B") == ""
 	case *PrintNode, *IncludeNode, *EmbedNode, *ApplyNode, *SpacelessNode:

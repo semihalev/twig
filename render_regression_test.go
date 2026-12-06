@@ -361,6 +361,7 @@ func TestChildBodyOutsideBlocks(t *testing.T) {
 		"{% extends 'b' %}  \n {# c #} {% set x = 1 %}{% set y %}t{% endset %}{% do 1 %}{% block a %}{{ x }}{{ y }}{% endblock %}\n": "[1t]",
 		"{% extends 'b' %}{% if true %} {% set x = 2 %}{% endif %}{% for i in [] %}{% endfor %}{% block a %}{{ x }}{% endblock %}":   "[2]",
 		"{% extends 'b' %}{% block a %}{% if true %}{% block c %}C{% endblock %}{% endif %}{% endblock %}":                           "[C]",
+		"\xEF\xBB\xBF{% extends 'b' %}\n{% block a %}BOM{% endblock %}":                                                              "[BOM]",
 		"{% embed 'b' %} {% set x = 3 %}{% block a %}{{ x }}{% endblock %}{% endembed %}":                                            "[3]",
 		"{% extends 'b' %}text{% block a %}P{% endblock %}":                                                                          "content outside Twig blocks",
 		"{% extends 'b' %}{{ 'x' }}{% block a %}P{% endblock %}":                                                                     "content outside Twig blocks",
