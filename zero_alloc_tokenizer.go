@@ -178,12 +178,90 @@ func twoCharOperator(a, b byte) string {
 		return "//"
 	case a == '?' && b == '?':
 		return "??"
+	case a == '=' && b == '>':
+		return "=>"
 	case a == '?' && b == ':':
 		return "?:"
 	case a == '.' && b == '.':
 		return ".."
 	}
 	return ""
+}
+
+// scanString returns the index of the quote that closes the string starting
+// at s[pos], or -1, and whether a double quoted string has #{...} in it.
+// Quotes inside an interpolation do not close the string.
+func scanString(s string, pos int) (int, bool) {
+	quote := s[pos]
+	interpolated := false
+	for i := pos + 1; i < len(s); i++ {
+		switch {
+		case s[i] == '\\':
+			i++
+		case s[i] == quote:
+			return i, interpolated
+		case quote == '"' && s[i] == '#' && i+1 < len(s) && s[i+1] == '{':
+			end := scanInterpolation(s, i+2)
+			if end < 0 {
+				return -1, false
+			}
+			interpolated = true
+			i = end
+		}
+	}
+	return -1, false
+}
+
+// scanInterpolation returns the index of the brace that closes the
+// interpolation whose expression starts at s[pos], or -1
+func scanInterpolation(s string, pos int) int {
+	depth := 0
+	for i := pos; i < len(s); i++ {
+		switch s[i] {
+		case '"', '\'':
+			end, _ := scanString(s, i)
+			if end < 0 {
+				return -1
+			}
+			i = end
+		case '{':
+			depth++
+		case '}':
+			if depth == 0 {
+				return i
+			}
+			depth--
+		}
+	}
+	return -1
+}
+
+// tokenizeInterpolation adds the tokens of "a#{x}b" as ('a' ~ (x) ~ 'b').
+// value is the string without its quotes and has at least one #{...}.
+func (t *ZeroAllocTokenizer) tokenizeInterpolation(value string, line int) {
+	t.AddToken(TOKEN_PUNCTUATION, "(", line)
+	litStart := 0
+	for i := 0; i < len(value); i++ {
+		switch {
+		case value[i] == '\\':
+			i++
+		case value[i] == '#' && i+1 < len(value) && value[i+1] == '{':
+			end := scanInterpolation(value, i+2)
+			t.AddToken(TOKEN_STRING, value[litStart:i], line)
+			t.AddToken(TOKEN_OPERATOR, "~", line)
+			t.AddToken(TOKEN_PUNCTUATION, "(", line)
+			saved := t.line
+			t.line = line + countNewlines(value[:i])
+			t.TokenizeExpression(value[i+2 : end])
+			t.line = saved
+			t.AddToken(TOKEN_PUNCTUATION, ")", line)
+			t.AddToken(TOKEN_OPERATOR, "~", line)
+			litStart = end + 1
+			i = end
+		}
+	}
+	t.AddToken(TOKEN_STRING, value[litStart:], line)
+	t.AddToken(TOKEN_PUNCTUATION, ")", line)
 }
 
 // TokenizeExpression tokenizes the expression inside a tag. Tokens are
@@ -206,22 +284,19 @@ func (t *ZeroAllocTokenizer) TokenizeExpression(expr string) []Token {
 
 		case c == '"' || c == '\'':
 			// String literal; the value keeps escape sequences for the parser
-			start := pos + 1
-			end := start
-			for end < len(expr) && expr[end] != c {
-				if expr[end] == '\\' {
-					end++
-				}
-				end++
-			}
-			if end >= len(expr) {
+			end, interpolated := scanString(expr, pos)
+			if end < 0 {
 				if t.err == nil {
 					t.err = fmt.Errorf("unterminated string at line %d", line)
 				}
 				return t.tokenBuffer[startTokenCount:]
 			}
-			value := expr[start:end]
-			t.AddToken(TOKEN_STRING, value, line)
+			value := expr[pos+1 : end]
+			if interpolated {
+				t.tokenizeInterpolation(value, line)
+			} else {
+				t.AddToken(TOKEN_STRING, value, line)
+			}
 			line += countNewlines(value)
 			pos = end + 1
 

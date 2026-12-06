@@ -93,6 +93,7 @@ func init() {
 		"spaceless": (*Parser).parseSpaceless,
 		"verbatim":  (*Parser).parseVerbatim,
 		"apply":     (*Parser).parseApply,
+		"with":      (*Parser).parseWith,
 	}
 }
 
@@ -101,7 +102,7 @@ func init() {
 func isEndTagName(name string) bool {
 	switch name {
 	case "endif", "endfor", "endblock", "endmacro", "else", "elseif",
-		"endspaceless", "endapply", "endverbatim", "endset":
+		"endspaceless", "endapply", "endverbatim", "endset", "endwith":
 		return true
 	}
 	return false
@@ -266,6 +267,9 @@ const (
 	PREC_LOWEST   = 0
 	PREC_OR       = 10  // or, ||
 	PREC_AND      = 15  // and, &&
+	PREC_BOR      = 16  // b-or
+	PREC_BXOR     = 17  // b-xor
+	PREC_BAND     = 18  // b-and
 	PREC_COMPARE  = 20  // ==, !=, <, >, <=, >=, in, not in, matches, starts with, ends with
 	PREC_RANGE    = 25  // ..
 	PREC_SUM      = 30  // +, -
@@ -286,6 +290,12 @@ func getOperatorPrecedence(operator string) int {
 		return PREC_OR
 	case "and", "&&":
 		return PREC_AND
+	case "b-or":
+		return PREC_BOR
+	case "b-xor":
+		return PREC_BXOR
+	case "b-and":
+		return PREC_BAND
 	case "==", "!=", "<", ">", "<=", ">=", "in", "not in", "matches", "starts with", "ends with":
 		return PREC_COMPARE
 	case "..":
@@ -347,6 +357,15 @@ func (p *Parser) peekBinaryOperator() (string, int) {
 		case "ends":
 			if next == "with" {
 				return "ends with", 2
+			}
+		case "b":
+			// b-and, b-or and b-xor are read as b, -, and
+			if p.tokenIndex+2 < len(p.tokens) && p.tokens[p.tokenIndex+1].Value == "-" &&
+				p.tokens[p.tokenIndex+2].Type == TOKEN_NAME {
+				switch op := "b-" + p.tokens[p.tokenIndex+2].Value; op {
+				case "b-and", "b-or", "b-xor":
+					return op, 3
+				}
 			}
 		}
 	}
@@ -537,6 +556,15 @@ func (p *Parser) parseUnary() (Node, error) {
 func (p *Parser) parsePrimary() (Node, error) {
 	token := p.tokens[p.tokenIndex]
 
+	if params, end := p.arrowParams(); end > 0 {
+		p.tokenIndex = end + 1 // Skip "=>"
+		body, err := p.parseExpression()
+		if err != nil {
+			return nil, err
+		}
+		return NewArrowNode(params, body, token.Line), nil
+	}
+
 	switch token.Type {
 	case TOKEN_STRING:
 		p.tokenIndex++
@@ -600,6 +628,39 @@ func (p *Parser) parsePrimary() (Node, error) {
 	}
 
 	return nil, fmt.Errorf("unexpected %s in expression at line %d", p.describeToken(), token.Line)
+}
+
+// arrowParams looks for the parameters of an arrow function, x => or
+// (x, y) =>, at the current token. It returns them and the index of the
+// "=>" token, or 0 when there is no arrow function here.
+func (p *Parser) arrowParams() ([]string, int) {
+	i := p.tokenIndex
+	if p.tokens[i].Type == TOKEN_NAME {
+		if i+1 < len(p.tokens) && p.tokens[i+1].Type == TOKEN_OPERATOR && p.tokens[i+1].Value == "=>" {
+			return []string{p.tokens[i].Value}, i + 1
+		}
+		return nil, 0
+	}
+	if !p.isPunct("(") {
+		return nil, 0
+	}
+	for i++; i+1 < len(p.tokens) && p.tokens[i].Type == TOKEN_NAME; i += 2 {
+		next := p.tokens[i+1]
+		if next.Type != TOKEN_PUNCTUATION || (next.Value != "," && next.Value != ")") {
+			return nil, 0
+		}
+		if next.Value == ")" {
+			if i+2 >= len(p.tokens) || p.tokens[i+2].Type != TOKEN_OPERATOR || p.tokens[i+2].Value != "=>" {
+				return nil, 0
+			}
+			var params []string
+			for j := p.tokenIndex + 1; j <= i; j += 2 {
+				params = append(params, p.tokens[j].Value)
+			}
+			return params, i + 2
+		}
+	}
+	return nil, 0
 }
 
 // parsePostfix parses attribute access, method calls, subscripts and

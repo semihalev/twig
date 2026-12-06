@@ -116,6 +116,7 @@ const (
 	NodeModuleMethod
 	NodeApply
 	NodeSandbox
+	NodeWith
 )
 
 // RootNode represents the root of a template
@@ -1386,6 +1387,10 @@ func collectBlocks(node Node, blocks map[string][]Node) {
 		// SetNode doesn't have body, skip
 	case *ApplyNode:
 		// Collect blocks from apply body
+		for _, child := range n.body {
+			collectBlocks(child, blocks)
+		}
+	case *WithNode:
 		for _, child := range n.body {
 			collectBlocks(child, blocks)
 		}

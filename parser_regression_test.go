@@ -76,6 +76,30 @@ func TestParserExpressions(t *testing.T) {
 		{`{%- set x -%} y {%- endset -%}[{{ x }}]`, "[y]"},
 		{`{% set x %}{% endset %}[{{ x }}]`, "[]"},
 		{`{% set x = 5 + 10 %}{{ x }}`, "15"},
+		// String interpolation
+		{`{{ "a#{1 + 1}b" }}`, "a2b"},
+		{`{{ 'a#{1 + 1}b' }}`, "a#{1 + 1}b"},
+		{`{{ "#{name|upper} #{ {k: 'v'}.k } #{"q"}" }}`, "BOB v q"},
+		{`{{ "x\#{name}" }}`, "x#{name}"},
+		{`{{ "#{name}"|upper }}`, "BOB"},
+		// with
+		{`{% with {a: 1} %}{{ a }}{{ name }}{% endwith %}`, "1bob"},
+		{`{% with {a: 1} only %}{{ a }}[{{ name }}]{% endwith %}`, "1[]"},
+		{`{% with %}{% set z = 1 %}{% endwith %}[{{ z }}]`, "[]"},
+		{`{%- with -%} a {%- endwith -%}`, "a"},
+		// Bitwise operators
+		{`{{ 5 b-and 3 }}{{ 5 b-or 3 }}{{ 5 b-xor 3 }}`, "176"},
+		{`{{ 1 b-or 2 == 3 }}`, "1"}, // b-or binds looser than ==
+		// Arrow functions
+		{`{{ [1, 2]|map(x => x * 2)|join(',') }}`, "2,4"},
+		{`{{ arr|map((v, k) => k ~ ':' ~ v)|join(',') }}`, "0:1,1:2"},
+		{`{% set h = {a: 1, b: 2}|map(v => v + name|length) %}{{ h.a }}{{ h.b }}`, "45"},
+		{`{{ [1, 2, 3, 4]|filter(v => v is even)|join(',') }}`, "2,4"},
+		{`{{ [1, 2, 3]|reduce((c, v) => c ~ v) }}`, "123"},
+		{`{{ [1, 2, 3]|reduce((c, v) => c + v, 10) }}`, "16"},
+		{`{{ [1, 5, 7]|find(v => v > 3) }}`, "5"},
+		{`{{ [1]|find(v => v > 3) }}|`, "|"},
+		{`{% set x = 1 %}{{ [5]|map(x => x)|first }}{{ x }}`, "51"},
 	}
 	for _, c := range cases {
 		if got := renderString(t, c.tpl, ctx); got != c.want {
@@ -160,6 +184,8 @@ func TestParserErrors(t *testing.T) {
 		{"{{ 42.field }}", "no attributes"},
 		{"{% set a, b = 1 %}", "same number"},
 		{"{% set x %}hi", "missing endset"},
+		{`{{ "a#{b" }}`, "unterminated string"},
+		{"{% with %}hi", "missing endwith"},
 	}
 	for _, c := range cases {
 		p := &Parser{}

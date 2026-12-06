@@ -523,6 +523,9 @@ func (ctx *RenderContext) EvaluateExpression(node Node) (interface{}, error) {
 	case *LiteralNode:
 		return n.value, nil
 
+	case *ArrowNode:
+		return n.callable(ctx), nil
+
 	case *VariableNode:
 		// Check if it's a macro first
 		if macro, ok := ctx.GetMacro(n.name); ok {
@@ -1305,6 +1308,20 @@ func (ctx *RenderContext) evaluateBinaryOp(operator string, left, right interfac
 		if lNum, lok := ctx.toNumber(left); lok {
 			if rNum, rok := ctx.toNumber(right); rok {
 				return math.Pow(lNum, rNum), nil
+			}
+		}
+
+	case "b-and", "b-or", "b-xor":
+		if lNum, lok := ctx.toNumber(left); lok {
+			if rNum, rok := ctx.toNumber(right); rok {
+				l, r := int64(lNum), int64(rNum)
+				switch operator {
+				case "b-and":
+					return int(l & r), nil
+				case "b-or":
+					return int(l | r), nil
+				}
+				return int(l ^ r), nil
 			}
 		}
 
