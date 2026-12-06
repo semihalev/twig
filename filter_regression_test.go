@@ -272,3 +272,40 @@ func TestForSequenceFilters(t *testing.T) {
 		t.Fatalf("want a sandbox violation for json_encode, got %v", err)
 	}
 }
+
+// The batch and column filters, as in Twig
+func TestBatchAndColumn(t *testing.T) {
+	type user struct {
+		ID   int
+		Name string
+	}
+	data := map[string]interface{}{"users": []user{{7, "x"}, {3, "y"}}}
+	cases := []struct{ src, want string }{
+		{`{% for row in [1,2,3,4,5]|batch(2, 'x') %}{{ row|join }};{% endfor %}`, "12;34;5x;"},
+		{`{% for row in [1,2,3,4,5]|batch(2.5) %}{{ row|join }};{% endfor %}`, "123;45;"},
+		{`{{ []|batch(2)|length }}`, "0"},
+		{`{% for row in {a:1,b:2,c:3}|batch(2) %}{% for k, v in row %}{{ k }}{{ v }}{% endfor %};{% endfor %}`, "a1b2;c3;"},
+		{`{% for row in {a:1,b:2,c:3}|batch(2, preserve_keys=false) %}{{ row|join }};{% endfor %}`, "12;3;"},
+		{`{{ [{a:1},{b:2},{a:3}]|column('a')|join(',') }}`, "1,3"},
+		{`{{ users|column('Name')|join(',') }}`, "x,y"},
+		{`{% for k, v in users|column('Name', 'ID') %}{{ k }}={{ v }};{% endfor %}`, "3=y;7=x;"},
+	}
+	for _, c := range cases {
+		engine := New()
+		if err := engine.RegisterString("t", c.src); err != nil {
+			t.Fatal(err)
+		}
+		got, err := engine.Render("t", data)
+		if err != nil {
+			t.Errorf("%s: %v", c.src, err)
+		} else if got != c.want {
+			t.Errorf("%s: got %q, want %q", c.src, got, c.want)
+		}
+	}
+
+	engine := New()
+	engine.RegisterString("t", `{{ [1]|batch(0) }}`)
+	if _, err := engine.Render("t", nil); err == nil {
+		t.Error("want an error for batch(0)")
+	}
+}

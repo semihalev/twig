@@ -96,6 +96,8 @@ func (e *CoreExtension) GetFilters() map[string]FilterFunc {
 		"reverse":       e.filterReverse,
 		"sort":          e.filterSort,
 		"keys":          e.filterKeys,
+		"batch":         e.filterBatch,
+		"column":        e.filterColumn,
 		"map":           e.filterMap,
 		"filter":        e.filterFilter,
 		"reduce":        e.filterReduce,
@@ -1926,6 +1928,118 @@ func (e *CoreExtension) filterKeys(value interface{}, args ...interface{}) (inte
 	}
 
 	return nil, fmt.Errorf("cannot get keys from %T, expected map", value)
+}
+
+// filterBatch splits items into rows of size items: items|batch(size, fill,
+// preserve_keys). fill pads the last row; the rows of a mapping keep its keys.
+func (e *CoreExtension) filterBatch(value interface{}, args ...interface{}) (interface{}, error) {
+	if len(args) == 0 {
+		return nil, errors.New("batch filter requires a size")
+	}
+	size, err := toFloat64(args[0])
+	if err != nil || size < 1 {
+		return nil, fmt.Errorf("batch size must be at least 1, got %v", args[0])
+	}
+	n := int(math.Ceil(size))
+	var fill interface{}
+	if len(args) > 1 {
+		fill = args[1]
+	}
+	preserveKeys := len(args) < 3 || toBool(args[2])
+
+	var rows []interface{}
+	var row []interface{}
+	var hashRow map[string]interface{}
+	mapping, err := eachItem(value, func(key, val interface{}) (bool, error) {
+		if _, ok := key.(int); !ok && preserveKeys {
+			if hashRow == nil {
+				hashRow = make(map[string]interface{}, n)
+			}
+			hashRow[toString(key)] = val
+			if len(hashRow) == n {
+				rows = append(rows, hashRow)
+				hashRow = nil
+			}
+			return true, nil
+		}
+		row = append(row, val)
+		if len(row) == n {
+			rows = append(rows, row)
+			row = nil
+		}
+		return true, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	if mapping && preserveKeys {
+		if hashRow != nil {
+			// PHP appends the fill under the next integer keys
+			for i := 0; fill != nil && len(hashRow) < n; i++ {
+				hashRow[strconv.Itoa(i)] = fill
+			}
+			rows = append(rows, hashRow)
+		}
+	} else if row != nil {
+		for fill != nil && len(row) < n {
+			row = append(row, fill)
+		}
+		rows = append(rows, row)
+	}
+	if rows == nil {
+		rows = []interface{}{}
+	}
+	return rows, nil
+}
+
+// filterColumn takes the name attribute of every item: items|column(name,
+// index). Items without it are skipped; with index, the result is keyed by
+// each item's index attribute.
+func (e *CoreExtension) filterColumn(value interface{}, args ...interface{}) (interface{}, error) {
+	if len(args) == 0 {
+		return nil, errors.New("column filter requires a name")
+	}
+	column := func(item, name interface{}) (interface{}, bool) {
+		if m, ok := item.(map[string]interface{}); ok {
+			v, ok := m[toString(name)]
+			return v, ok
+		}
+		// getAttribute does not use its render context
+		v, err := (*RenderContext)(nil).getAttribute(item, toString(name))
+		return v, err == nil && v != nil
+	}
+	var index interface{}
+	if len(args) > 1 {
+		index = args[1]
+	}
+
+	var list []interface{}
+	var hash map[string]interface{}
+	if index != nil {
+		hash = make(map[string]interface{})
+	} else {
+		list = []interface{}{}
+	}
+	if _, err := eachItem(value, func(_, item interface{}) (bool, error) {
+		v, ok := column(item, args[0])
+		if !ok {
+			return true, nil
+		}
+		if hash == nil {
+			list = append(list, v)
+		} else if key, ok := column(item, index); ok {
+			hash[toString(key)] = v
+		} else {
+			hash[strconv.Itoa(len(hash))] = v
+		}
+		return true, nil
+	}); err != nil {
+		return nil, err
+	}
+	if hash != nil {
+		return hash, nil
+	}
+	return list, nil
 }
 
 func (e *CoreExtension) filterMerge(value interface{}, args ...interface{}) (interface{}, error) {

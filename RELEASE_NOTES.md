@@ -60,6 +60,7 @@ Templates written for Twig now render the same output here:
 - `include(template, variables, with_context, ignore_missing, sandboxed)` and `block(name[, template])` functions, as in Twig (`include()` used to report an error); `block('name') is defined` tells whether a block exists.
 - `extends`, `include`, `embed` and `include()` take a list of templates (`{% include ['custom.twig', 'default.twig'] %}`): the first that exists is used.
 - `join` of a hash joins its values, in key order.
+- `batch(size, fill, preserve_keys)` and `column(name, index)` filters, as in Twig.
 - Tags: `{% use 'blocks.twig' [with a as b] %}` (horizontal reuse: the template takes the other's blocks; its own ones override them and reach them with `parent()`), `{% embed %}`, `{% with %}`, the short block form `{% block title page_title|title %}`, `{% guard function|filter|test name %}...{% else %}...{% endguard %}`, `{% set %}` with several names (`set a, b = 1, 2`) and the block form (`{% set x %}...{% endset %}`); `{% flush %}`, `{% deprecated %}` and `{% types %}` are accepted and render nothing.
 - The `~` whitespace modifier (`{{~ x ~}}`, `{%~ if a ~%}`, `{#~ c ~#}`) trims spaces and tabs around a tag but not newlines.
 - String interpolation: `"Hello #{name}!"`.
