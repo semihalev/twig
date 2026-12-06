@@ -197,6 +197,32 @@ func TestSandboxFilters(t *testing.T) {
 }
 
 // TestSandboxOption tests the sandbox flag on render context
+// TestSandboxMacroBody checks that a macro called in a sandboxed include is
+// checked against the policy too
+func TestSandboxMacroBody(t *testing.T) {
+	engine := New()
+	policy := NewDefaultSecurityPolicy()
+	policy.AllowedFunctions["bad"] = true // The macro calls
+	policy.AllowedFunctions["good"] = true
+	engine.EnableSandbox(policy)
+	engine.RegisterLoader(NewArrayLoader(map[string]string{
+		"macros":  `{% macro bad(x) %}{{ x|json_encode }}{% endmacro %}{% macro good(x) %}{{ x|upper }}{% endmacro %}`,
+		"import":  `{% import 'macros' as m %}{{ m.bad('a') }}`,
+		"from":    `{% from 'macros' import bad %}{{ bad('a') }}`,
+		"self":    `{% macro bad() %}{{ 'a'|json_encode }}{% endmacro %}{{ _self.bad() }}`,
+		"allowed": `{% import 'macros' as m %}{{ m.good('a') }}`,
+		"main":    `{% include tpl sandboxed %}`,
+	}))
+	for _, tpl := range []string{"import", "from", "self"} {
+		if got, err := engine.Render("main", map[string]interface{}{"tpl": tpl}); err == nil || !strings.Contains(err.Error(), "json_encode") {
+			t.Errorf("%s: got %q, %v, want an error for json_encode", tpl, got, err)
+		}
+	}
+	if got, err := engine.Render("main", map[string]interface{}{"tpl": "allowed"}); err != nil || got != "A" {
+		t.Errorf("allowed: got %q, %v, want %q", got, err, "A")
+	}
+}
+
 func TestSandboxOption(t *testing.T) {
 	// Create a fresh engine
 	engine := New()

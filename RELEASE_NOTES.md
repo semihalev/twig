@@ -27,7 +27,7 @@ Templates written for Twig now render the same output here:
 - Cached templates rendered empty output from their second render on.
 - Concurrent renders raced on the engine's current template and on `FileSystemLoader`'s path cache.
 - `FileSystemLoader` rejects names that resolve outside its paths (`../secret`).
-- In a sandboxed include, every filter of a chain is checked against the policy, not only the last one.
+- In a sandboxed include, every filter of a chain is checked against the policy, not only the last one, and so is the body of a macro it calls (it could use any filter or function).
 - Templates registered with `RegisterString` are kept when the cache is disabled (development mode).
 - `CompiledLoader.LoadAll` found no files (it compared the `.twig.compiled` extension with `filepath.Ext`).
 - `date` formats with PHP `date()` codes correctly (`D, d M Y` printed garbage); supports `S`, `N`, `t`, `L`, `U`, escaped characters and more. The `date` filter honors its timezone argument (a name, or `false` to keep the date's own), as the `date()` function does, and both parse `2020-03-04 10:00` and `2020-03-04T10:00:00`.

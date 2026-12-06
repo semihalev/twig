@@ -880,6 +880,8 @@ func (n *MacroNode) CallMacro(w io.Writer, ctx *RenderContext, args ...interface
 	// A new context for the macro: as in Twig, it sees its arguments, the
 	// globals and the imports of its template, not the caller's variables
 	macroCtx := NewRenderContext(ctx.env, nil, ctx.engine)
+	// Called in a sandbox, its body is checked against the policy too
+	macroCtx.sandboxed = ctx.sandboxed
 	// Its _self is the template that defines it. A macro of the current
 	// template, used through _self before its definition, is not set yet.
 	macroCtx.lastLoadedTemplate = n.template.Load()
