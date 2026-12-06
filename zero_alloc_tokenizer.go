@@ -409,8 +409,14 @@ func (t *ZeroAllocTokenizer) tokenize() ([]Token, error) {
 				pos++
 			}
 		}
-		if skipNewline && pos < len(src) && src[pos] == '\n' {
-			pos++
+		// Twig reads \r\n and \r as \n
+		if skipNewline && pos < len(src) {
+			switch {
+			case strings.HasPrefix(src[pos:], "\r\n"):
+				pos += 2
+			case src[pos] == '\n' || src[pos] == '\r':
+				pos++
+			}
 		}
 		t.line += countNewlines(src[start:pos])
 		lineTrim, commentTrim, skipNewline = false, false, false
