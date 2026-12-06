@@ -298,9 +298,18 @@ func escapeASCIIOnly(s, strategy string) string {
 		}
 		switch strategy {
 		case "html_attr":
-			if r == ',' || r == '.' || r == '-' || r == '_' {
+			switch r {
+			case ',', '.', '-', '_':
 				b.WriteRune(r)
-			} else {
+			case '"':
+				b.WriteString("&quot;")
+			case '&':
+				b.WriteString("&amp;")
+			case '<':
+				b.WriteString("&lt;")
+			case '>':
+				b.WriteString("&gt;")
+			default:
 				fmt.Fprintf(&b, "&#x%02X;", r)
 			}
 		case "js":
@@ -1271,10 +1280,10 @@ func spreadSingleSlice(args []interface{}) []interface{} {
 	return args
 }
 
-// isNumber reports whether v is a number toFloat64 converts
+// isNumber reports whether v is a Go number type (all of which toFloat64 converts)
 func isNumber(v interface{}) bool {
 	switch v.(type) {
-	case int, int64, float64, float32:
+	case int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64, float32, float64:
 		return true
 	}
 	return false
@@ -1442,7 +1451,23 @@ func toFloat64(v interface{}) (float64, error) {
 		return float64(val), nil
 	case int:
 		return float64(val), nil
+	case int8:
+		return float64(val), nil
+	case int16:
+		return float64(val), nil
+	case int32:
+		return float64(val), nil
 	case int64:
+		return float64(val), nil
+	case uint:
+		return float64(val), nil
+	case uint8:
+		return float64(val), nil
+	case uint16:
+		return float64(val), nil
+	case uint32:
+		return float64(val), nil
+	case uint64:
 		return float64(val), nil
 	case string:
 		f, err := strconv.ParseFloat(val, 64)
@@ -1820,7 +1845,8 @@ func (e *CoreExtension) filterSlice(value interface{}, args ...interface{}) (int
 		return string(runes[from:to]), nil
 	case []interface{}:
 		from, to := bounds(len(v))
-		return v[from:to], nil
+		// Copy, so the result never shares the caller's backing array
+		return append([]interface{}(nil), v[from:to]...), nil
 	}
 
 	// Try reflection for other types

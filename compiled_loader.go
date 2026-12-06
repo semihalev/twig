@@ -27,7 +27,7 @@ func (l *CompiledLoader) Load(name string) (string, error) {
 
 	// Check if the file exists
 	if _, err := os.Stat(filePath); os.IsNotExist(err) {
-		return "", fmt.Errorf("compiled template file not found: %s", filePath)
+		return "", fmt.Errorf("%w: compiled template file %s", ErrTemplateNotFound, filePath)
 	}
 
 	// Read the file
@@ -137,10 +137,10 @@ func (l *CompiledLoader) LoadAll(engine *Engine) error {
 		}
 
 		// Check if it's a compiled template file
-		ext := filepath.Ext(file.Name())
-		if ext == l.fileExtension {
+		// (filepath.Ext would only see ".compiled" of ".twig.compiled")
+		if strings.HasSuffix(file.Name(), l.fileExtension) {
 			// Get the template name (filename without extension)
-			name := file.Name()[:len(file.Name())-len(ext)]
+			name := strings.TrimSuffix(file.Name(), l.fileExtension)
 			LogInfo("Loading compiled template: %s", name)
 
 			// Load the template

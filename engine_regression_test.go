@@ -3,6 +3,7 @@ package twig
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"testing"
 )
@@ -107,6 +108,47 @@ func TestRelativePathFromIncludedTemplate(t *testing.T) {
 	}
 	if got != "outer:inner" {
 		t.Fatalf("got %q, want %q", got, "outer:inner")
+	}
+}
+
+// CompiledLoader.LoadAll must find files with the ".twig.compiled" extension
+func TestCompiledLoaderLoadAll(t *testing.T) {
+	dir := t.TempDir()
+	source := New()
+	if err := source.RegisterString("hello", "Hello {{ name }}"); err != nil {
+		t.Fatal(err)
+	}
+	if err := NewCompiledLoader(dir).SaveCompiled(source, "hello"); err != nil {
+		t.Fatal(err)
+	}
+
+	engine := New()
+	if err := NewCompiledLoader(dir).LoadAll(engine); err != nil {
+		t.Fatal(err)
+	}
+	if n := engine.GetCachedTemplateCount(); n != 1 {
+		t.Fatalf("LoadAll loaded %d templates, want 1", n)
+	}
+	got, err := engine.Render("hello", map[string]interface{}{"name": "World"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != "Hello World" {
+		t.Fatalf("got %q, want %q", got, "Hello World")
+	}
+}
+
+// Corrupt compiled data with a huge length must fail, not allocate it
+func TestDeserializeCorruptLength(t *testing.T) {
+	data := []byte{1, 0xff, 0xff, 0xff, 0xff} // version 1, name length 4 GiB
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	if _, err := deserializeBinaryFormat(data); err == nil {
+		t.Fatal("want an error for corrupt data")
+	}
+	runtime.ReadMemStats(&after)
+	if allocated := after.TotalAlloc - before.TotalAlloc; allocated > 1<<20 {
+		t.Fatalf("allocated %d bytes for 5 bytes of input", allocated)
 	}
 }
 

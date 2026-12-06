@@ -75,6 +75,21 @@ func TestFilterRegressions(t *testing.T) {
 	}
 }
 
+// sort orders any Go number type numerically
+func TestSortInt32Numerically(t *testing.T) {
+	engine := New()
+	if err := engine.RegisterString("t", `{{ items|sort|join(",") }}`); err != nil {
+		t.Fatal(err)
+	}
+	got, err := engine.Render("t", map[string]interface{}{"items": []interface{}{int32(10), int32(9), int32(1)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != "1,9,10" {
+		t.Fatalf("got %q, want %q", got, "1,9,10")
+	}
+}
+
 // merge used to panic when element types differed
 func TestMergeMixedTypes(t *testing.T) {
 	engine := New()

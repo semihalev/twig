@@ -173,6 +173,11 @@ func readString(r io.Reader) (string, error) {
 		return "", err
 	}
 
+	// A corrupt length must not allocate more than the data could hold
+	if br, ok := r.(*bytes.Reader); ok && int64(length) > int64(br.Len()) {
+		return "", io.ErrUnexpectedEOF
+	}
+
 	// Read string data
 	data := make([]byte, length)
 	if _, err := io.ReadFull(r, data); err != nil {
@@ -289,6 +294,9 @@ func deserializeBinaryFormat(data []byte) (*CompiledTemplate, error) {
 		return nil, fmt.Errorf("failed to read AST length: %w", err)
 	}
 
+	if int64(astLength) > int64(r.Len()) {
+		return nil, fmt.Errorf("failed to read AST data: %w", io.ErrUnexpectedEOF)
+	}
 	compiled.AST = make([]byte, astLength)
 	if _, err := io.ReadFull(r, compiled.AST); err != nil {
 		return nil, fmt.Errorf("failed to read AST data: %w", err)
