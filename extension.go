@@ -2307,6 +2307,7 @@ func (e *CoreExtension) filterSlice(value interface{}, args ...interface{}) (int
 
 	// No length (or null) slices to the end
 	hasLength := len(args) > 1 && args[1] != nil
+	preserveKeys := len(args) > 2 && toBool(args[2])
 	length := 0
 	if hasLength {
 		length, err = toInt(args[1])
@@ -2359,16 +2360,31 @@ func (e *CoreExtension) filterSlice(value interface{}, args ...interface{}) (int
 		}
 		return v[start:end], nil
 	case []interface{}:
-		from, to := bounds(len(v))
-		// Copy, so the result never shares the caller's backing array
-		return append([]interface{}(nil), v[from:to]...), nil
-	case *Hash:
-		from, to := bounds(v.Len())
-		result := NewHash(to - from)
-		for _, e := range v.entries[from:to] {
-			result.Set(e.key, e.value)
+		if !preserveKeys {
+			from, to := bounds(len(v))
+			// Copy, so the result never shares the caller's backing array
+			return append([]interface{}(nil), v[from:to]...), nil
 		}
-		return result, nil
+	}
+
+	// A hash, or a sequence with preserve_keys, as PHP's array_slice:
+	// string keys stay, and integer keys are numbered again unless
+	// preserve_keys
+	if _, isHash := value.(*Hash); isHash || preserveKeys {
+		if keys, values, err := entries(value); err == nil {
+			from, to := bounds(len(values))
+			sliced := make([]string, 0, to-from)
+			next := 0
+			for i := from; i < to; i++ {
+				k := entryKey(keys, i)
+				if _, isInt := seqIndex(k); isInt && !preserveKeys {
+					k = strconv.Itoa(next)
+					next++
+				}
+				sliced = append(sliced, k)
+			}
+			return phpArray(sliced, values[from:to]), nil
+		}
 	}
 
 	// Try reflection for other types

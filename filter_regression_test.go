@@ -333,6 +333,10 @@ func TestArrayFiltersKeepOrder(t *testing.T) {
 		{`{% for k, v in {b:2,a:1,c:0}|sort((x, y) => y <=> x) %}{{ k }}={{ v }} {% endfor %}`, "b=2 a=1 c=0 "},
 		{`{% for k, v in [3, 1, 2]|sort %}{{ k }}={{ v }} {% endfor %}`, "1=1 2=2 0=3 "},
 		{`{{ [4, 1]|sort|join }}{{ ['foo', 'bar']|sort|join }}{{ [3, '10', 2]|sort|join(',') }}`, "14barfoo2,3,10"},
+		// slice is array_slice: integer keys are numbered again unless
+		// preserve_keys, string keys stay
+		{`{{ [3, 1, 2]|slice(1, 1, true)|json_encode|raw }}|{{ [3, 1, 2]|slice(1, preserve_keys: true)|keys|join }}|{{ [3, 1, 2]|sort|slice(0, 2)|json_encode|raw }}`, `{"1":1}|12|[1,2]`},
+		{`{{ {5: 'a', 6: 'b', x: 'c'}|slice(1)|json_encode|raw }}|{{ {5: 'a', 6: 'b', x: 'c'}|slice(1, 2, true)|json_encode|raw }}`, `{"0":"b","x":"c"}|{"6":"b","x":"c"}`},
 		// reverse is array_reverse
 		{`{{ {a:1,b:2}|reverse|keys|join(',') }}`, "b,a"},
 		{`{{ {'a': 'c', 'b': 'a'}|reverse|join(',') }}`, "a,c"},

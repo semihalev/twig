@@ -126,7 +126,7 @@ var filterParams = map[string][]param{
 	"split":         {{"delimiter", required{}}, {"limit", nil}},
 	"date":          {{"format", nil}, {"timezone", nil}},
 	"date_modify":   {{"modifier", required{}}},
-	"slice":         {{"start", required{}}, {"length", nil}},
+	"slice":         {{"start", required{}}, {"length", nil}, {"preserve_keys", false}},
 	"batch":         {{"size", required{}}, {"fill", nil}, {"preserve_keys", true}},
 	"column":        {{"name", required{}}, {"index", nil}},
 	"reverse":       {{"preserve_keys", false}},
