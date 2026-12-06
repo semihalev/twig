@@ -13,6 +13,29 @@ func (ctx *RenderContext) ApplyFilter(name string, value interface{}, args ...in
 		return nil, NewFilterViolation(name)
 	}
 
+	// Twig's string filters cannot take a Closure
+	if isArrowFunc(value) && arrowStringFilters[name] {
+		return nil, errArrowString
+	}
+	// nor can format's arguments and replace's mapping values
+	if name == "format" || name == "replace" {
+		for _, arg := range args {
+			if isArrowFunc(arg) {
+				return nil, errArrowString
+			}
+		}
+		if name == "replace" && len(args) > 0 {
+			arrow := false
+			eachItem(args[0], func(_, v interface{}) (bool, error) {
+				arrow = isArrowFunc(v)
+				return !arrow, nil
+			})
+			if arrow {
+				return nil, errArrowString
+			}
+		}
+	}
+
 	// Filters see safe strings as plain strings: only the filters in
 	// safeFilters make their output safe again
 	_, wasSafe := value.(SafeString)
@@ -89,6 +112,15 @@ func (ctx *RenderContext) ApplyFilter(name string, value interface{}, args ...in
 	}
 
 	return nil, fmt.Errorf("filter '%s' not found", name)
+}
+
+// arrowStringFilters are the core filters whose input Twig converts to a
+// string, so an arrow function is an error there
+var arrowStringFilters = map[string]bool{
+	"capitalize": true, "e": true, "escape": true, "format": true, "join": true,
+	"lower": true, "nl2br": true, "replace": true, "reverse": true, "spaceless": true,
+	"split": true, "striptags": true, "title": true, "trim": true, "upper": true,
+	"url_encode": true,
 }
 
 // FilterChainItem represents a single filter in a chain

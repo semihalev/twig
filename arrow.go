@@ -50,6 +50,15 @@ func (n *ArrowNode) callable(ctx *RenderContext) func(args ...interface{}) (inte
 	}
 }
 
+// errArrowString is Twig's error for a Closure used as a string
+var errArrowString = fmt.Errorf("an arrow function cannot be converted to a string")
+
+// isArrowFunc reports whether v is an evaluated arrow function
+func isArrowFunc(v interface{}) bool {
+	_, ok := v.(func(args ...interface{}) (interface{}, error))
+	return ok
+}
+
 // arrowArg returns the arrow function a filter was given
 func arrowArg(filter string, args []interface{}) (func(args ...interface{}) (interface{}, error), error) {
 	if len(args) > 0 {

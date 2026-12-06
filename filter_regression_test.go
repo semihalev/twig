@@ -371,6 +371,17 @@ func TestConstantErrors(t *testing.T) {
 		`{{ x => 1 }}`:          "an arrow function cannot be printed",
 		`{{ (x => 1) ?: 'a' }}`: "an arrow function cannot be printed",
 		`{{ u ?? (x => x) }}`:   "an arrow function cannot be printed",
+		// nor can it be used as a string
+		`{{ (x => 1) ~ 'a' }}`:                 "cannot be converted to a string",
+		`{% set f = x => 1 %}{{ "a#{f}" }}`:    "cannot be converted to a string",
+		`{{ 'a' matches (x => 1) }}`:           "cannot be converted to a string",
+		`{{ (x => 1)|upper }}`:                 "cannot be converted to a string",
+		`{{ (x => 1)|e }}`:                     "cannot be converted to a string",
+		`{{ [x => 1]|join }}`:                  "cannot be converted to a string",
+		`{{ [1, x => 1]|join(',', ' and ') }}`: "cannot be converted to a string",
+		`{{ [1, 2]|join(x => 1) }}`:            "cannot be converted to a string",
+		`{{ 'a'|replace({a: x => 1}) }}`:       "cannot be converted to a string",
+		`{{ '%s'|format(x => 1) }}`:            "cannot be converted to a string",
 	} {
 		engine := New()
 		if err := engine.RegisterString("t", src); err != nil {

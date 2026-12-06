@@ -573,6 +573,11 @@ func (e *CoreExtension) filterLength(value interface{}, args ...interface{}) (in
 func (e *CoreExtension) filterJoin(value interface{}, args ...interface{}) (interface{}, error) {
 	// Twig joins with an empty string by default
 	delimiter := ""
+	for _, arg := range args {
+		if isArrowFunc(arg) {
+			return nil, errArrowString
+		}
+	}
 	if len(args) > 0 && args[0] != nil {
 		delimiter = toString(args[0])
 	}
@@ -588,6 +593,11 @@ func (e *CoreExtension) filterJoin(value interface{}, args ...interface{}) (inte
 			items = append(items, item)
 			return true, nil
 		})
+		for _, item := range items {
+			if isArrowFunc(item) {
+				return nil, errArrowString
+			}
+		}
 		if len(items) > 1 {
 			var b strings.Builder
 			for i, item := range items {
@@ -1955,8 +1965,12 @@ func join(v interface{}, delimiter string) (string, error) {
 	}
 
 	var b strings.Builder
-	first := true
+	first, arrow := true, false
 	_, err := eachItem(v, func(_, item interface{}) (bool, error) {
+		if isArrowFunc(item) {
+			arrow = true
+			return false, nil
+		}
 		if !first {
 			b.WriteString(delimiter)
 		}
@@ -1964,6 +1978,9 @@ func join(v interface{}, delimiter string) (string, error) {
 		b.WriteString(toString(item))
 		return true, nil
 	})
+	if arrow {
+		return "", errArrowString
+	}
 	if err != nil {
 		// Not iterable: a scalar joins to itself
 		return toString(v), nil

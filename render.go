@@ -1678,6 +1678,9 @@ func (ctx *RenderContext) evaluateBinaryOp(operator string, left, right interfac
 
 	case "~":
 		// String concatenation
+		if isArrowFunc(left) || isArrowFunc(right) {
+			return nil, errArrowString
+		}
 		return ctx.ToString(left) + ctx.ToString(right), nil
 
 	case "in":
@@ -1694,6 +1697,9 @@ func (ctx *RenderContext) evaluateBinaryOp(operator string, left, right interfac
 
 	case "matches":
 		// Regular expression match
+		if isArrowFunc(left) || isArrowFunc(right) {
+			return nil, errArrowString
+		}
 		pattern := ctx.ToString(right)
 		str := ctx.ToString(left)
 
