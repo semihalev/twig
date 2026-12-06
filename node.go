@@ -831,124 +831,6 @@ func (n *MacroNode) Render(w io.Writer, ctx *RenderContext) error {
 	return nil
 }
 
-// processMacroTemplate performs a simple regex-based rewrite of the macro template
-func processMacroTemplate(source string) string {
-	// Replace attribute references with quoted ones for the common HTML attributes
-	result := source
-
-	// Add quotes around HTML attributes with variable references
-	// This is a simplistic approach that works for the specific test case
-	result = strings.ReplaceAll(result, "type=\"{{ type }}\"", "type=\"{{ type }}\"")
-	result = strings.ReplaceAll(result, "name=\"{{ name }}\"", "name=\"{{ name }}\"")
-	result = strings.ReplaceAll(result, "value=\"{{ value }}\"", "value=\"{{ value }}\"")
-	result = strings.ReplaceAll(result, "size=\"{{ size }}\"", "size=\"{{ size }}\"")
-
-	return result
-}
-
-// renderVariableString renders a string that may contain variable references
-func renderVariableString(text string, ctx *RenderContext, w io.Writer) error {
-	// Check if the string contains variable references like {{ varname }}
-	if !strings.Contains(text, "{{") {
-		// If not, just write the text directly
-		_, err := WriteString(w, text)
-		return err
-	}
-
-	// Simple variable extraction and replacement
-	var start int
-	var buffer bytes.Buffer
-
-	for {
-		// Find the start of a variable reference
-		varStart := strings.Index(text[start:], "{{")
-		if varStart == -1 {
-			// No more variables, write the rest of the text
-			buffer.WriteString(text[start:])
-			break
-		}
-
-		// Write the text before the variable
-		buffer.WriteString(text[start : start+varStart])
-
-		// Move past the {{
-		varStart += 2 + start
-
-		// Find the end of the variable
-		varEnd := strings.Index(text[varStart:], "}}")
-		if varEnd == -1 {
-			// Unclosed variable, write the rest as is
-			buffer.WriteString(text[start:])
-			break
-		}
-
-		// Extract the variable name, trim whitespace
-		varName := strings.TrimSpace(text[varStart : varStart+varEnd])
-
-		// Check for filters in the variable
-		var varValue interface{}
-		var err error
-
-		if strings.Contains(varName, "|") {
-			// Parse the filter expression
-			parts := strings.SplitN(varName, "|", 2)
-			if len(parts) == 2 {
-				baseName := strings.TrimSpace(parts[0])
-				filterName := strings.TrimSpace(parts[1])
-
-				// Get the base value
-				baseValue, _ := ctx.GetVariable(baseName)
-
-				// Extract filter arguments if any
-				filterNameAndArgs := strings.SplitN(filterName, ":", 2)
-				filterName = filterNameAndArgs[0]
-
-				// Apply the filter
-				var filterArgs []interface{}
-				if len(filterNameAndArgs) > 1 {
-					// Parse arguments (very simplistic)
-					argStr := filterNameAndArgs[1]
-					args := strings.Split(argStr, ",")
-					for _, arg := range args {
-						arg = strings.TrimSpace(arg)
-						filterArgs = append(filterArgs, arg)
-					}
-				}
-
-				if ctx.env != nil {
-					varValue, err = ctx.ApplyFilter(filterName, baseValue, filterArgs...)
-					if err != nil {
-						// Fall back to the unfiltered value
-						varValue = baseValue
-					}
-				} else {
-					varValue = baseValue
-				}
-			} else {
-				varValue, _ = ctx.GetVariable(varName)
-			}
-		} else {
-			// Regular variable
-			varValue, _ = ctx.GetVariable(varName)
-		}
-
-		// Convert to string and write
-		buffer.WriteString(ctx.ToString(varValue))
-
-		// Move past the }}
-		start = varStart + varEnd + 2
-
-		// If we've reached the end, break
-		if start >= len(text) {
-			break
-		}
-	}
-
-	// Write the final result
-	_, err := w.Write(buffer.Bytes())
-	return err
-}
-
 // CallMacro calls the macro with the provided arguments
 func (n *MacroNode) CallMacro(w io.Writer, ctx *RenderContext, args ...interface{}) error {
 	// Create a new context for the macro
@@ -1012,21 +894,9 @@ func (n *MacroNode) CallMacro(w io.Writer, ctx *RenderContext, args ...interface
 		macroCtx.SetVariable("varargs", noVarargs)
 	}
 
-	// Render the macro body - we need to handle variable interpolation in TextNodes
 	for _, node := range n.body {
-		// Special handling for TextNodes to process variables
-		if textNode, ok := node.(*TextNode); ok && strings.Contains(textNode.content, "{{") {
-			// This TextNode contains variable references that need processing
-			err := renderVariableString(textNode.content, macroCtx, w)
-			if err != nil {
-				return err
-			}
-		} else {
-			// Standard rendering for other node types
-			err := node.Render(w, macroCtx)
-			if err != nil {
-				return err
-			}
+		if err := node.Render(w, macroCtx); err != nil {
+			return err
 		}
 	}
 

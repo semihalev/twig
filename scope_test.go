@@ -49,3 +49,15 @@ func TestMacroSelfAndLoopScope(t *testing.T) {
 		}
 	}
 }
+
+// Text a macro prints is not rendered again as a template
+func TestMacroTextIsLiteral(t *testing.T) {
+	for src, want := range map[string]string{
+		`{% macro m(x) %}{{ '{{' }} x }}{% endmacro %}{{ _self.m(1) }}`:                        "{{ x }}",
+		`{% macro m(x) %}{% verbatim %}{{ x }}{% endverbatim %}{% endmacro %}{{ _self.m(1) }}`: "{{ x }}",
+	} {
+		if got := renderString(t, src, nil); got != want {
+			t.Errorf("%s: got %q, want %q", src, got, want)
+		}
+	}
+}
