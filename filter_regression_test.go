@@ -241,6 +241,8 @@ func TestFormatAndAttribute(t *testing.T) {
 		{`{{ attribute(obj, "greet", ["hi"]) }}`, "hi Ali"},
 		{`{{ attribute(map, "k") }}`, "v"},
 		{`[{{ attribute(map, "missing") }}]`, "[]"},
+		{`{{ attribute(map, "k", []) }}|{{ attribute(obj, "Name", [1]) }}`, "v|Ali"},
+		{`{{ attribute(variable=map, attribute="k") }}`, "v"},
 	}
 	ctx := map[string]interface{}{
 		"obj": attrTestObject{Name: "Ali"},
@@ -268,6 +270,9 @@ func TestFormatAndAttribute(t *testing.T) {
 	}
 	if _, err := engine.Render("t", nil); err == nil {
 		t.Error("want an error for a format without arguments")
+	}
+	if err := engine.RegisterString("t", `{{ attribute(object=map, attribute="k") }}`); err == nil {
+		t.Error("want a syntax error for an unknown attribute() argument")
 	}
 	if err := engine.RegisterString("t", `{{ "%s %s"|format(1) }}`); err != nil {
 		t.Fatal(err)

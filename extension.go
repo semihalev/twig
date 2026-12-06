@@ -3268,10 +3268,11 @@ func (e *CoreExtension) functionAttribute(args ...interface{}) (interface{}, err
 
 	if len(args) > 2 {
 		result, ok, err := callObjectMethod(args[0], name, toSlice(args[2]))
-		if !ok {
-			return nil, nil // Like an undefined attribute
+		if ok {
+			return result, err
 		}
-		return result, err
+		// Without such a method, a key or property, as Twig: the arguments
+		// are not used
 	}
 
 	// getAttribute does not use its render context

@@ -146,7 +146,7 @@ var functionParams = map[string][]param{
 	"date":                 {{"date", nil}, {"timezone", nil}},
 	"cycle":                {{"values", required{}}, {"position", required{}}},
 	"constant":             {{"constant", required{}}, {"object", nil}},
-	"attribute":            {{"object", required{}}, {"attribute", required{}}, {"arguments", nil}},
+	"attribute":            {{"variable", required{}}, {"attribute", required{}}, {"arguments", nil}},
 	"include":              {{"template", required{}}, {"variables", nil}, {"with_context", true}, {"ignore_missing", false}, {"sandboxed", false}},
 	"include_only":         {{"template", required{}}, {"variables", nil}, {"ignore_missing", false}},
 	"block":                {{"name", required{}}, {"template", nil}},

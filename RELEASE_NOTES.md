@@ -107,6 +107,7 @@ Templates written for Twig now render the same output here:
 - A variable or macro argument named like a macro (`{% macro input(label) %}{{ label }}` next to a macro `label`) is the variable; it printed the macro.
 - A filter chain evaluates in Twig's order: the value first, then each filter's arguments from the innermost filter out (`f()|a(g())|b(h())` calls `f`, `g`, `h`); it evaluated the outermost filter's arguments first and the value last. A filter expression allocates no chain slice any more (`BenchmarkFilterChainDepth10`: 752 B, 27 allocations to 336 B, 26).
 - `format` follows PHP's `sprintf`: `'%s-%s'|format(1, 2)` is `1-2` (printed `%!s(int=1)`), `%d` converts strings, booleans print as `1`/empty, positional (`%2$s`) and custom padding (`%'*5d`) directives work, too few arguments is an error.
+- `attribute(obj, name, arguments)` reads a key or property when `obj` has no such method, as in Twig: `attribute(hash, 'a', [])` is `hash.a` (it was empty). Its named arguments are `variable`, `attribute` and `arguments`, as in Twig (`object=` was accepted, now a syntax error).
 
 ## New Features
 
