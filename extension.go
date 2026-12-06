@@ -3206,7 +3206,7 @@ func (e *CoreExtension) filterJsonEncode(value interface{}, args ...interface{})
 	if flags&jsonPrettyPrint != 0 {
 		enc.SetIndent("", "    ")
 	}
-	if err := enc.Encode(value); err != nil {
+	if err := enc.Encode(jsonFloats(value)); err != nil {
 		return "", err
 	}
 	data := bytes.TrimSuffix(buf.Bytes(), []byte("\n"))
@@ -3251,6 +3251,43 @@ func (e *CoreExtension) filterJsonEncode(value interface{}, args ...interface{})
 		}
 	}
 	return out.String(), nil
+}
+
+// jsonFloats gives the floats in value as PHP's json_encode writes them: the
+// shortest digits, with an exponent (1.0e+20, 1.5e-5) below 1e-4 or from 1e17
+func jsonFloats(value interface{}) interface{} {
+	switch v := value.(type) {
+	case float64:
+		if math.IsNaN(v) || math.IsInf(v, 0) {
+			return v
+		}
+		s := strconv.FormatFloat(v, 'e', -1, 64)
+		mant, exp, _ := strings.Cut(s, "e")
+		e, _ := strconv.Atoi(exp)
+		if e >= -4 && e < 17 {
+			return json.Number(strconv.FormatFloat(v, 'f', -1, 64))
+		}
+		if !strings.Contains(mant, ".") {
+			mant += ".0"
+		}
+		if e >= 0 {
+			return json.Number(mant + "e+" + strconv.Itoa(e))
+		}
+		return json.Number(mant + "e" + strconv.Itoa(e))
+	case []interface{}:
+		out := make([]interface{}, len(v))
+		for i, item := range v {
+			out[i] = jsonFloats(item)
+		}
+		return out
+	case map[string]interface{}:
+		out := make(map[string]interface{}, len(v))
+		for k, item := range v {
+			out[k] = jsonFloats(item)
+		}
+		return out
+	}
+	return value
 }
 
 // filterSpaceless removes whitespace between HTML tags
