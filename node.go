@@ -680,6 +680,8 @@ func (n *IncludeNode) Render(w io.Writer, ctx *RenderContext) error {
 
 		// Create a new context
 		includeCtx = NewRenderContext(ctx.env, contextVars, ctx.engine)
+		// An include in a sandbox stays in it, with or without only
+		includeCtx.sandboxed = ctx.sandboxed
 		// Set the template as the lastLoadedTemplate for relative path resolution
 		includeCtx.lastLoadedTemplate = template
 		defer includeCtx.Release()

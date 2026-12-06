@@ -223,6 +223,23 @@ func TestSandboxMacroBody(t *testing.T) {
 	}
 }
 
+// An include inside a sandboxed one stays in the sandbox, also with only
+func TestSandboxNestedInclude(t *testing.T) {
+	engine := New()
+	engine.EnableSandbox(NewDefaultSecurityPolicy())
+	engine.RegisterLoader(NewArrayLoader(map[string]string{
+		"bad":  `{{ 'a'|json_encode }}`,
+		"only": `{% include 'bad' only %}`,
+		"with": `{% include 'bad' with {x: 1} only %}`,
+		"main": `{% include tpl sandboxed %}`,
+	}))
+	for _, tpl := range []string{"only", "with"} {
+		if got, err := engine.Render("main", map[string]interface{}{"tpl": tpl}); err == nil || !strings.Contains(err.Error(), "json_encode") {
+			t.Errorf("%s: got %q, %v, want an error for json_encode", tpl, got, err)
+		}
+	}
+}
+
 func TestSandboxOption(t *testing.T) {
 	// Create a fresh engine
 	engine := New()
