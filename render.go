@@ -136,6 +136,22 @@ func (ctx *RenderContext) lookup(name string) (interface{}, bool) {
 			return value, true
 		}
 	}
+
+	// Twig's special variables, when no variable has their name
+	switch name {
+	case "_context":
+		vars := ctx.Variables()
+		if ctx.env != nil {
+			for k, v := range ctx.env.globals {
+				if _, ok := vars[k]; !ok {
+					vars[k] = v
+				}
+			}
+		}
+		return vars, true
+	case "_charset":
+		return "UTF-8", true
+	}
 	return nil, false
 }
 

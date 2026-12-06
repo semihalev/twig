@@ -309,6 +309,32 @@ func TestBlockShorthand(t *testing.T) {
 	}
 }
 
+// _context is the current variables as a hash and _charset is UTF-8, as in Twig
+func TestSpecialVariables(t *testing.T) {
+	for src, want := range map[string]string{
+		`{{ _charset }}`:                                 "UTF-8",
+		`{{ _context|keys|join(',') }}`:                  "a,g",
+		`{% set z = 3 %}{{ _context.z ~ _context.a }}`:   "31",
+		`{% for i in [5] %}{{ _context.i }}{% endfor %}`: "5",
+		`{{ _context is defined ? 'y' }}`:                "y",
+		`{% macro m(x) %}{{ _context.x }}{{ _context.a ?? 'n' }}{% endmacro %}{{ _self.m(2) }}`: "2n",
+		`{{ include('inc', _context) }}`:         "17",
+		`{% set _charset = 'x' %}{{ _charset }}`: "x",
+	} {
+		e := New()
+		e.AddGlobal("g", 7)
+		e.RegisterString("inc", "{{ a }}{{ g }}")
+		if err := e.RegisterString("t", src); err != nil {
+			t.Errorf("%s: %v", src, err)
+			continue
+		}
+		got, err := e.Render("t", map[string]interface{}{"a": 1})
+		if got != want || err != nil {
+			t.Errorf("%s: got %q, %v, want %q", src, got, err, want)
+		}
+	}
+}
+
 // {a, b} is the hash {a: a, b: b}, as in Twig 3
 func TestHashShorthand(t *testing.T) {
 	for src, want := range map[string]string{
