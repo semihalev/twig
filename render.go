@@ -1644,10 +1644,13 @@ func (ctx *RenderContext) contains(container, item interface{}) (bool, error) {
 		}
 		return false, nil
 	case map[string]interface{}:
-		// Convert only once for map key lookup
-		itemStr := ctx.ToString(item)
-		_, exists := c[itemStr]
-		return exists, nil
+		// The values, as Twig's in_array
+		for _, v := range c {
+			if ctx.equals(v, item) {
+				return true, nil
+			}
+		}
+		return false, nil
 	case *Hash:
 		// The values, as Twig's in_array
 		found := false
@@ -1670,9 +1673,9 @@ func (ctx *RenderContext) contains(container, item interface{}) (bool, error) {
 			}
 		}
 	case reflect.Map:
-		// For maps, we're already doing key lookup which is O(1)
-		for _, key := range rv.MapKeys() {
-			if ctx.equals(key.Interface(), item) {
+		iter := rv.MapRange()
+		for iter.Next() {
+			if ctx.equals(iter.Value().Interface(), item) {
 				return true, nil
 			}
 		}

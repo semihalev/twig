@@ -1698,8 +1698,8 @@ func contains(container, item interface{}) (bool, error) {
 			}
 		}
 	case map[string]interface{}:
-		for k := range c {
-			if k == itemStr {
+		for _, v := range c {
+			if toString(v) == itemStr {
 				return true, nil
 			}
 		}
@@ -1724,8 +1724,9 @@ func contains(container, item interface{}) (bool, error) {
 				}
 			}
 		case reflect.Map:
-			for _, key := range rv.MapKeys() {
-				if toString(key.Interface()) == itemStr {
+			iter := rv.MapRange()
+			for iter.Next() {
+				if toString(iter.Value().Interface()) == itemStr {
 					return true, nil
 				}
 			}
