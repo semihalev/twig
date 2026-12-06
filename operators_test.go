@@ -5,6 +5,32 @@ import (
 	"testing"
 )
 
+// Arithmetic takes its operands as PHP 8: a string that starts with a number
+// is that number, any other string is an error, and + of arrays is a union
+func TestArithmeticOperands(t *testing.T) {
+	for src, want := range map[string]string{
+		`{{ '5a' + 2 }}|{{ '5a' - 1 }}|{{ '5a' * 2 }}|{{ ' 5' + 1 }}|{{ -'5a' }}|{{ '1.5x' * 2 }}|{{ '-3abc' + 1 }}`:   "7|4|10|6|-5|3|-2",
+		`{{ ([1] + [2, 3])|join }}|{{ ({a: 1} + {a: 2, b: 3})|json_encode|raw }}|{{ ({b: 1} + [5])|json_encode|raw }}`: `13|{"a":1,"b":3}|{"b":1,"0":5}`,
+	} {
+		engine := New()
+		if err := engine.RegisterString("t", src); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := engine.Render("t", nil); got != want || err != nil {
+			t.Errorf("%s: got %q, %v, want %q", src, got, err, want)
+		}
+	}
+	for _, src := range []string{`{{ 'ab1' + 2 }}`, `{{ 2 + 'a' }}`, `{{ '' + 1 }}`, `{{ 'abc' - 1 }}`, `{{ -'abc' }}`, `{{ 'abc' b-and 1 }}`, `{{ [1] + 1 }}`} {
+		engine := New()
+		if err := engine.RegisterString("t", src); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := engine.Render("t", nil); err == nil {
+			t.Errorf("%s: got %q, want an error", src, got)
+		}
+	}
+}
+
 func TestBasicOperators(t *testing.T) {
 	tests := []struct {
 		name     string

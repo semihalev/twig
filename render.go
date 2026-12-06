@@ -962,11 +962,17 @@ func (ctx *RenderContext) EvaluateExpression(node Node) (interface{}, error) {
 			result := ctx.toBool(operand)
 			return !result, nil
 		case "+":
+			if operand, err = arithOperand(n.operator, operand); err != nil {
+				return nil, err
+			}
 			if num, ok := ctx.toNumber(operand); ok {
 				return num, nil
 			}
 			return 0, nil
 		case "-":
+			if operand, err = arithOperand(n.operator, operand); err != nil {
+				return nil, err
+			}
 			if num, ok := ctx.toNumber(operand); ok {
 				return 0 - num, nil // 0 - 0 is 0, where -0 would print "-0"
 			}
@@ -1317,6 +1323,23 @@ func callObjectMethod(obj interface{}, name string, args []interface{}) (result 
 
 // evaluateBinaryOp evaluates a binary operation
 func (ctx *RenderContext) evaluateBinaryOp(operator string, left, right interface{}) (interface{}, error) {
+	switch operator {
+	case "+", "-", "*", "/", "%", "//", "**", "^", "b-and", "b-or", "b-xor":
+		// + of two arrays is their union, as PHP's
+		if operator == "+" {
+			if union, ok := arrayUnion(left, right); ok {
+				return union, nil
+			}
+		}
+		var err error
+		if left, err = arithOperand(operator, left); err != nil {
+			return nil, err
+		}
+		if right, err = arithOperand(operator, right); err != nil {
+			return nil, err
+		}
+	}
+
 	if r, ok := intArithmetic(operator, left, right); ok {
 		return r, nil
 	}
@@ -1330,14 +1353,6 @@ func (ctx *RenderContext) evaluateBinaryOp(operator string, left, right interfac
 		if lok && rok {
 			// If both can be numbers, perform numeric addition
 			return lNum + rNum, nil
-		}
-
-		// Otherwise, handle string concatenation
-		if lStr, lok := left.(string); lok {
-			if rStr, rok := right.(string); rok {
-				return lStr + rStr, nil
-			}
-			return lStr + ctx.ToString(right), nil
 		}
 
 	case "-":
@@ -1979,6 +1994,59 @@ func numericString(s string) (float64, bool) {
 	}
 	f, err := strconv.ParseFloat(s, 64)
 	return f, err == nil || errors.Is(err, strconv.ErrRange)
+}
+
+// arrayUnion returns left + right when both are arrays, as PHP's: the items
+// of left, then those of right whose keys left does not have
+func arrayUnion(left, right interface{}) (interface{}, bool) {
+	if !isArray(left) || !isArray(right) {
+		return nil, false
+	}
+	lKeys, lValues, err := entries(left)
+	if err != nil {
+		return nil, false
+	}
+	rKeys, rValues, err := entries(right)
+	if err != nil {
+		return nil, false
+	}
+	keys := make([]string, 0, len(lValues)+len(rValues))
+	values := append(make([]interface{}, 0, len(lValues)+len(rValues)), lValues...)
+	seen := make(map[string]bool, len(lValues))
+	for i := range lValues {
+		k := entryKey(lKeys, i)
+		keys = append(keys, k)
+		seen[k] = true
+	}
+	for i, v := range rValues {
+		if k := entryKey(rKeys, i); !seen[k] {
+			keys = append(keys, k)
+			values = append(values, v)
+		}
+	}
+	return phpArray(keys, values), true
+}
+
+// arithOperand converts a string operand of an arithmetic operator as PHP 8:
+// a numeric string stays, one that starts with a number is that number
+// ("5a" is 5), and any other is an error. Other values are returned as is.
+func arithOperand(operator string, v interface{}) (interface{}, error) {
+	s, ok := v.(string)
+	if !ok {
+		return v, nil
+	}
+	if _, numeric := numericString(s); numeric {
+		return s, nil
+	}
+	prefix := leadingNumber(s)
+	if prefix == "" {
+		return nil, fmt.Errorf("unsupported operand type for %s: non-numeric string %q", operator, s)
+	}
+	if i, err := strconv.Atoi(prefix); err == nil {
+		return i, nil
+	}
+	f, _ := strconv.ParseFloat(prefix, 64)
+	return f, nil
 }
 
 // toNumber converts a value to a float64, returning ok=false if not possible

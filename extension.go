@@ -3348,6 +3348,13 @@ func sprintfNumber(arg interface{}) float64 {
 		f, _ := toFloat64(arg)
 		return f
 	}
+	f, _ := strconv.ParseFloat(leadingNumber(s), 64)
+	return f
+}
+
+// leadingNumber returns the number a string starts with, after leading
+// whitespace, as PHP reads it: "12.7abc" is "12.7", "abc" is ""
+func leadingNumber(s string) string {
 	s = strings.TrimLeft(s, " \t\n\r\v\f")
 	end := 0
 	digits := func(i int) int {
@@ -3379,8 +3386,7 @@ func sprintfNumber(arg interface{}) float64 {
 			end = expEnd
 		}
 	}
-	f, _ := strconv.ParseFloat(s[:end], 64)
-	return f
+	return s[:end]
 }
 
 // PHP's json_encode flags
