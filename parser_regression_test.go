@@ -600,6 +600,19 @@ func TestJsonEncodePHP(t *testing.T) {
 	}
 }
 
+func TestCompareAsPHP8(t *testing.T) {
+	src := `{{ 1 < 'a' }}|{{ 'b' > 'a' }}|{{ 'abc' < 'abd' }}|{{ '10' > '9' }}|{{ 'a' <=> 1 }}|` +
+		`{{ null < 'a' }}|{{ null < -1 }}|{{ true > 0 }}|{{ [] == false }}|{{ [1] == true }}|{{ 'a' == true }}|{{ '0' == false }}`
+	e := New()
+	if err := e.RegisterString("t", src); err != nil {
+		t.Fatal(err)
+	}
+	want := "1|1|1|1|1|1|1|1|1|1|1|1"
+	if got, err := e.Render("t", nil); got != want || err != nil {
+		t.Errorf("got %q, %v, want %q", got, err, want)
+	}
+}
+
 func TestUrlEncodeQueryAndReverseNumber(t *testing.T) {
 	for src, want := range map[string]string{
 		`{{ {a: 'x y', b: [1, 2], c: {d: true, e: false, f: none}}|url_encode|raw }}`: `a=x%20y&b%5B0%5D=1&b%5B1%5D=2&c%5Bd%5D=1&c%5Be%5D=0`,

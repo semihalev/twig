@@ -1246,46 +1246,19 @@ func (ctx *RenderContext) evaluateBinaryOp(operator string, left, right interfac
 		return !ctx.equals(left, right), nil
 
 	case "<":
-		if lNum, lok := ctx.toNumber(left); lok {
-			if rNum, rok := ctx.toNumber(right); rok {
-				return lNum < rNum, nil
-			}
-		}
+		return ctx.compare(left, right) < 0, nil
 
 	case ">":
-		if lNum, lok := ctx.toNumber(left); lok {
-			if rNum, rok := ctx.toNumber(right); rok {
-				return lNum > rNum, nil
-			}
-		}
+		return ctx.compare(left, right) > 0, nil
 
 	case "<=":
-		if lNum, lok := ctx.toNumber(left); lok {
-			if rNum, rok := ctx.toNumber(right); rok {
-				return lNum <= rNum, nil
-			}
-		}
+		return ctx.compare(left, right) <= 0, nil
 
 	case ">=":
-		if lNum, lok := ctx.toNumber(left); lok {
-			if rNum, rok := ctx.toNumber(right); rok {
-				return lNum >= rNum, nil
-			}
-		}
+		return ctx.compare(left, right) >= 0, nil
 
 	case "<=>":
-		if lNum, lok := ctx.toNumber(left); lok {
-			if rNum, rok := ctx.toNumber(right); rok {
-				switch {
-				case lNum < rNum:
-					return -1, nil
-				case lNum > rNum:
-					return 1, nil
-				}
-				return 0, nil
-			}
-		}
-		return strings.Compare(ctx.ToString(left), ctx.ToString(right)), nil
+		return ctx.compare(left, right), nil
 
 	case "...":
 		// From a spread in an array or hash literal: left is a fresh list
@@ -1484,6 +1457,13 @@ func (ctx *RenderContext) equals(a, b interface{}) bool {
 		}
 		return !ctx.toBool(other)
 	}
+	// A boolean compares with anything as a boolean: [] == false
+	if _, ok := a.(bool); ok {
+		return ctx.toBool(a) == ctx.toBool(b)
+	}
+	if _, ok := b.(bool); ok {
+		return ctx.toBool(a) == ctx.toBool(b)
+	}
 
 	// Try numeric comparison
 	if aNum, aok := ctx.toNumber(a); aok {
@@ -1494,6 +1474,38 @@ func (ctx *RenderContext) equals(a, b interface{}) bool {
 
 	// Try string comparison
 	return ctx.ToString(a) == ctx.ToString(b)
+}
+
+// compare orders two values as PHP 8's <=>: a boolean or null with a
+// boolean, null with a string as "", numbers and numeric strings as
+// numbers, and anything else as strings (1 < 'a' compares "1" and "a")
+func (ctx *RenderContext) compare(a, b interface{}) int {
+	_, aBool := a.(bool)
+	_, bBool := b.(bool)
+	_, aStr := a.(string)
+	_, bStr := b.(string)
+	if aBool || bBool || (a == nil && !bStr) || (b == nil && !aStr) {
+		x, y := ctx.toBool(a), ctx.toBool(b)
+		switch {
+		case x == y:
+			return 0
+		case y:
+			return -1
+		}
+		return 1
+	}
+	if aNum, ok := ctx.toNumber(a); ok {
+		if bNum, ok := ctx.toNumber(b); ok {
+			switch {
+			case aNum < bNum:
+				return -1
+			case aNum > bNum:
+				return 1
+			}
+			return 0
+		}
+	}
+	return strings.Compare(ctx.ToString(a), ctx.ToString(b))
 }
 
 // intArithmetic computes an arithmetic operator on two integers as PHP
