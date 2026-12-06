@@ -1222,6 +1222,7 @@ func (n *ApplyNode) Render(w io.Writer, ctx *RenderContext) error {
 		if err != nil {
 			return err
 		}
+		result = preEscapeSafe(result, n.filter, filterArgs)
 		if result, err = ctx.ApplyFilterChain(result, chain); err != nil {
 			return err
 		}

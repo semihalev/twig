@@ -35,7 +35,7 @@ func (ctx *RenderContext) ApplyFilter(name string, value interface{}, args ...in
 				return nil, err
 			}
 
-			if s, ok := result.(string); ok && ctx.filterIsSafe(name, args) {
+			if s, ok := result.(string); ok && filterIsSafe(name, args, ctx.autoescape) {
 				return SafeString(s), nil
 			}
 			return result, nil
@@ -137,7 +137,10 @@ func (ctx *RenderContext) ApplyFilterChain(baseValue interface{}, chain []Filter
 	var err error
 
 	// Apply each filter in the chain
-	for _, filter := range chain {
+	for i, filter := range chain {
+		if i > 0 {
+			result = preEscapeSafe(result, chain[i-1].name, chain[i-1].args)
+		}
 		result, err = ctx.ApplyFilter(filter.name, result, filter.args...)
 		if err != nil {
 			return nil, err

@@ -20,8 +20,8 @@ var safeFilters = map[string]string{
 }
 
 // filterIsSafe reports whether the output of the filter name with args needs
-// no escaping in the current autoescape strategy, as Twig's is_safe
-func (ctx *RenderContext) filterIsSafe(name string, args []interface{}) bool {
+// no escaping for strategy, as Twig's is_safe
+func filterIsSafe(name string, args []interface{}, want string) bool {
 	strategy := safeFilters[name]
 	if name == "escape" || name == "e" {
 		strategy = "html"
@@ -29,7 +29,17 @@ func (ctx *RenderContext) filterIsSafe(name string, args []interface{}) bool {
 			strategy = toString(args[0])
 		}
 	}
-	return strategy == "all" || (strategy != "" && strategy == ctx.autoescape)
+	return strategy == "all" || (strategy != "" && strategy == want)
+}
+
+// preEscapeSafe marks value safe when the filter name with args made it safe
+// for html, so the next filter's pre-escape skips it whatever the autoescape
+// strategy, as Twig decides it statically
+func preEscapeSafe(value interface{}, name string, args []interface{}) interface{} {
+	if s, ok := value.(string); ok && filterIsSafe(name, args, "html") {
+		return SafeString(s)
+	}
+	return value
 }
 
 // safeFunctions are the functions whose output autoescaping prints as is
