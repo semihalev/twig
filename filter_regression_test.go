@@ -104,6 +104,8 @@ func TestFilterRegressions(t *testing.T) {
 		{`{{ 'é/'|json_encode(constant('JSON_UNESCAPED_UNICODE') b-or constant('JSON_UNESCAPED_SLASHES'))|raw }}|{{ 'é/'|json_encode|raw }}`, "\"é/\"|\"\\u00e9\\/\""},
 		{`{{ "2020-03-04 05:06:07"|date(constant('DATE_RFC3339_EXTENDED'), "UTC") }}`, "2020-03-04T05:06:07.000+00:00"},
 		{`{{ 128 is constant('JSON_PRETTY_PRINT') ? 'y' : 'n' }}{{ '128' is constant('JSON_PRETTY_PRINT') ? 'y' : 'n' }}`, "yn"},
+		// json_encode writes a hash keyed 0, 1, 2... as a list, as PHP
+		{`{{ {0: 'a', 1: {0: 2.0}}|json_encode|raw }}|{{ {1: 'a', 0: 'b'}|json_encode|raw }}|{{ [3, 1, 2]|slice(1, 2, true)|json_encode|raw }}`, `["a",[2]]|{"1":"a","0":"b"}|{"1":1,"2":2}`},
 	}
 
 	for _, c := range cases {

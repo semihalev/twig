@@ -3571,6 +3571,15 @@ func jsonFloats(value interface{}) interface{} {
 		}
 		return out
 	case *Hash:
+		// A hash keyed 0, 1, 2... is a list, as PHP's json_encode writes it
+		if _, list := phpArrayKind(v); list && v.Len() > 0 {
+			out := make([]interface{}, 0, v.Len())
+			v.Each(func(_ string, item interface{}) bool {
+				out = append(out, jsonFloats(item))
+				return true
+			})
+			return out
+		}
 		out := NewHash(v.Len())
 		v.Each(func(k string, item interface{}) bool {
 			out.Set(k, jsonFloats(item))
