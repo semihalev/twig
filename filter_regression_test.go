@@ -73,6 +73,8 @@ func TestFilterRegressions(t *testing.T) {
 		{`{{ [10,9,1]|sort|join(",") }}`, "1,9,10"},
 		// replace takes a map
 		{`{{ "I like %this% and %that%"|replace({"%this%": "foo", "%that%": "bar"}) }}`, "I like foo and bar"},
+		// an empty search is ignored, as strtr
+		{`{{ "abc"|replace({"": "x", "b": "y"}) }}|{{ "abc"|replace("", "x") }}`, "ayc|abc"},
 		// default and empty: 0 is not empty
 		{`{{ 0|default("d") }}`, "0"},
 		{`{{ ""|default("d") }}`, "d"},

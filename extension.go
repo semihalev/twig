@@ -2784,7 +2784,9 @@ func (e *CoreExtension) filterReplace(value interface{}, args ...interface{}) (i
 		// Longest search first, as PHP's strtr, so map order does not matter
 		searches := make([]string, 0, len(pairs))
 		for search := range pairs {
-			searches = append(searches, search)
+			if search != "" { // strtr ignores an empty search
+				searches = append(searches, search)
+			}
 		}
 		sort.Slice(searches, func(i, j int) bool {
 			if len(searches[i]) != len(searches[j]) {
@@ -2806,6 +2808,9 @@ func (e *CoreExtension) filterReplace(value interface{}, args ...interface{}) (i
 	// Get search and replace values
 	search := toString(args[0])
 	replace := toString(args[1])
+	if search == "" {
+		return s, nil
+	}
 
 	return strings.ReplaceAll(s, search, replace), nil
 }
