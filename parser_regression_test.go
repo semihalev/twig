@@ -68,6 +68,15 @@ func TestParserExpressions(t *testing.T) {
 	}
 }
 
+func TestParserTernaryOfNames(t *testing.T) {
+	// The old tokenizer took "c ? a : b" for a single variable name
+	tpl := `{% macro m(c, a, b) %}{{ c ? a : b }}{% endmacro %}{{ _self.m(true, 'x', 'y') }}|{{ c ? a : b }}`
+	got := renderString(t, tpl, map[string]interface{}{"c": false, "a": "p", "b": "q"})
+	if got != "x|q" {
+		t.Errorf("got %q, want %q", got, "x|q")
+	}
+}
+
 func TestParserNewOperators(t *testing.T) {
 	cases := []struct{ expr, op string }{
 		{"a ?? b", "??"},
