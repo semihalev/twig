@@ -394,14 +394,30 @@ func (t *ZeroAllocTokenizer) tokenize() ([]Token, error) {
 	// ~ at the end of the previous tag
 	const lineSpace = " \t\x00\x0B"
 	lineTrim := false
-
-	for pos < len(src) {
-		if lineTrim {
+	// A '-' closing a comment (-#}) trims all whitespace after it, and the
+	// first newline after %} or #} is removed, as in Twig
+	commentTrim, skipNewline := false, false
+	skip := func() {
+		start := pos
+		switch {
+		case commentTrim:
+			for pos < len(src) && strings.IndexByte(" \t\n\r\x0B\f", src[pos]) >= 0 {
+				pos++
+			}
+		case lineTrim:
 			for pos < len(src) && strings.IndexByte(lineSpace, src[pos]) >= 0 {
 				pos++
 			}
-			lineTrim = false
 		}
+		if skipNewline && pos < len(src) && src[pos] == '\n' {
+			pos++
+		}
+		t.line += countNewlines(src[start:pos])
+		lineTrim, commentTrim, skipNewline = false, false, false
+	}
+
+	for pos < len(src) {
+		skip()
 		tag := FindNextTag(src, pos)
 		if tag.Type == TAG_NONE {
 			t.addText(src[pos:])
@@ -421,6 +437,9 @@ func (t *ZeroAllocTokenizer) tokenize() ([]Token, error) {
 		if contentStart < len(src) && src[contentStart] == '~' && tag.Type != TAG_VAR_TRIM && tag.Type != TAG_BLOCK_TRIM {
 			text = strings.TrimRight(text, lineSpace)
 			contentStart++
+		} else if contentStart < len(src) && src[contentStart] == '-' && tag.Type == TAG_COMMENT {
+			text = strings.TrimRight(text, " \t\n\r\x0B\f")
+			contentStart++
 		}
 		t.addText(text)
 
@@ -433,8 +452,9 @@ func (t *ZeroAllocTokenizer) tokenize() ([]Token, error) {
 		// endPos is at the closing delimiter; a '-' before it trims after the tag
 		content := src[contentStart:endPos]
 		trimEnd := false
-		if tag.Type != TAG_COMMENT && len(content) > 0 && content[len(content)-1] == '-' {
+		if len(content) > 0 && content[len(content)-1] == '-' {
 			trimEnd = true
+			commentTrim = tag.Type == TAG_COMMENT
 			content = content[:len(content)-1]
 		} else if len(content) > 0 && content[len(content)-1] == '~' {
 			lineTrim = true
@@ -480,18 +500,16 @@ func (t *ZeroAllocTokenizer) tokenize() ([]Token, error) {
 
 		t.line += countNewlines(src[tag.Position:endPos])
 		pos = endPos + 2
+		skipNewline = tag.Type != TAG_VAR && tag.Type != TAG_VAR_TRIM
 
 		// The body of a verbatim block is raw text up to its endverbatim tag
 		if (tag.Type == TAG_BLOCK || tag.Type == TAG_BLOCK_TRIM) && strings.TrimSpace(content) == "verbatim" {
+			skip()
 			end := findEndVerbatim(src, pos)
 			if end == -1 {
 				return nil, fmt.Errorf("unclosed verbatim tag at line %d", startLine)
 			}
 			body := src[pos:end]
-			if lineTrim {
-				body = strings.TrimLeft(body, lineSpace)
-				lineTrim = false
-			}
 			if end+2 < len(src) && src[end+2] == '~' {
 				body = strings.TrimRight(body, lineSpace)
 			}

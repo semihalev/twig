@@ -345,7 +345,7 @@ func TestLineWhitespaceTrim(t *testing.T) {
 		"a \t {{~ 'x' ~}} \t b":                      "axb",
 		"a \n {{~ 'x' ~}} \n b":                      "a \nx\n b",
 		"a  {%~ if 1 ~%}  x  {%~ endif ~%}  b":       "axb",
-		"<li>\n  {%~ if 1 %}x{% endif ~%}  \n</li>":  "<li>\nx\n</li>",
+		"<li>\n  {%~ if 1 %}x{% endif ~%}  \n</li>":  "<li>\nx</li>",
 		"a {#~ c ~#} b":                              "ab",
 		"a {{~ 'x' }} b {{ 'y' ~}} c":                "ax b yc",
 		"a {{- 'x' ~}} \n b":                         "ax\n b",
@@ -360,6 +360,37 @@ func TestLineWhitespaceTrim(t *testing.T) {
 		if got, err := e.Render("t", nil); got != want || err != nil {
 			t.Errorf("%q: got %q, %v, want %q", src, got, err, want)
 		}
+	}
+}
+
+// The first newline after %} or #} is removed, not after }}; {#- c -#}
+// trims whitespace as the other tags do, as in Twig
+func TestNewlineAfterTag(t *testing.T) {
+	for src, want := range map[string]string{
+		"{% if 1 %}\nx\n{% endif %}\ny":                  "x\ny",
+		"{% if 1 %}\n\nx{% endif %}":                     "\nx",
+		"{# c #}\nq":                                     "q",
+		"{{ 1 }}\nz":                                     "1\nz",
+		"{% set a = 1 %}\r\nz":                           "\r\nz",
+		"a {#- c -#} \n b":                               "ab",
+		"a {#- c #}\n b":                                 "a b",
+		"{% if 1 ~%}  \n  x{% endif %}":                  "  x",
+		"{% verbatim %}\n{{ x }}\n{% endverbatim %}\ny":  "{{ x }}\ny",
+		"{% for i in [1, 2] %}\n{{ i }}\n{% endfor %}\n": "1\n2\n",
+	} {
+		e := New()
+		if err := e.RegisterString("t", src); err != nil {
+			t.Errorf("%q: %v", src, err)
+			continue
+		}
+		if got, err := e.Render("t", nil); got != want || err != nil {
+			t.Errorf("%q: got %q, %v, want %q", src, got, err, want)
+		}
+	}
+	// Line numbers count the removed newlines
+	src := "{% if 1 %}\n{#- c -#}\n\n{% if %}"
+	if err := New().RegisterString("t", src); err == nil || !strings.Contains(err.Error(), "line 4") {
+		t.Errorf("%q: got %v, want an error at line 4", src, err)
 	}
 }
 

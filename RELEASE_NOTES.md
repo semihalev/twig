@@ -5,6 +5,7 @@
 Templates written for Twig now render the same output here:
 
 - **Output is HTML escaped by default** (autoescape), as in Twig: `{{ var }}` prints `&lt;b&gt;` for `<b>`. Literals printed directly (`{{ '<br>' }}`) are not escaped. Use `|raw`, a `twig.SafeString` value, `{% autoescape false %}...{% endautoescape %}` (or `{% autoescape 'js' %}` for another strategy), or `engine.SetAutoescape(false)` for the old behavior. `escape`, `raw`, `nl2br` and `spaceless` output and `{% set x %}...{% endset %}` captures are not escaped again; `nl2br` escapes its input first.
+- The first newline after a tag (`%}`) or a comment (`#}`) is removed, as in Twig and PHP, so a tag alone on its line leaves no blank line; `}}` keeps it. `{#- c -#}` trims whitespace as `{%- -%}` does.
 - `{{ true }}` prints `1` and `{{ false }}` prints nothing (was `true` / `false`), also in `~` concatenation.
 - `0.0`, `"0"` and zero values of every integer type are false in conditions.
 - `for` loops restore the loop variable, the key variable and `loop` afterwards (they leaked into the template); maps are iterated in key order. A variable first set inside a loop is undefined after it, as in Twig; one set before the loop keeps the value the loop gave it.
