@@ -397,7 +397,11 @@ func (e *CoreExtension) filterJoin(value interface{}, args ...interface{}) (inte
 
 	// join(", ", " and ") uses a different delimiter before the last item
 	if len(args) > 1 && args[1] != nil {
-		items := toSlice(value)
+		var items []interface{}
+		eachItem(value, func(_, item interface{}) (bool, error) {
+			items = append(items, item)
+			return true, nil
+		})
 		if len(items) > 1 {
 			var b strings.Builder
 			for i, item := range items {
@@ -1303,35 +1307,33 @@ func toSlice(v interface{}) []interface{} {
 	return items
 }
 
+// join joins the items of a sequence, or the values of a mapping in key
+// order
 func join(v interface{}, delimiter string) (string, error) {
-	var items []string
-
-	if v == nil {
-		return "", nil
-	}
-
-	// Handle different types
 	switch value := v.(type) {
+	case nil:
+		return "", nil
+	case string:
+		return value, nil
 	case []string:
 		return strings.Join(value, delimiter), nil
-	case []interface{}:
-		for _, item := range value {
-			items = append(items, toString(item))
-		}
-	default:
-		// Try reflection for other types
-		rv := reflect.ValueOf(v)
-		switch rv.Kind() {
-		case reflect.Array, reflect.Slice:
-			for i := 0; i < rv.Len(); i++ {
-				items = append(items, toString(rv.Index(i).Interface()))
-			}
-		default:
-			return toString(v), nil
-		}
 	}
 
-	return strings.Join(items, delimiter), nil
+	var b strings.Builder
+	first := true
+	_, err := eachItem(v, func(_, item interface{}) (bool, error) {
+		if !first {
+			b.WriteString(delimiter)
+		}
+		first = false
+		b.WriteString(toString(item))
+		return true, nil
+	})
+	if err != nil {
+		// Not iterable: a scalar joins to itself
+		return toString(v), nil
+	}
+	return b.String(), nil
 }
 
 func contains(container, item interface{}) (bool, error) {
@@ -1840,9 +1842,25 @@ func (e *CoreExtension) filterSlice(value interface{}, args ...interface{}) (int
 
 	switch v := value.(type) {
 	case string:
-		runes := []rune(v)
-		from, to := bounds(len(runes))
-		return string(runes[from:to]), nil
+		count := utf8.RuneCountInString(v)
+		from, to := bounds(count)
+		if count == len(v) {
+			return v[from:to], nil
+		}
+		// Turn the character offsets into byte offsets
+		start, end := len(v), len(v)
+		n := 0
+		for i := range v {
+			if n == from {
+				start = i
+			}
+			if n == to {
+				end = i
+				break
+			}
+			n++
+		}
+		return v[start:end], nil
 	case []interface{}:
 		from, to := bounds(len(v))
 		// Copy, so the result never shares the caller's backing array

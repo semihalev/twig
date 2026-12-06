@@ -24,6 +24,11 @@ func TestFilterRegressions(t *testing.T) {
 		{`{{ [1,2,3]|join(", ", " and ") }}`, "1, 2 and 3"},
 		{`{{ [1]|join(", ", " and ") }}`, "1"},
 		{`{{ [1,2,3]|join }}`, "123"},
+		// join of a hash joins its values, in key order
+		{`{{ {b: 2, a: 1}|join(",") }}`, "1,2"},
+		{`{{ {a: 1, b: 2}|map(v => v * 10)|join(",") }}`, "10,20"},
+		{`{{ [1, "x", 2.5]|join("-") }}`, "1-x-2.5"},
+		{`{{ {c: 3, a: 1, b: 2}|join(", ", " and ") }}`, "1, 2 and 3"},
 		// split with an empty delimiter makes chunks
 		{`{{ "aabbcc"|split("", 2)|join("|") }}`, "aa|bb|cc"},
 		{`{{ "héllo"|split("")|join("|") }}`, "h|é|l|l|o"},
@@ -35,6 +40,7 @@ func TestFilterRegressions(t *testing.T) {
 		{`{{ [1,2,3,4,5]|slice(-2)|join(",") }}`, "4,5"},
 		{`{{ [1,2,3,4,5]|slice(1, -1)|join(",") }}`, "2,3,4"},
 		{`{{ "abcdef"|slice(-3, 2) }}`, "de"},
+		{`{{ "héllo wörld"|slice(1, 4) }}|{{ "héllo wörld"|slice(-5) }}|{{ "héllo"|slice(9) }}`, "éllo|wörld|"},
 		// numbers sort numerically
 		{`{{ [10,9,1]|sort|join(",") }}`, "1,9,10"},
 		// replace takes a map
