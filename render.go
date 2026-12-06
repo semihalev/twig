@@ -2032,6 +2032,10 @@ func arrayUnion(left, right interface{}) (interface{}, bool) {
 // ("5a" is 5), and any other is an error. Other values are returned as is.
 func arithOperand(operator string, v interface{}) (interface{}, error) {
 	s, ok := v.(string)
+	if safe, isSafe := v.(SafeString); isSafe {
+		// '5'|raw is a string in Twig
+		s, ok = string(safe), true
+	}
 	if !ok {
 		return v, nil
 	}

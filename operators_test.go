@@ -11,6 +11,7 @@ func TestArithmeticOperands(t *testing.T) {
 	for src, want := range map[string]string{
 		`{{ '5a' + 2 }}|{{ '5a' - 1 }}|{{ '5a' * 2 }}|{{ ' 5' + 1 }}|{{ -'5a' }}|{{ '1.5x' * 2 }}|{{ '-3abc' + 1 }}`:   "7|4|10|6|-5|3|-2",
 		`{{ ([1] + [2, 3])|join }}|{{ ({a: 1} + {a: 2, b: 3})|json_encode|raw }}|{{ ({b: 1} + [5])|json_encode|raw }}`: `13|{"a":1,"b":3}|{"b":1,"0":5}`,
+		`{{ ('5'|raw) * 2 }}|{{ ('5'|raw) + 2 }}|{% set x = '5'|raw %}{{ x - 1 }}|{{ -('5a'|raw) }}`:                   "10|7|4|-5",
 	} {
 		engine := New()
 		if err := engine.RegisterString("t", src); err != nil {
