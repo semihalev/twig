@@ -1,6 +1,7 @@
 package twig
 
 import (
+	"fmt"
 	"io"
 	"strings"
 )
@@ -92,6 +93,9 @@ func (ctx *RenderContext) writeValue(w io.Writer, value interface{}) error {
 		s = v
 	case nil:
 		return nil
+	case func(args ...interface{}) (interface{}, error):
+		// As Twig's Closure, which has no string form
+		return fmt.Errorf("an arrow function cannot be printed")
 	case int, int64, float64, bool:
 		// Numbers and booleans never need escaping
 		_, err := WriteString(w, ctx.ToString(v))

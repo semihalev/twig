@@ -367,6 +367,10 @@ func TestConstantErrors(t *testing.T) {
 		`{{ 'a'|convert_encoding('UTF-8', 'ASCII//IGNORE') }}`: `convert_encoding: unsupported charset "ASCII//IGNORE"`,
 		// Twig has a true test but no false one
 		`{{ 1 is false }}`: `test 'false' not found`,
+		// An arrow function has no string form
+		`{{ x => 1 }}`:          "an arrow function cannot be printed",
+		`{{ (x => 1) ?: 'a' }}`: "an arrow function cannot be printed",
+		`{{ u ?? (x => x) }}`:   "an arrow function cannot be printed",
 	} {
 		engine := New()
 		if err := engine.RegisterString("t", src); err != nil {
