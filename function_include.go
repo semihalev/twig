@@ -203,7 +203,8 @@ func (ctx *RenderContext) findBlock(args []interface{}) (name string, content []
 }
 
 // blockDefined reports whether the block of a block() call exists, for
-// block('name'[, template]) is defined. A missing template has none.
+// block('name'[, template]) is defined. A missing template is an error, as
+// in Twig.
 func (ctx *RenderContext) blockDefined(call *FunctionNode) (bool, error) {
 	args, err := ctx.evaluateArgs(call.args, false)
 	if err != nil {
@@ -215,9 +216,6 @@ func (ctx *RenderContext) blockDefined(call *FunctionNode) (bool, error) {
 		defer ctx.Release()
 	}
 	_, _, _, _, ok, err := ctx.findBlock(args)
-	if errors.Is(err, ErrTemplateNotFound) {
-		return false, nil
-	}
 	return ok, err
 }
 

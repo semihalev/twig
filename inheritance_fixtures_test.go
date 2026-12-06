@@ -55,4 +55,13 @@ func TestInheritanceFixtures(t *testing.T) {
 	if _, err := engine.Render("index.twig", nil); err == nil {
 		t.Error("block() over an extends cycle: want an error")
 	}
+
+	// block(name, template) is defined with a missing template fails, as Twig
+	engine = New()
+	engine.RegisterLoader(NewArrayLoader(map[string]string{
+		"index.twig": "{{ block('x', 'missing.twig') is defined ? 1 : 0 }}",
+	}))
+	if _, err := engine.Render("index.twig", nil); err == nil {
+		t.Error("block('x', 'missing.twig') is defined: want an error")
+	}
 }
