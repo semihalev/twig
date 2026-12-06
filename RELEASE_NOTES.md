@@ -35,7 +35,7 @@ Templates written for Twig now render the same output here:
 - `{% verbatim %}` and `{% endverbatim %}` keep the newline that follows them, as Twig's lexer does; they removed it like other block tags.
 - `starts with` and `ends with` are false unless both sides are strings, as in Twig: `12 starts with '1'` and `1 ends with true` were true. A `twig.SafeString` (as Twig's `Markup`) or a `{% set %}...{% endset %}` capture is not a string here.
 - `random()` works as Twig's: `random(n)` is from 0 through `n` (was through `n - 1`, and `random(0)` was an error), `random(3, 3)` is 3 (was an error), `random(null, max)` is from 0 through `max`; a sequence, mapping or string gives one of its items or characters (they were errors), and an empty sequence is an error.
-- `{% guard %}` is decided when the template is parsed, as in Twig: a function, filter or test added to the engine after the template is loaded does not count. The branch not taken is dropped with its blocks and macros, so `block('b') is defined` is false for a block in it, and a block of the same name in the other branch is not defined twice.
+- `{% guard %}` is decided when the template is parsed, as in Twig: a function, filter or test added to the engine after the template is loaded does not count. The branch not taken is dropped with its blocks and macros, so `block('b') is defined` is false for a block in it, and a block of the same name in the other branch is not defined twice. The sandbox does not check the tags of the branch not taken.
 
 ## Bug Fixes
 

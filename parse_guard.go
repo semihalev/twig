@@ -110,15 +110,16 @@ func (p *Parser) parseGuard(parser *Parser) (Node, error) {
 }
 
 // parseGuardBranch parses a branch of a guard; one not kept is checked for
-// its syntax and dropped, with the blocks it defines
+// its syntax and dropped, with the blocks it defines and the tags it uses
 func (p *Parser) parseGuardBranch(keep bool) ([]Node, error) {
 	if keep {
 		return p.parseOuterTemplate()
 	}
 	blocks := maps.Clone(p.scope.blocks)
 	extends := p.scope.extends
+	tags := len(p.tags)
 	_, err := p.parseOuterTemplate()
-	p.scope.blocks, p.scope.extends = blocks, extends
+	p.scope.blocks, p.scope.extends, p.tags = blocks, extends, p.tags[:tags]
 	return nil, err
 }
 

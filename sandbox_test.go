@@ -287,6 +287,13 @@ func TestSandboxTags(t *testing.T) {
 	if got, err := engine.Render("unrun", nil); err != nil || got != "x" {
 		t.Errorf("unrun: got %q, %v, want %q", got, err, "x")
 	}
+
+	// The branch a guard drops is not in the template, as Twig
+	policy.AllowedTags["guard"] = true
+	engine.RegisterString("guarded", `{% guard function range %}x{% else %}{% do 1 %}{% endguard %}`)
+	if got, err := engine.Render("sandbox", map[string]interface{}{"tpl": "guarded"}); err != nil || got != "x" {
+		t.Errorf("guarded: got %q, %v, want %q", got, err, "x")
+	}
 }
 
 func TestSandboxOption(t *testing.T) {
