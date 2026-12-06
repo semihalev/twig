@@ -177,6 +177,21 @@ func TestNullEquality(t *testing.T) {
 	}
 }
 
+// A filter that returns null gives null, not an empty string
+func TestFilterReturnsNull(t *testing.T) {
+	for src, want := range map[string]string{
+		`{{ x|default(null) ?? 'n' }}`:                       "n",
+		`{{ []|first is null ? 'y' : 'n' }}`:                 "y",
+		`{{ ([]|first) == '' ? 'y' : 'n' }}`:                 "y",
+		`{% for v in x|default(null) %}{{ v }}{% endfor %}.`: ".",
+		`{{ []|first }}|{{ []|last|upper }}`:                 "|",
+	} {
+		if got := renderString(t, src, nil); got != want {
+			t.Errorf("%s: got %q, want %q", src, got, want)
+		}
+	}
+}
+
 // import _self imports the current template's macros, also when they are
 // defined after the import
 func TestImportSelf(t *testing.T) {

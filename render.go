@@ -654,17 +654,7 @@ func (ctx *RenderContext) EvaluateExpression(node Node) (interface{}, error) {
 
 	case *FilterNode:
 		// Use the optimized filter chain implementation from render_filter.go
-		result, err := ctx.evaluateFilterNode(n)
-		if err != nil {
-			return nil, err
-		}
-
-		// Ensure filter results are never nil if they're expected to be iterable
-		if result == nil {
-			return "", nil
-		}
-
-		return result, nil
+		return ctx.evaluateFilterNode(n)
 
 	case *TestNode:
 		// Handle special "not defined" test (from parseBinaryExpression)
