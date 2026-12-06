@@ -1983,17 +1983,43 @@ func (e *CoreExtension) filterTitle(value interface{}, args ...interface{}) (int
 	var b strings.Builder
 	b.Grow(len(s))
 	afterCased := false
-	for _, r := range s {
-		if afterCased {
+	for i, r := range s {
+		switch {
+		case !afterCased:
+			if t, ok := titleSpecial[r]; ok {
+				b.WriteString(t)
+			} else {
+				b.WriteRune(unicode.ToTitle(r))
+			}
+		case r == 'İ':
+			b.WriteString("i̇")
+		case r == 'Σ' && finalSigma(s, i):
+			b.WriteRune('ς')
+		default:
 			b.WriteRune(unicode.ToLower(r))
-		} else {
-			b.WriteRune(unicode.ToTitle(r))
 		}
 		if !caseIgnorable(r) {
 			afterCased = unicode.IsUpper(r) || unicode.IsLower(r) || unicode.IsTitle(r)
 		}
 	}
 	return b.String(), nil
+}
+
+// titleSpecial is Unicode's SpecialCasing title case mappings to more than
+// one character, which PHP's mb_convert_case uses and Go's ToTitle does not
+var titleSpecial = map[rune]string{
+	0xDF: "Ss", 0x149: "ʼN", 0x1F0: "J̌", 0x390: "Ϊ́",
+	0x3B0: "Ϋ́", 0x587: "Եւ", 0x1E96: "H̱", 0x1E97: "T̈",
+	0x1E98: "W̊", 0x1E99: "Y̊", 0x1E9A: "Aʾ", 0x1F50: "Υ̓",
+	0x1F52: "Υ̓̀", 0x1F54: "Υ̓́", 0x1F56: "Υ̓͂", 0x1FB2: "Ὰͅ",
+	0x1FB4: "Άͅ", 0x1FB6: "Α͂", 0x1FB7: "ᾼ͂", 0x1FC2: "Ὴͅ",
+	0x1FC4: "Ήͅ", 0x1FC6: "Η͂", 0x1FC7: "ῌ͂", 0x1FD2: "Ϊ̀",
+	0x1FD3: "Ϊ́", 0x1FD6: "Ι͂", 0x1FD7: "Ϊ͂", 0x1FE2: "Ϋ̀",
+	0x1FE3: "Ϋ́", 0x1FE4: "Ρ̓", 0x1FE6: "Υ͂", 0x1FE7: "Ϋ͂",
+	0x1FF2: "Ὼͅ", 0x1FF4: "Ώͅ", 0x1FF6: "Ω͂", 0x1FF7: "ῼ͂",
+	0xFB00: "Ff", 0xFB01: "Fi", 0xFB02: "Fl", 0xFB03: "Ffi",
+	0xFB04: "Ffl", 0xFB05: "St", 0xFB06: "St", 0xFB13: "Մն",
+	0xFB14: "Մե", 0xFB15: "Մի", 0xFB16: "Վն", 0xFB17: "Մխ",
 }
 
 // caseIgnorable reports Unicode's Case_Ignorable: marks, format

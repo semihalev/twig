@@ -988,6 +988,7 @@ func TestCaseAsPHP(t *testing.T) {
 		{`{{ 'straße ﬁx ŉ'|upper }}`, "STRASSE FIX ʼN"},
 		{`{{ "İSTANBUL ΟΔΟΣ ΣΑΣ. ΑΣ'Α AΣ Σ 1Σ ΑΣ1"|lower|raw }}`, "i̇stanbul οδος σας. ασ'α aς σ 1σ ας1"},
 		{`{{ 'ßig'|capitalize }}|{{ 'ΑΣ'|capitalize }}|{{ 'İX'|capitalize }}`, "SSig|Ασ|İx"},
+		{`{{ 'ßig ǆemal ﬁne straße ΑΣ ΟΔΟΣ ΣΑΣ. İX aİ'|title }}`, "Ssig ǅemal Fine Straße Ας Οδος Σας. İx Ai̇"},
 	}
 	for _, tt := range tests {
 		e := New()

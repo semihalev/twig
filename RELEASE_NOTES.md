@@ -13,7 +13,7 @@ Templates written for Twig now render the same output here:
 - `0.0`, `"0"` and zero values of every integer type are false in conditions.
 - `for` loops restore the loop variable, the key variable and `loop` afterwards (they leaked into the template); maps are iterated in key order. A variable first set inside a loop is undefined after it, as in Twig; one set before the loop keeps the value the loop gave it.
 - `include ... with {...}` no longer leaks its variables into the including template.
-- `capitalize` upper cases only the first character of the string and lower cases the rest (`'hello WORLD'|capitalize` is `Hello world`, was `Hello World`); use `title` for every word. `title` keeps the original whitespace and, as PHP's `mb_convert_case`, starts a word after any character that is not a letter, except an apostrophe, period or colon (`mc-donald o'neil a1b` is `Mc-Donald O'neil A1B`).
+- `capitalize` upper cases only the first character of the string and lower cases the rest (`'hello WORLD'|capitalize` is `Hello world`, was `Hello World`); use `title` for every word. `title` keeps the original whitespace and, as PHP's `mb_convert_case`, starts a word after any character that is not a letter, except an apostrophe, period or colon (`mc-donald o'neil a1b` is `Mc-Donald O'neil A1B`), with its full case mapping (`ßig ﬁne ΟΔΟΣ` is `Ssig Fine Οδος`).
 - `nl2br` inserts `<br />` before each newline and keeps the newline (was: replaced it with `<br>`).
 - `url_encode` encodes a space as `%20` (was `+`), as PHP's `rawurlencode`; a map is encoded as a query string.
 - `split` with a multi-character delimiter splits on the whole delimiter (`'a, b'|split(', ')`), not on each of its characters.
