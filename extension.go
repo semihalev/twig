@@ -3232,7 +3232,11 @@ func phpSprintf(format string, args []interface{}) (string, error) {
 		for j < len(format) && format[j] >= '0' && format[j] <= '9' {
 			j++
 		}
-		width, _ := strconv.Atoi(format[widthStart:j])
+		// Atoi of no digits allocates its error: only parse a width given
+		width := 0
+		if j > widthStart {
+			width, _ = strconv.Atoi(format[widthStart:j])
+		}
 		var spec strings.Builder
 		spec.WriteByte('%')
 		precStart := j

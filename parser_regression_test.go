@@ -1060,6 +1060,16 @@ func TestFormatAsPHP(t *testing.T) {
 	}
 }
 
+// A directive without a width allocates no more than one with a width
+func TestFormatWithoutWidthAllocs(t *testing.T) {
+	args := []interface{}{"a", "b", 3}
+	plain := testing.AllocsPerRun(100, func() { phpSprintf("%s-%s: %d", args) })
+	width := testing.AllocsPerRun(100, func() { phpSprintf("%3s-%3s: %3d", args) })
+	if plain > width {
+		t.Errorf("%%s allocates %v, %%3s %v", plain, width)
+	}
+}
+
 // include, with and embed take their variables as any expression giving a
 // sequence or a mapping, as Twig
 func TestWithVariablesExpression(t *testing.T) {
