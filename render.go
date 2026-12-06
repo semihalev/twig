@@ -900,7 +900,11 @@ func (ctx *RenderContext) EvaluateExpression(node Node) (interface{}, error) {
 					return err == nil && v != nil, nil
 				}
 
-				// For other types, try to get the attribute but catch the error
+				// For other types, the attribute is there and reading it
+				// gives no error
+				if !attributeExists(obj, attrName) {
+					return false, nil
+				}
 				_, err = ctx.getAttribute(obj, attrName)
 				return err == nil, nil
 			}
@@ -1053,6 +1057,34 @@ func resolveAttribute(t reflect.Type, attr string) attributeCacheEntry {
 	}
 
 	return attributeCacheEntry{kind: attrNone}
+}
+
+// cachedAttribute is resolveAttribute through attributeCache
+func cachedAttribute(t reflect.Type, attr string) attributeCacheEntry {
+	key := attributeCacheKey{typ: t, attr: attr}
+	if cached, ok := attributeCache.Load(key); ok {
+		return cached.(attributeCacheEntry)
+	}
+	entry := resolveAttribute(t, attr)
+	attributeCache.Store(key, entry)
+	return entry
+}
+
+// attributeExists reports whether getAttribute finds attr on a Go value that
+// is not a Hash, a map[string]interface{} or a sequence: a key of a map, a
+// field or a method. A number or a string has none.
+func attributeExists(obj interface{}, attr string) bool {
+	v := reflect.ValueOf(obj)
+	if v.Kind() == reflect.Pointer {
+		if v.IsNil() {
+			return false
+		}
+		v = v.Elem()
+	}
+	if v.Kind() == reflect.Map && v.Type().Key().Kind() == reflect.String {
+		return v.MapIndex(reflect.ValueOf(attr).Convert(v.Type().Key())).IsValid()
+	}
+	return cachedAttribute(v.Type(), attr).kind != attrNone
 }
 
 // seqIndex converts a key to a sequence index as PHP converts array keys:
@@ -1229,14 +1261,7 @@ func (ctx *RenderContext) getAttribute(obj interface{}, attr string) (interface{
 		}
 	}
 
-	key := attributeCacheKey{typ: objValue.Type(), attr: attr}
-	var entry attributeCacheEntry
-	if cached, ok := attributeCache.Load(key); ok {
-		entry = cached.(attributeCacheEntry)
-	} else {
-		entry = resolveAttribute(key.typ, attr)
-		attributeCache.Store(key, entry)
-	}
+	entry := cachedAttribute(objValue.Type(), attr)
 
 	var method reflect.Value
 	switch entry.kind {

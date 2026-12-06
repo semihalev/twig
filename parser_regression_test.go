@@ -1026,6 +1026,28 @@ func TestNullItemDefined(t *testing.T) {
 	}
 }
 
+type definedUser struct {
+	Name string
+	P    *int
+}
+
+func (definedUser) Hi() string { return "hi" }
+
+// An attribute is defined when the value has it, as Twig: a field (even nil),
+// a method, a map key; a number or a string has no attributes
+func TestMissingAttributeNotDefined(t *testing.T) {
+	ctx := map[string]interface{}{
+		"u": definedUser{}, "pu": &definedUser{}, "m": map[string]int{"a": 1},
+		"h": map[string]interface{}{"a": 1}, "n": 3, "s": "abc",
+	}
+	src := `{{ u.zz is defined ? 'y':'n' }}{{ u.Name is defined ? 'y':'n' }}{{ u.P is defined ? 'y':'n' }}{{ u.hi is defined ? 'y':'n' }}` +
+		`{{ pu.zz is defined ? 'y':'n' }}{{ pu.name is defined ? 'y':'n' }}{{ m.zz is defined ? 'y':'n' }}{{ m.a is defined ? 'y':'n' }}|` +
+		`{{ h.a.b is defined ? 'y':'n' }}{{ n.x is defined ? 'y':'n' }}{{ s.x is defined ? 'y':'n' }}{{ s.length is defined ? 'y':'n' }}`
+	if got, want := renderString(t, src, ctx), "nyyynyny|nnnn"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
 // The wants are PHP 8's mb_strtoupper and mb_strtolower output
 func TestCaseAsPHP(t *testing.T) {
 	tests := []struct{ src, want string }{
