@@ -69,9 +69,20 @@ func (p *Parser) parseFor(parser *Parser) (Node, error) {
 	parser.tokenIndex++
 
 	// Parse the for loop body
+	bodyStart := parser.tokenIndex
 	loopBody, err := parser.parseOuterTemplate()
 	if err != nil {
 		return nil, err
+	}
+
+	// Only a loop whose body reads loop.parent copies the outer variables
+	usesParent := false
+	for i := bodyStart; i+2 < parser.tokenIndex; i++ {
+		if t := parser.tokens[i : i+3]; t[0].Type == TOKEN_NAME && t[0].Value == "loop" &&
+			t[1].Type == TOKEN_PUNCTUATION && t[1].Value == "." && t[2].Type == TOKEN_NAME && t[2].Value == "parent" {
+			usesParent = true
+			break
+		}
 	}
 
 	var elseBody []Node
@@ -136,6 +147,7 @@ func (p *Parser) parseFor(parser *Parser) (Node, error) {
 		sequence:   sequence,
 		body:       loopBody,
 		elseBranch: elseBody,
+		parent:     usesParent,
 		line:       forLine,
 	}
 

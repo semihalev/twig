@@ -278,6 +278,7 @@ type ForNode struct {
 	sequence   Node
 	body       []Node
 	elseBranch []Node
+	parent     bool // The body reads loop.parent
 	line       int
 }
 
@@ -344,6 +345,10 @@ func (n *ForNode) renderForLoop(w io.Writer, ctx *RenderContext, seq interface{}
 
 	loop := make(map[string]interface{}, 8)
 	loop["length"] = length
+	if n.parent {
+		// loop.parent is the context before the loop, as in Twig
+		loop["parent"] = ctx.Variables()
+	}
 	ctx.context["loop"] = loop
 
 	iterate := func(i int, key, value interface{}) error {

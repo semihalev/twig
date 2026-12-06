@@ -166,6 +166,7 @@ func ReleaseForNode(node *ForNode) {
 	node.sequence = nil
 	node.body = nil
 	node.elseBranch = nil
+	node.parent = false
 	ForNodePool.Put(node)
 }
 

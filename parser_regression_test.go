@@ -476,6 +476,24 @@ func TestNewlineAfterTag(t *testing.T) {
 	}
 }
 
+// loop.parent is the context the loop started in, as in Twig
+func TestLoopParent(t *testing.T) {
+	for src, want := range map[string]string{
+		"{% for i in [1, 2] %}{% for j in [3] %}{{ loop.parent.loop.index }}{{ loop.parent.i }}{{ loop.index }}{% endfor %}{% endfor %}": "111221",
+		"{% for i in [1] %}{{ loop.parent.x }}{{ loop.parent.i ?? 'n' }}{% endfor %}":                                                    "xn",
+		"{% for i in [1] %}{{ loop.parent is defined ? 'y' : 'n' }}{% endfor %}{{ loop.index ?? 'z' }}":                                  "yz",
+	} {
+		e := New()
+		if err := e.RegisterString("t", src); err != nil {
+			t.Errorf("%q: %v", src, err)
+			continue
+		}
+		if got, err := e.Render("t", map[string]interface{}{"x": "x"}); got != want || err != nil {
+			t.Errorf("%q: got %q, %v, want %q", src, got, err, want)
+		}
+	}
+}
+
 func TestConcurrentParse(t *testing.T) {
 	tpl := `{% if a %}{{ a ~ "x" }}{% endif %}{% for i in [1,2,3] %}{{ i }}{% endfor %}`
 	var wg sync.WaitGroup
