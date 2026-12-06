@@ -77,6 +77,13 @@ func (ctx *RenderContext) ApplyFilter(name string, value interface{}, args ...in
 		return b.String(), nil
 	}
 
+	// A filter whose name has a * matching this one gets the parts it matches
+	if ctx.env != nil {
+		if dynamic, parts := matchDynamic(ctx.env.dynamicFilters, name); dynamic != "" {
+			return ctx.env.filters[dynamic](value, append(parts, args...)...)
+		}
+	}
+
 	return nil, fmt.Errorf("filter '%s' not found", name)
 }
 

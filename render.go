@@ -422,6 +422,20 @@ func (ctx *RenderContext) CallFunction(name string, args []interface{}) (interfa
 		}
 	}
 
+	// A function whose name has a * matching this one gets the parts it
+	// matches
+	if ctx.env != nil {
+		if dynamic, parts := matchDynamic(ctx.env.dynamicFunctions, name); dynamic != "" {
+			if err := ctx.checkFunction(name); err != nil {
+				return nil, err
+			}
+			if err := noNamed(name, args); err != nil {
+				return nil, err
+			}
+			return ctx.env.functions[dynamic](append(parts, args...)...)
+		}
+	}
+
 	return nil, fmt.Errorf("function '%s' not found", name)
 }
 
@@ -877,6 +891,10 @@ func (ctx *RenderContext) EvaluateExpression(node Node) (interface{}, error) {
 			if test, ok := ctx.env.tests[n.test]; ok {
 				// Call the test with the value and any arguments
 				return test(value, args...)
+			}
+			// One whose name has a * matching this one gets the parts it matches
+			if dynamic, parts := matchDynamic(ctx.env.dynamicTests, n.test); dynamic != "" {
+				return ctx.env.tests[dynamic](value, append(parts, args...)...)
 			}
 		}
 

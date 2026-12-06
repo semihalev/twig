@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -49,6 +50,9 @@ type Environment struct {
 	debug          bool
 	sandbox        bool
 	securityPolicy SecurityPolicy // Security policy for sandbox mode
+
+	// The filters, functions and tests whose name has a *, in the order added
+	dynamicFilters, dynamicFunctions, dynamicTests []dynamicName
 }
 
 // New creates a new Twig engine instance
@@ -455,19 +459,74 @@ func (e *Engine) LoadFromCompiledData(data []byte) error {
 	return e.RegisterCompiledTemplate(compiled)
 }
 
-// AddFilter registers a custom filter function
+// dynamicName is a callable name with a *, as Twig: the * matches any part
+// of a name used in a template, which the callable gets as an argument
+type dynamicName struct {
+	name    string
+	pattern *regexp.Regexp
+}
+
+// addDynamic adds name to names when it has a *
+func addDynamic(names []dynamicName, name string) []dynamicName {
+	if !strings.Contains(name, "*") {
+		return names
+	}
+	for _, d := range names {
+		if d.name == name {
+			return names
+		}
+	}
+	pattern := regexp.MustCompile("^" + strings.ReplaceAll(regexp.QuoteMeta(name), `\*`, "(.*?)") + "$")
+	return append(names, dynamicName{name, pattern})
+}
+
+// hasDynamic reports whether a dynamic name matches name
+func hasDynamic(names []dynamicName, name string) bool {
+	for _, d := range names {
+		if d.pattern.MatchString(name) {
+			return true
+		}
+	}
+	return false
+}
+
+// matchDynamic returns the first dynamic name matching name, and the parts
+// its stars match
+func matchDynamic(names []dynamicName, name string) (string, []interface{}) {
+	for _, d := range names {
+		if m := d.pattern.FindStringSubmatch(name); m != nil {
+			parts := make([]interface{}, len(m)-1)
+			for i, s := range m[1:] {
+				parts[i] = s
+			}
+			return d.name, parts
+		}
+	}
+	return "", nil
+}
+
+// AddFilter registers a custom filter function. A * in its name matches any
+// part of a name, as Twig: the filter *_path used as foo_path gets the
+// value, "foo" and then its arguments.
 func (e *Engine) AddFilter(name string, filter FilterFunc) {
 	e.environment.filters[name] = filter
+	e.environment.dynamicFilters = addDynamic(e.environment.dynamicFilters, name)
 }
 
-// AddFunction registers a custom function
+// AddFunction registers a custom function. A * in its name matches any part
+// of a name, as Twig: the function *_path used as foo_path gets "foo" and
+// then its arguments.
 func (e *Engine) AddFunction(name string, function FunctionFunc) {
 	e.environment.functions[name] = function
+	e.environment.dynamicFunctions = addDynamic(e.environment.dynamicFunctions, name)
 }
 
-// AddTest registers a custom test function
+// AddTest registers a custom test function. A * in its name matches any part
+// of a name, as Twig: the test *_ok used as foo_ok gets the value, "foo"
+// and then its arguments.
 func (e *Engine) AddTest(name string, test TestFunc) {
 	e.environment.tests[name] = test
+	e.environment.dynamicTests = addDynamic(e.environment.dynamicTests, name)
 }
 
 // AddGlobal adds a global variable to the template environment
@@ -481,17 +540,17 @@ func (e *Engine) AddExtension(extension Extension) {
 
 	// Register all filters from the extension
 	for name, filter := range extension.GetFilters() {
-		e.environment.filters[name] = filter
+		e.AddFilter(name, filter)
 	}
 
 	// Register all functions from the extension
 	for name, function := range extension.GetFunctions() {
-		e.environment.functions[name] = function
+		e.AddFunction(name, function)
 	}
 
 	// Register all tests from the extension
 	for name, test := range extension.GetTests() {
-		e.environment.tests[name] = test
+		e.AddTest(name, test)
 	}
 
 	// Register all operators from the extension

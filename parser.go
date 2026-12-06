@@ -596,7 +596,8 @@ func (p *Parser) parseTest(node Node, op string, line int) (Node, error) {
 			p.tokens[p.tokenIndex].Value != "not" {
 			two := test + " " + p.tokens[p.tokenIndex].Value
 			if op, _ := p.peekBinaryOperator(); op == "" &&
-				(p.env == nil || p.dropping > 0 || p.env.tests[two] != nil) {
+				(p.env == nil || p.dropping > 0 || p.env.tests[two] != nil ||
+					hasDynamic(p.env.dynamicTests, two)) {
 				test = two
 				p.tokenIndex++
 			}

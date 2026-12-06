@@ -1183,3 +1183,47 @@ func TestNonASCIIName(t *testing.T) {
 		}
 	}
 }
+
+// TestDynamicCallables checks that a * in a filter, function or test name
+// matches any part of a name, which the callable gets, as Twig
+func TestDynamicCallables(t *testing.T) {
+	e := New()
+	join := func(parts ...interface{}) string {
+		s := make([]string, len(parts))
+		for i, p := range parts {
+			s[i] = p.(string)
+		}
+		return strings.Join(s, "/")
+	}
+	e.AddFilter("*_path", func(v interface{}, args ...interface{}) (interface{}, error) {
+		return join(append(args, v)...), nil
+	})
+	e.AddFilter("*_foo_*_bar", func(v interface{}, args ...interface{}) (interface{}, error) {
+		return join(append(args, v)...), nil
+	})
+	e.AddFunction("*_path", func(args ...interface{}) (interface{}, error) {
+		return join(args...), nil
+	})
+	e.AddTest("test_*", func(v interface{}, args ...interface{}) (bool, error) {
+		return args[0] == v, nil
+	})
+	e.AddTest("is *", func(v interface{}, args ...interface{}) (bool, error) {
+		return args[0] == v, nil
+	})
+	for src, want := range map[string]string{
+		`{{ 'bar'|foo_path }} {{ 'bar'|bar_path }} {{ 'bar'|a_foo_b_bar }}`:                                                        "foo/bar bar/bar a/b/bar",
+		`{{ foo_path('bar') }} {{ a_path('b', 'c') }}`:                                                                             "foo/bar a/b/c",
+		`{{ 'bar' is test_bar ? 'y' : 'n' }}{{ 'bar' is test_foo ? 'y' : 'n' }}`:                                                   "yn",
+		`{{ 'x' is is x ? 'y' : 'n' }}`:                                                                                            "y",
+		`{% guard filter q_path %}y{% endguard %}{% guard test test_q %}y{% endguard %}{% guard function z_path %}y{% endguard %}`: "yyy",
+		`{% guard filter path %}y{% else %}n{% endguard %}`:                                                                        "n",
+	} {
+		if err := e.RegisterString("t", src); err != nil {
+			t.Errorf("%s: %v", src, err)
+			continue
+		}
+		if got, err := e.Render("t", nil); got != want || err != nil {
+			t.Errorf("%s: got %q, %v, want %q", src, got, err, want)
+		}
+	}
+}

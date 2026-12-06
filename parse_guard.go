@@ -25,15 +25,18 @@ func (n *GuardNode) exists(env *Environment) bool {
 	case "function":
 		if env != nil {
 			_, ok = env.functions[n.name]
+			ok = ok || hasDynamic(env.dynamicFunctions, n.name)
 		}
 		ok = ok || n.name == "parent" || n.name == "include" || n.name == "block"
 	case "filter":
 		if env != nil {
 			_, ok = env.filters[n.name]
+			ok = ok || hasDynamic(env.dynamicFilters, n.name)
 		}
 	case "test":
 		if env != nil {
 			_, ok = env.tests[n.name]
+			ok = ok || hasDynamic(env.dynamicTests, n.name)
 		}
 		ok = ok || n.name == "defined"
 	}
