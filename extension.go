@@ -87,6 +87,7 @@ func (e *CoreExtension) GetFilters() map[string]FilterFunc {
 		"join":          e.filterJoin,
 		"split":         e.filterSplit,
 		"date":          e.filterDate,
+		"date_modify":   e.filterDateModify,
 		"url_encode":    e.filterUrlEncode,
 		"capitalize":    e.filterCapitalize,
 		"title":         e.filterTitle, // Title case filter
@@ -565,7 +566,10 @@ func toDateTime(value, timezone interface{}) (time.Time, error) {
 				}
 			}
 			if !parsed {
-				return time.Time{}, fmt.Errorf("failed to parse date %q", v)
+				// A relative date, as PHP's: "+1 day", "tomorrow"
+				if dt, parsed = modifyDate(time.Now().In(loc), v); !parsed {
+					return time.Time{}, fmt.Errorf("failed to parse date %q", v)
+				}
 			}
 		}
 	case float64:
@@ -582,6 +586,94 @@ func toDateTime(value, timezone interface{}) (time.Time, error) {
 		dt = dt.In(loc)
 	}
 	return dt, nil
+}
+
+// filterDateModify moves a date by a relative format, as Twig's date_modify:
+// date|date_modify('+1 day')
+func (e *CoreExtension) filterDateModify(value interface{}, args ...interface{}) (interface{}, error) {
+	if len(args) == 0 {
+		return nil, errors.New("date_modify filter requires a modifier")
+	}
+	dt, err := toDateTime(value, nil)
+	if err != nil {
+		return nil, err
+	}
+	modified, ok := modifyDate(dt, toString(args[0]))
+	if !ok {
+		return nil, fmt.Errorf("failed to modify date with %q", toString(args[0]))
+	}
+	return modified, nil
+}
+
+// modifyDate applies PHP's common relative formats to t: "+1 day",
+// "-2 weeks 3 hours", "1 month ago", "now", "today", "midnight", "noon",
+// "tomorrow" and "yesterday". It reports false for anything else.
+func modifyDate(t time.Time, s string) (time.Time, bool) {
+	fields := strings.Fields(strings.ToLower(s))
+	if len(fields) == 0 {
+		return t, false
+	}
+	midnight := func(t time.Time) time.Time {
+		return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, t.Location())
+	}
+	for i := 0; i < len(fields); i++ {
+		switch f := fields[i]; f {
+		case "now":
+		case "today", "midnight":
+			t = midnight(t)
+		case "noon":
+			t = midnight(t).Add(12 * time.Hour)
+		case "tomorrow":
+			t = midnight(t).AddDate(0, 0, 1)
+		case "yesterday":
+			t = midnight(t).AddDate(0, 0, -1)
+		default:
+			// A number, maybe signed, and its unit: "+1 day" or "+1day"
+			end := 0
+			if end < len(f) && (f[end] == '+' || f[end] == '-') {
+				end++
+			}
+			for end < len(f) && f[end] >= '0' && f[end] <= '9' {
+				end++
+			}
+			n, err := strconv.Atoi(strings.TrimPrefix(f[:end], "+"))
+			if err != nil {
+				return t, false
+			}
+			unit := f[end:]
+			if unit == "" {
+				if i++; i == len(fields) {
+					return t, false
+				}
+				unit = fields[i]
+			}
+			if i+1 < len(fields) && fields[i+1] == "ago" {
+				n = -n
+				i++
+			}
+			switch strings.TrimSuffix(unit, "s") {
+			case "sec", "second":
+				t = t.Add(time.Duration(n) * time.Second)
+			case "min", "minute":
+				t = t.Add(time.Duration(n) * time.Minute)
+			case "hour":
+				t = t.Add(time.Duration(n) * time.Hour)
+			case "day":
+				t = t.AddDate(0, 0, n)
+			case "week":
+				t = t.AddDate(0, 0, 7*n)
+			case "fortnight":
+				t = t.AddDate(0, 0, 14*n)
+			case "month":
+				t = t.AddDate(0, n, 0)
+			case "year":
+				t = t.AddDate(n, 0, 0)
+			default:
+				return t, false
+			}
+		}
+	}
+	return t, true
 }
 
 func (e *CoreExtension) filterUrlEncode(value interface{}, args ...interface{}) (interface{}, error) {

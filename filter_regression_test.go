@@ -309,3 +309,38 @@ func TestBatchAndColumn(t *testing.T) {
 		t.Error("want an error for batch(0)")
 	}
 }
+
+// date_modify and relative dates, with PHP's common relative formats
+func TestDateModify(t *testing.T) {
+	tomorrow := time.Now().AddDate(0, 0, 1).Format("2006-01-02")
+	cases := []struct{ src, want string }{
+		{`{{ '2020-01-31'|date_modify('+1 day')|date('Y-m-d') }}`, "2020-02-01"},
+		{`{{ '2020-01-31 10:00'|date_modify('-2 weeks 3 hours')|date('Y-m-d H:i') }}`, "2020-01-17 13:00"},
+		{`{{ '2020-03-15'|date_modify('1 month ago')|date('Y-m-d') }}`, "2020-02-15"},
+		{`{{ '2020-03-15 10:30'|date_modify('+1year -1sec')|date('Y-m-d H:i:s') }}`, "2021-03-15 10:29:59"},
+		{`{{ '2020-03-15 10:30'|date_modify('tomorrow')|date('Y-m-d H:i') }}`, "2020-03-16 00:00"},
+		{`{{ '2020-03-15 10:30'|date_modify(modifier='noon')|date('H:i') }}`, "12:00"},
+		{`{{ date('+1 day')|date('Y-m-d') }}`, tomorrow},
+		{`{{ 'tomorrow'|date('Y-m-d') }}`, tomorrow},
+	}
+	for _, c := range cases {
+		engine := New()
+		if err := engine.RegisterString("t", c.src); err != nil {
+			t.Fatal(err)
+		}
+		got, err := engine.Render("t", nil)
+		if err != nil {
+			t.Errorf("%s: %v", c.src, err)
+		} else if got != c.want {
+			t.Errorf("%s: got %q, want %q", c.src, got, c.want)
+		}
+	}
+
+	for _, src := range []string{`{{ 'now'|date_modify('+1 parsec') }}`, `{{ 'now'|date_modify('+1') }}`, `{{ 'soon'|date('Y') }}`} {
+		engine := New()
+		engine.RegisterString("t", src)
+		if _, err := engine.Render("t", nil); err == nil {
+			t.Errorf("%s: want an error", src)
+		}
+	}
+}
