@@ -2,6 +2,7 @@ package twig
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 )
 
@@ -352,12 +353,46 @@ func TestIntegerArithmetic(t *testing.T) {
 	}
 }
 
+// A child template outputs nothing outside its blocks, and no block of it is
+// under another tag, as Twig's CorrectnessNodeVisitor
+func TestChildBodyOutsideBlocks(t *testing.T) {
+	base := `[{% block a %}A{% endblock %}]`
+	for src, want := range map[string]string{
+		"{% extends 'b' %}  \n {# c #} {% set x = 1 %}{% set y %}t{% endset %}{% do 1 %}{% block a %}{{ x }}{{ y }}{% endblock %}\n": "[1t]",
+		"{% extends 'b' %}{% if true %} {% set x = 2 %}{% endif %}{% for i in [] %}{% endfor %}{% block a %}{{ x }}{% endblock %}":   "[2]",
+		"{% extends 'b' %}{% block a %}{% if true %}{% block c %}C{% endblock %}{% endif %}{% endblock %}":                           "[C]",
+		"{% embed 'b' %} {% set x = 3 %}{% block a %}{{ x }}{% endblock %}{% endembed %}":                                            "[3]",
+		"{% extends 'b' %}text{% block a %}P{% endblock %}":                                                                          "content outside Twig blocks",
+		"{% extends 'b' %}{{ 'x' }}{% block a %}P{% endblock %}":                                                                     "content outside Twig blocks",
+		"{% extends 'b' %}{% include 'b' %}":                                                                                         "content outside Twig blocks",
+		"{% extends 'b' %}{% if true %}x{% endif %}":                                                                                 "content outside Twig blocks",
+		"{% embed 'b' %}text{% endembed %}":                                                                                          "content outside Twig blocks",
+		"{% extends 'b' %}{% if true %}{% block a %}P{% endblock %}{% endif %}":                                                      `a "block" tag cannot be under a "if" tag (line 1)`,
+		"{% extends 'b' %}{% for i in [1] %}\n{% block a %}P{% endblock %}{% endfor %}":                                              `a "block" tag cannot be under a "for" tag (line 1) at line 2`,
+	} {
+		engine := New()
+		engine.RegisterString("b", base)
+		err := engine.RegisterString("p", src)
+		got := ""
+		if err == nil {
+			got, err = engine.Render("p", nil)
+		}
+		if strings.HasPrefix(want, "[") {
+			if got != want || err != nil {
+				t.Errorf("%q: got %q, %v, want %q", src, got, err, want)
+			}
+		} else if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: got %q, %v, want an error with %q", src, got, err, want)
+		}
+	}
+}
+
 // import and from take the macros of a template without rendering it, as
 // Twig: its output, its errors and its parent do not matter
 func TestImportDoesNotRender(t *testing.T) {
 	engine := New()
 	engine.RegisterLoader(NewArrayLoader(map[string]string{
-		"forms": `{{ missing_function() }}{% extends 'nope' %}` +
+		"forms": `{% do missing_function() %}{% extends 'nope' %}` +
 			`{% macro input(n) %}<{{ n }}>{{ _self.label(n) }}{% endmacro %}` +
 			`{% macro label(n) %}[{{ n }}]{% endmacro %}`,
 		"import": `{% import 'forms' as f %}{{ f.input('a') }}`,

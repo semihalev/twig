@@ -18,7 +18,7 @@ func TestParentFunction(t *testing.T) {
 `
 
 	childTemplate := `
-<!-- CHILD TEMPLATE -->
+{# CHILD TEMPLATE: as in Twig, nothing but blocks is output #}
 {% extends "base.twig" %}
 
 {% block test %}
@@ -64,7 +64,7 @@ func TestNestedParentFunction(t *testing.T) {
 `
 
 	// Skip the middle template and test direct parent-child
-	childTemplate := `<!-- CHILD TEMPLATE -->
+	childTemplate := `{# CHILD TEMPLATE #}
 {% extends "base.twig" %}
 {% block content %}
 <h1>Child content</h1>
@@ -112,7 +112,7 @@ func TestSimpleMultiLevelParentFunction(t *testing.T) {
 `
 
 	// Middle template with parent() call
-	middleTemplate := `<!-- MIDDLE TEMPLATE -->
+	middleTemplate := `{# MIDDLE TEMPLATE #}
 {% extends "base.twig" %}
 {% block content %}
 <div class="middle">

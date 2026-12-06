@@ -91,6 +91,11 @@ func (p *Parser) Parse(source string) (Node, error) {
 	if err != nil {
 		return nil, fmt.Errorf("parsing error: %w", err)
 	}
+	if p.scope.extends {
+		if err := checkChildBody(nodes); err != nil {
+			return nil, fmt.Errorf("parsing error: %w", err)
+		}
+	}
 	p.takeTopLevelUses(nodes)
 	if len(p.uses) > 0 {
 		line := p.uses[0].line

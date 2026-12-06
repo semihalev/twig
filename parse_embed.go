@@ -121,6 +121,9 @@ func (p *Parser) parseEmbed(parser *Parser) (Node, error) {
 		return nil, fmt.Errorf("missing endembed tag for embed at line %d", embedLine)
 	}
 	parser.tokenIndex += 3
+	if err := checkChildBody(body); err != nil {
+		return nil, err
+	}
 	parser.takeTopLevelUses(body)
 
 	children := append([]Node{NewExtendsNode(template, embedLine)}, body...)
