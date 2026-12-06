@@ -1008,6 +1008,21 @@ func (p *Parser) parseMapExpression() (Node, error) {
 			continue
 		}
 
+		// The shorthand {a, b} is {a: a, b: b}
+		if p.tokenIndex+1 < len(p.tokens) &&
+			p.tokens[p.tokenIndex].Type == TOKEN_NAME &&
+			p.tokens[p.tokenIndex+1].Type == TOKEN_PUNCTUATION &&
+			(p.tokens[p.tokenIndex+1].Value == "," || p.tokens[p.tokenIndex+1].Value == "}") {
+			name := p.tokens[p.tokenIndex]
+			items[NewLiteralNode(name.Value, name.Line)] = NewVariableNode(name.Value, name.Line)
+			p.tokenIndex++
+			if !p.isPunct(",") {
+				break
+			}
+			p.tokenIndex++
+			continue
+		}
+
 		var key Node
 		if p.tokenIndex+1 < len(p.tokens) &&
 			p.tokens[p.tokenIndex].Type == TOKEN_NAME &&

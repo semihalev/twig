@@ -309,6 +309,29 @@ func TestBlockShorthand(t *testing.T) {
 	}
 }
 
+// {a, b} is the hash {a: a, b: b}, as in Twig 3
+func TestHashShorthand(t *testing.T) {
+	for src, want := range map[string]string{
+		`{{ {a, b}|json_encode|raw }}`:                         `{"a":1,"b":"x"}`,
+		`{{ {a}|json_encode|raw }}`:                            `{"a":1}`,
+		`{{ {a, c: 3, b,}|json_encode|raw }}`:                  `{"a":1,"b":"x","c":3}`,
+		`{{ {a, ...{b}}|json_encode|raw }}`:                    `{"a":1,"b":"x"}`,
+		`{% set h = {a, b} %}{{ h.b }}`:                        "x",
+		`{{ {missing}.missing ?? 'n' }}`:                       "n",
+		`{% for k, v in {b, a} %}{{ k }}={{ v }};{% endfor %}`: "a=1;b=x;",
+	} {
+		e := New()
+		if err := e.RegisterString("t", src); err != nil {
+			t.Errorf("%s: %v", src, err)
+			continue
+		}
+		got, err := e.Render("t", map[string]interface{}{"a": 1, "b": "x"})
+		if got != want || err != nil {
+			t.Errorf("%s: got %q, %v, want %q", src, got, err, want)
+		}
+	}
+}
+
 // A block defined twice and a misplaced extends are parse errors, as in Twig
 func TestInheritanceParseErrors(t *testing.T) {
 	for src, want := range map[string]string{
