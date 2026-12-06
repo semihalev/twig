@@ -215,6 +215,31 @@ func TestParentFunctionErrors(t *testing.T) {
 	}
 }
 
+// Twig's recursive_block_with_inheritance fixture: block() and parent()
+// over a nested list; a string item is not iterable, so it ends
+func TestRecursiveBlockWithInheritance(t *testing.T) {
+	engine := New()
+	engine.RegisterString("index.twig", `{% extends "ordered_menu.twig" %}
+{% block label %}"{{ parent() }}"{% endblock %}
+{% block list %}{% set class = 'b' %}{{ parent() }}{% endblock %}`)
+	engine.RegisterString("ordered_menu.twig", `{% extends "menu.twig" %}
+{% block list %}{% set class = class|default('a') %}<ol class="{{ class }}">{{ block('children') }}</ol>{% endblock %}`)
+	engine.RegisterString("menu.twig", `{% extends "base.twig" %}
+{% block list %}<ul>{{ block('children') }}</ul>{% endblock %}
+{% block children %}{% set currentItem = item %}{% for item in currentItem %}{{ block('item') }}{% endfor %}{% set item = currentItem %}{% endblock %}
+{% block item %}<li>{% if item is not iterable %}{{ block('label') }}{% else %}{{ block('list') }}{% endif %}</li>{% endblock %}
+{% block label %}{{ item }}{% endblock %}`)
+	engine.RegisterString("base.twig", `{{ block('list') }}`)
+
+	got, err := engine.Render("index.twig", map[string]interface{}{
+		"item": []interface{}{"1", "2", []interface{}{"3.1", []interface{}{"3.2.1", "3.2.2"}, "3.4"}},
+	})
+	want := `<ol class="b"><li>"1"</li><li>"2"</li><li><ol class="b"><li>"3.1"</li><li><ol class="b"><li>"3.2.1"</li><li>"3.2.2"</li></ol></li><li>"3.4"</li></ol></li></ol>`
+	if err != nil || got != want {
+		t.Errorf("got %q, %v, want %q", got, err, want)
+	}
+}
+
 // Helper functions for tests
 func stringContains(haystack, needle string) bool {
 	return stringIndexOf(haystack, needle) >= 0

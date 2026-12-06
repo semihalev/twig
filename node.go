@@ -12,7 +12,6 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"unicode/utf8"
 )
 
 // Node represents a node in the template parse tree
@@ -319,11 +318,10 @@ func (n *ForNode) renderForLoop(w io.Writer, ctx *RenderContext, seq interface{}
 		length = hash.Len()
 	case reflect.Slice, reflect.Array, reflect.Map:
 		length = val.Len()
-	case reflect.String:
-		length = utf8.RuneCountInString(val.String())
 	}
 
-	// An empty sequence, or one that cannot be iterated, renders the else branch
+	// An empty sequence, or one that cannot be iterated (a string, as in
+	// Twig), renders the else branch
 	if length == 0 {
 		for _, node := range n.elseBranch {
 			if err := node.Render(w, ctx); err != nil {
@@ -418,15 +416,6 @@ func (n *ForNode) renderForLoop(w io.Writer, ctx *RenderContext, seq interface{}
 			if err := iterate(i, key.Interface(), val.MapIndex(key).Interface()); err != nil {
 				return err
 			}
-		}
-
-	case reflect.String:
-		i := 0
-		for _, char := range val.String() {
-			if err := iterate(i, i, string(char)); err != nil {
-				return err
-			}
-			i++
 		}
 	}
 

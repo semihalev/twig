@@ -58,7 +58,7 @@ func TestRenderGoValues(t *testing.T) {
 		{"Go map loop in key order", "{% for k, v in goMap %}{{ k }}{{ v }}{% endfor %}", "a1b2c3"},
 		{"loop restores outer variable", "{% set i = 'outer' %}{% for i in [1, 2] %}{{ i }}{% endfor %}{{ i }}", "12outer"},
 		{"loop variable does not leak", "{% for i in [1] %}{% endfor %}[{{ i }}][{{ loop }}]", "[][]"},
-		{"string loop index", "{% for c in 'ağb' %}{{ loop.index0 }}{{ c }}{{ loop.revindex0 }}{% endfor %}", "0a21ğ12b0"},
+		{"a string is not iterated", "{% for c in 'ağb' %}{{ c }}{% else %}e{% endfor %}{{ 'ab' is iterable ? 'y' : 'n' }}{{ 'a' in 'ab' ? 'y' : 'n' }}", "eny"},
 	}
 
 	for _, tt := range tests {

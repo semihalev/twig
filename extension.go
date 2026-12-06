@@ -1255,6 +1255,10 @@ func (e *CoreExtension) testOdd(value interface{}, args ...interface{}) (bool, e
 }
 
 func (e *CoreExtension) testIterable(value interface{}, args ...interface{}) (bool, error) {
+	// A string is not iterable, as in Twig
+	if reflect.ValueOf(value).Kind() == reflect.String {
+		return false, nil
+	}
 	return isIterable(value), nil
 }
 
