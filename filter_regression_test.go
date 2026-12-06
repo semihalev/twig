@@ -96,6 +96,52 @@ func TestSortInt32Numerically(t *testing.T) {
 	}
 }
 
+type attrTestObject struct{ Name string }
+
+func (o attrTestObject) Greet(greeting string) string { return greeting + " " + o.Name }
+
+// format converts arguments as PHP's sprintf; attribute() reads attributes
+// and calls methods dynamically
+func TestFormatAndAttribute(t *testing.T) {
+	cases := []struct{ src, want string }{
+		{`{{ "%s-%s"|format(1, 2) }}`, "1-2"},
+		{`{{ "%05.1f|%d"|format(3.14159, "7") }}`, "003.1|7"},
+		{`{{ "100%% %s"|format("sure") }}`, "100% sure"},
+		{`{{ "%x %c %-3s|"|format(255, 65, "a") }}`, "ff A a  |"},
+		{`{{ attribute(obj, "name") }}`, "Ali"},
+		{`{{ attribute(obj, "greet", ["hi"]) }}`, "hi Ali"},
+		{`{{ attribute(map, "k") }}`, "v"},
+		{`[{{ attribute(map, "missing") }}]`, "[]"},
+	}
+	ctx := map[string]interface{}{
+		"obj": attrTestObject{Name: "Ali"},
+		"map": map[string]interface{}{"k": "v"},
+	}
+	for _, c := range cases {
+		engine := New()
+		if err := engine.RegisterString("t", c.src); err != nil {
+			t.Errorf("%s: %v", c.src, err)
+			continue
+		}
+		got, err := engine.Render("t", ctx)
+		if err != nil {
+			t.Errorf("%s: %v", c.src, err)
+			continue
+		}
+		if got != c.want {
+			t.Errorf("%s: got %q, want %q", c.src, got, c.want)
+		}
+	}
+
+	engine := New()
+	if err := engine.RegisterString("t", `{{ "%s %s"|format(1) }}`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := engine.Render("t", nil); err == nil {
+		t.Error("want an error for too few format arguments")
+	}
+}
+
 // merge used to panic when element types differed
 func TestMergeMixedTypes(t *testing.T) {
 	engine := New()

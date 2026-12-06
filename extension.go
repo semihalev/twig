@@ -125,6 +125,7 @@ func (e *CoreExtension) GetFunctions() map[string]FunctionFunc {
 		"length":      e.functionLength,
 		"merge":       e.functionMerge,
 		"parent":      e.functionParent,
+		"attribute":   e.functionAttribute,
 	}
 }
 
@@ -2455,6 +2456,26 @@ func (e *CoreExtension) functionParent(args ...interface{}) (interface{}, error)
 	}, nil
 }
 
+// functionAttribute implements attribute(object, name, arguments): a dynamic
+// object.name, or object.name(arguments...) for a method
+func (e *CoreExtension) functionAttribute(args ...interface{}) (interface{}, error) {
+	if len(args) < 2 {
+		return nil, errors.New("attribute function requires an object and an attribute name")
+	}
+	name := toString(args[1])
+
+	if len(args) > 2 {
+		result, ok, err := callObjectMethod(args[0], name, toSlice(args[2]))
+		if !ok {
+			return nil, nil // Like an undefined attribute
+		}
+		return result, err
+	}
+
+	// getAttribute does not use its render context
+	return (*RenderContext)(nil).getAttribute(args[0], name)
+}
+
 // Helper functions for debugging
 func getMapKeys(m map[string][]Node) []string {
 	keys := make([]string, 0, len(m))
@@ -2477,8 +2498,76 @@ func (e *CoreExtension) filterFormat(value interface{}, args ...interface{}) (in
 		return formatString, nil
 	}
 
-	// Apply formatting
-	return fmt.Sprintf(formatString, args...), nil
+	return phpSprintf(formatString, args)
+}
+
+// phpSprintf formats as PHP's sprintf, which Twig's format filter uses: each
+// argument is converted to what its directive expects (%s of 1 is "1", %d of
+// "7" is 7), where Go's fmt would print %!s(int=1).
+func phpSprintf(format string, args []interface{}) (string, error) {
+	var b strings.Builder
+	b.Grow(len(format) + 8*len(args))
+	next := 0
+
+	for i := 0; i < len(format); i++ {
+		c := format[i]
+		if c != '%' {
+			b.WriteByte(c)
+			continue
+		}
+		if i+1 < len(format) && format[i+1] == '%' {
+			b.WriteByte('%')
+			i++
+			continue
+		}
+
+		// %[flags][width][.precision]verb
+		j := i + 1
+		for j < len(format) && strings.IndexByte("-+ 0", format[j]) >= 0 {
+			j++
+		}
+		for j < len(format) && format[j] >= '0' && format[j] <= '9' {
+			j++
+		}
+		if j < len(format) && format[j] == '.' {
+			j++
+			for j < len(format) && format[j] >= '0' && format[j] <= '9' {
+				j++
+			}
+		}
+		if j >= len(format) {
+			return "", fmt.Errorf("format: incomplete directive %q", format[i:])
+		}
+		spec, verb := format[i:j], format[j]
+		i = j
+
+		if next >= len(args) {
+			return "", fmt.Errorf("format: too few arguments for %q", format)
+		}
+		arg := args[next]
+		next++
+
+		switch verb {
+		case 's':
+			fmt.Fprintf(&b, spec+"s", toString(arg))
+		case 'd', 'u', 'b', 'o', 'x', 'X', 'c':
+			f, _ := toFloat64(arg)
+			if verb == 'u' {
+				verb = 'd'
+			}
+			fmt.Fprintf(&b, spec+string(verb), int64(f))
+		case 'f', 'F', 'e', 'E', 'g', 'G':
+			f, _ := toFloat64(arg)
+			if verb == 'F' {
+				verb = 'f'
+			}
+			fmt.Fprintf(&b, spec+string(verb), f)
+		default:
+			return "", fmt.Errorf("format: unknown directive %%%c", verb)
+		}
+	}
+
+	return b.String(), nil
 }
 
 // filterJsonEncode implements a filter version of the json_encode function
