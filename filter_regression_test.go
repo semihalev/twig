@@ -112,6 +112,8 @@ func TestFilterRegressions(t *testing.T) {
 		{`{{ constant('NOPE') is defined ? 1 : 0 }}|{{ constant('DATE_ATOM') is not defined ? 1 : 0 }}|{{ constant('PHP_INT_MAX') }}|{{ constant('M_PI') }}|{{ 'a' ~ constant('PHP_EOL') ~ 'b' }}|{{ 5|keys|length }}|{{ 'a'|keys|join }}`, "0|0|9223372036854775807|3.1415926535898|a\nb|0|"},
 		{`{{ constant('NOPE') ?? 'd' }}|{{ constant('PHP_INT_SIZE') ?? 'd' }}|{{ constant('NOPE') ?? constant('NOPE2') ?? 'z' }}`, "d|8|z"},
 		{`{{ null is defined ? 'y' : 'n' }}|{{ 'a' is defined ? 'y' : 'n' }}|{{ [nope] is defined ? 'y' : 'n' }}|{{ (nope) is defined ? 'y' : 'n' }}`, "y|y|y|n"},
+		// A hash key from a bool or a float is PHP's: true is 1, 1.9 is 1, null is ''
+		{`{% set h = {1: 'x', 0: 'z', '': 'e'} %}{{ h[true] }}{{ h[false] }}{{ h[1.9] }}{{ h[-0.5] }}{{ h[null] }}{{ h[0.5] is defined ? 1 : 0 }}{{ h['01'] ?? 'n' }}{{ h['1.0'] ?? 'n' }}`, "xzxze1nn"},
 		// json_encode writes a hash keyed 0, 1, 2... as a list, as PHP
 		{`{{ {0: 'a', 1: {0: 2.0}}|json_encode|raw }}|{{ {1: 'a', 0: 'b'}|json_encode|raw }}|{{ [3, 1, 2]|slice(1, 2, true)|json_encode|raw }}`, `["a",[2]]|{"1":"a","0":"b"}|{"1":1,"2":2}`},
 		// A float's negative zero is -0, as PHP; round returns a float

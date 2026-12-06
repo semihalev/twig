@@ -1233,6 +1233,17 @@ func seqIndex(key interface{}) (int, bool) {
 	return int(f), err == nil
 }
 
+// hashKey is the key PHP makes of index in an array: true, false and 1.7
+// are "1", "0" and "1", null is ""
+func (ctx *RenderContext) hashKey(index interface{}) string {
+	if _, ok := index.(string); !ok {
+		if i, ok := seqIndex(index); ok {
+			return strconv.Itoa(i)
+		}
+	}
+	return ctx.ToString(index)
+}
+
 // attrDefined reports whether obj has the attribute attrName, as Twig's
 // `obj.attrName is defined`
 func (ctx *RenderContext) attrDefined(obj interface{}, attrName string) bool {
@@ -1272,11 +1283,11 @@ func (ctx *RenderContext) attrDefined(obj interface{}, attrName string) bool {
 // array_key_exists: an item whose value is null exists.
 func (ctx *RenderContext) itemExists(container, index interface{}) bool {
 	if m, ok := container.(map[string]interface{}); ok {
-		_, exists := m[ctx.ToString(index)]
+		_, exists := m[ctx.hashKey(index)]
 		return exists
 	}
 	if h, ok := container.(*Hash); ok {
-		_, exists := h.Get(ctx.ToString(index))
+		_, exists := h.Get(ctx.hashKey(index))
 		return exists
 	}
 	if v := reflect.ValueOf(container); v.Kind() == reflect.Slice || v.Kind() == reflect.Array {
@@ -1307,24 +1318,11 @@ func (ctx *RenderContext) getItem(container, index interface{}) (interface{}, er
 		return c[intIndex], nil
 
 	case *Hash:
-		value, _ := c.Get(ctx.ToString(index))
+		value, _ := c.Get(ctx.hashKey(index))
 		return value, nil
 
 	case map[string]interface{}:
-		// Try string key
-		if strKey, ok := index.(string); ok {
-			if value, exists := c[strKey]; exists {
-				return value, nil
-			}
-		}
-
-		// Try numeric key as string
-		strKey := ctx.ToString(index)
-		if value, exists := c[strKey]; exists {
-			return value, nil
-		}
-
-		return nil, nil // Nil for missing keys
+		return c[ctx.hashKey(index)], nil // Nil for missing keys
 
 	default:
 		// Use reflection for other types
