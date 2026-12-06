@@ -698,13 +698,15 @@ func TestFormatExponentAndUnsigned(t *testing.T) {
 
 func TestRangeOfFloats(t *testing.T) {
 	for src, want := range map[string]string{
-		`{{ range(1, 2, 0.5)|join(',') }}`:  `1,1.5,2`,
-		`{{ range(2, 1, -0.5)|join(',') }}`: `2,1.5,1`,
-		`{{ range(0, 1, 0.1)|length }}`:     `11`,
-		`{{ range(0.5, 3)|join(',') }}`:     `0.5,1.5,2.5`,
-		`{{ (0.5..2)|join(',') }}`:          `0.5,1.5`,
-		`{{ range(1, 3)|join(',') }}`:       `1,2,3`,
-		`{{ range(1, 2, 0)|join(',') }}`:    ``,
+		`{{ range(1, 2, 0.5)|join(',') }}`:   `1,1.5,2`,
+		`{{ range(2, 1, -0.5)|join(',') }}`:  `2,1.5,1`,
+		`{{ range(0, 1, 0.1)|length }}`:      `11`,
+		`{{ range(0.5, 3)|join(',') }}`:      `0.5,1.5,2.5`,
+		`{{ (0.5..2)|join(',') }}`:           `0.5,1.5`,
+		`{{ range(1, 3)|join(',') }}`:        `1,2,3`,
+		`{{ range(1, 2, '0.5')|join(',') }}`: `1,1.5,2`,
+		`{{ range('1', '3')|join(',') }}`:    `1,2,3`,
+		`{{ range(1, 2, 0)|join(',') }}`:     ``,
 	} {
 		e := New()
 		if err := e.RegisterString("t", src); err != nil {
