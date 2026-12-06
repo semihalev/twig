@@ -58,7 +58,7 @@ func TestSpacelessTag(t *testing.T) {
 	// Test with variable content
 	template3 := `{% spaceless %}
 <div>
-  {{ content }}
+  {{ content|raw }}
 </div>
 {% endspaceless %}`
 

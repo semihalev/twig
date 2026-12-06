@@ -756,7 +756,7 @@ func TestOrganizedCoreFunctions(t *testing.T) {
 		// },
 		{
 			name:     "JSON encode function",
-			source:   "{{ {'name': 'John', 'age': 30}|json_encode() }}",
+			source:   "{{ {'name': 'John', 'age': 30}|json_encode()|raw }}",
 			context:  nil,
 			expected: `{"age":30,"name":"John"}`, // Adjusted based on Go's map key ordering
 		},
@@ -802,7 +802,7 @@ func TestOrganizedCoreFunctions(t *testing.T) {
 			if tt.name == "Random function" || tt.name == "Date function" ||
 				tt.name == "Random function with min/max" || tt.name == "Dump function" ||
 				tt.name == "Constant function" {
-				if result != "true" && result != "false" {
+				if result != "1" && result != "" {
 					t.Errorf("Expected boolean result, got: %q", result)
 				}
 			} else if result != tt.expected {

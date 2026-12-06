@@ -28,6 +28,7 @@ type RenderContext struct {
 	currentBlock       *BlockNode // Current block being rendered (for parent() function)
 	inParentCall       bool       // Flag to indicate if we're currently rendering a parent() call
 	sandboxed          bool       // Flag indicating if this context is sandboxed
+	autoescape         string     // Escaping strategy for printed values, "" for none
 	lastLoadedTemplate *Template  // The template that created this context (for resolving relative paths)
 }
 
@@ -51,6 +52,9 @@ func NewRenderContext(env *Environment, context map[string]interface{}, engine *
 	ctx.env = env
 	ctx.engine = engine
 	ctx.data = context
+	if env != nil && env.autoescape {
+		ctx.autoescape = "html"
+	}
 	return ctx
 }
 
@@ -213,8 +217,9 @@ func (ctx *RenderContext) Clone() *RenderContext {
 	newCtx := NewRenderContext(ctx.env, nil, ctx.engine)
 	newCtx.parent = ctx
 
-	// Inherit sandbox state
+	// Inherit sandbox state and escaping strategy
 	newCtx.sandboxed = ctx.sandboxed
+	newCtx.autoescape = ctx.autoescape
 
 	// Copy the lastLoadedTemplate reference (crucial for relative path resolution)
 	newCtx.lastLoadedTemplate = ctx.lastLoadedTemplate
@@ -296,7 +301,11 @@ func (ctx *RenderContext) CallFunction(name string, args []interface{}) (interfa
 			}
 
 			// Regular function call
-			return fn(args...)
+			result, err := fn(args...)
+			if s, ok := result.(string); ok && err == nil && safeFunctions[name] {
+				return SafeString(s), nil
+			}
+			return result, err
 		}
 	}
 
@@ -1664,7 +1673,13 @@ func (ctx *RenderContext) ToString(val interface{}) string {
 	case float64:
 		return strconv.FormatFloat(v, 'f', -1, 64)
 	case bool:
-		return strconv.FormatBool(v)
+		// As in Twig: true prints "1", false prints nothing
+		if v {
+			return "1"
+		}
+		return ""
+	case SafeString:
+		return string(v)
 	case []byte:
 		return string(v)
 	case fmt.Stringer:

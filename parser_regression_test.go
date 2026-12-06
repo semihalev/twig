@@ -35,16 +35,16 @@ func TestParserExpressions(t *testing.T) {
 		{`{{ (1 + 2) * 3 }}`, "9"},
 		{`{{ -2 + 5 }}`, "3"},
 		{`{{ 1 + 2 ~ 3 }}`, "24"}, // ~ binds tighter than +, as in Twig
-		{`{{ 1 < 2 == true }}`, "true"},
-		{`{{ not (1 == 2) }}`, "true"},
-		{`{{ 1 == 1 and 2 > 1 }}`, "true"},
+		{`{{ 1 < 2 == true }}`, "1"},
+		{`{{ not (1 == 2) }}`, "1"},
+		{`{{ 1 == 1 and 2 > 1 }}`, "1"},
 		// Filters, subscripts and attributes on the right of an operator
 		{`{{ 'a' ~ name|upper }}`, "aBOB"},
 		{`{{ 1 + arr[1] }}`, "3"},
 		{`{{ -arr[1] }}`, "-2"},
 		{`{{ obj.items[0].name }}`, "x"},
 		{`{{ name|default('x')|upper ~ '!' }}`, "BOB!"},
-		{`{{ obj.items|length > 0 and name == 'bob' }}`, "true"},
+		{`{{ obj.items|length > 0 and name == 'bob' }}`, "1"},
 		// Ternaries
 		{`{{ name is defined ? 'y' : 'n' }}`, "y"},
 		{`{{ 'x' in ['x'] ? 1 : 2 }}`, "1"},
@@ -54,7 +54,7 @@ func TestParserExpressions(t *testing.T) {
 		{`{{ 6 is divisible by(3) ? 'd' : 'n' }}`, "d"},
 		{`{{ name is not null ? 'y' : 'n' }}`, "y"},
 		{`{{ zz not defined ? 'u' : 'd' }}`, "u"},
-		{`{{ name starts with 'b' }}`, "true"},
+		{`{{ name starts with 'b' }}`, "1"},
 		// Literals
 		{`{% set h = {k: 1, 'j': 2,} %}{{ h.k }}{{ h['j'] }}`, "12"},
 		{`{{ [1, 2,]|length }}`, "2"},

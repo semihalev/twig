@@ -45,7 +45,7 @@ func TestEdgeCases(t *testing.T) {
 			name:     "Boolean to string in concatenation",
 			source:   "Result: {{ 'Value is ' ~ value }}",
 			context:  map[string]interface{}{"value": true},
-			expected: "Result: Value is true",
+			expected: "Result: Value is 1", // Twig prints true as "1"
 		},
 		{
 			name:     "Number to string in concatenation",

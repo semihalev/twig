@@ -7,7 +7,6 @@ import (
 	"io"
 	"reflect"
 	"sort"
-	"strconv"
 	"strings"
 	"sync"
 	"unicode/utf8"
@@ -117,6 +116,7 @@ const (
 	NodeApply
 	NodeSandbox
 	NodeWith
+	NodeAutoescape
 )
 
 // RootNode represents the root of a template
@@ -813,7 +813,8 @@ func (n *SetNode) Render(w io.Writer, ctx *RenderContext) error {
 				return err
 			}
 		}
-		ctx.SetVariable(n.name, buf.String())
+		// The captured output is already escaped: it is safe, as in Twig
+		ctx.SetVariable(n.name, SafeString(buf.String()))
 		return nil
 	}
 
@@ -1394,6 +1395,10 @@ func collectBlocks(node Node, blocks map[string][]Node) {
 		for _, child := range n.body {
 			collectBlocks(child, blocks)
 		}
+	case *AutoescapeNode:
+		for _, child := range n.body {
+			collectBlocks(child, blocks)
+		}
 	case *MacroNode:
 		// Collect blocks from macro body
 		for _, child := range n.body {
@@ -1533,33 +1538,31 @@ func (n *PrintNode) Render(w io.Writer, ctx *RenderContext) error {
 		return err
 	}
 
-	// Convert result to string
-	var str string
-
-	// Make sure numbers are correctly converted to strings
-	switch v := result.(type) {
-	case int:
-		str = strconv.Itoa(v)
-	case float64:
-		str = strconv.FormatFloat(v, 'f', -1, 64)
-	case int64:
-		str = strconv.FormatInt(v, 10)
-	case bool:
-		str = strconv.FormatBool(v)
-	default:
-		// Use the regular ToString for other types
-		str = ctx.ToString(result)
-	}
-
 	// Log the output if debug is enabled (verbose level)
 	if IsDebugEnabled() && debugger.level >= DebugVerbose {
 		LogVerbose("Print node rendering at line %d: value=%v, type=%T", n.line, result, result)
 	}
 
-	// Write the result as-is without modification
-	// Let user handle proper quoting in templates
-	_, err = WriteString(w, str)
-	return err
+	// As in Twig, literals printed directly are never escaped
+	if isLiteralExpression(n.expression) {
+		_, err = WriteString(w, ctx.ToString(result))
+		return err
+	}
+
+	// Escaped when autoescaping is on, unless the value is safe
+	return ctx.writeValue(w, result)
+}
+
+// isLiteralExpression reports whether node is a literal, or a ternary whose
+// results are literals
+func isLiteralExpression(node Node) bool {
+	switch n := node.(type) {
+	case *LiteralNode:
+		return true
+	case *ConditionalNode:
+		return isLiteralExpression(n.trueExpr) && isLiteralExpression(n.falseExpr)
+	}
+	return false
 }
 
 // Release returns a PrintNode to the pool

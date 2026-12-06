@@ -13,6 +13,20 @@ func (ctx *RenderContext) ApplyFilter(name string, value interface{}, args ...in
 		return nil, NewFilterViolation(name)
 	}
 
+	// Filters see safe strings as plain strings: only the filters in
+	// safeFilters make their output safe again
+	if s, ok := value.(SafeString); ok {
+		value = string(s)
+	} else if name == "nl2br" && ctx.autoescape == "html" {
+		// nl2br's output is safe, so it escapes its input first (Twig's pre_escape)
+		value = htmlEscaper.Replace(ctx.ToString(value))
+	}
+	for i, arg := range args {
+		if s, ok := arg.(SafeString); ok {
+			args[i] = string(s)
+		}
+	}
+
 	// Look for the filter in the environment
 	if ctx.env != nil {
 		if filter, ok := ctx.env.filters[name]; ok {
@@ -21,7 +35,9 @@ func (ctx *RenderContext) ApplyFilter(name string, value interface{}, args ...in
 				return nil, err
 			}
 
-			// We've moved the script-specific string handling to PrintNode.Render
+			if s, ok := result.(string); ok && safeFilters[name] {
+				return SafeString(s), nil
+			}
 			return result, nil
 		}
 	}

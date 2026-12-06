@@ -1,0 +1,81 @@
+package twig
+
+import "testing"
+
+func TestAutoescape(t *testing.T) {
+	context := map[string]interface{}{
+		"html": `<b class="x">Tom & 'Jerry'</b>`,
+		"safe": SafeString("<i>ok</i>"),
+		"flag": true,
+		"off":  false,
+		"user": map[string]interface{}{"name": "<script>"},
+	}
+
+	tests := []struct {
+		name, source, want string
+	}{
+		{"variable", "{{ html }}", "&lt;b class=&quot;x&quot;&gt;Tom &amp; &#039;Jerry&#039;&lt;/b&gt;"},
+		{"attribute", "{{ user.name }}", "&lt;script&gt;"},
+		{"raw", "{{ html|raw }}", `<b class="x">Tom & 'Jerry'</b>`},
+		{"escape is not doubled", "{{ '<'|e }}{{ user.name|escape }}", "&lt;&lt;script&gt;"},
+		{"filter after raw escapes again", "{{ user.name|raw|upper }}", "&lt;SCRIPT&gt;"},
+		{"other filters escape", "{{ user.name|upper }}", "&lt;SCRIPT&gt;"},
+		{"literal", "{{ '<br>' }}", "<br>"},
+		{"ternary of literals", "{{ flag ? '<b>' : '' }}", "<b>"},
+		{"ternary with a variable", "{{ flag ? html : '' }}", "&lt;b class=&quot;x&quot;&gt;Tom &amp; &#039;Jerry&#039;&lt;/b&gt;"},
+		{"concatenation", "{{ '<p>' ~ user.name }}", "&lt;p&gt;&lt;script&gt;"},
+		{"SafeString value", "{{ safe }}", "<i>ok</i>"},
+		{"set keeps raw safe", "{% set s = user.name|raw %}{{ s }}", "<script>"},
+		{"block set is safe", "{% set s %}<b>{{ user.name }}</b>{% endset %}{{ s }}", "<b>&lt;script&gt;</b>"},
+		{"nl2br escapes its input", "{{ user.name|nl2br }}", "&lt;script&gt;"},
+		{"booleans", "[{{ flag }}][{{ off }}]", "[1][]"},
+		{"numbers", "{{ 1.5 + 1 }}", "2.5"},
+		{"autoescape false", "{% autoescape false %}{{ user.name }}{% endautoescape %}{{ user.name }}", "<script>&lt;script&gt;"},
+		{"autoescape js", "{% autoescape 'js' %}{{ user.name }}{% endautoescape %}", "\\u003Cscript\\u003E"},
+		{"autoescape html", "{% autoescape %}{{ user.name }}{% endautoescape %}", "&lt;script&gt;"},
+		{"loop", "{% for x in ['<a>', '&'] %}{{ x }}{% endfor %}", "&lt;a&gt;&amp;"},
+		{"macro output is not escaped twice", "{% macro m(v) %}<i>{{ v }}</i>{% endmacro %}{{ _self.m(user.name) }}", "<i>&lt;script&gt;</i>"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := renderString(t, tt.source, context); got != tt.want {
+				t.Errorf("%s\n got: %q\nwant: %q", tt.source, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestAutoescapeIncludeAndExtends(t *testing.T) {
+	engine := New()
+	engine.RegisterString("partial", "<p>{{ v }}</p>")
+	engine.RegisterString("base", "<main>{% block body %}{% endblock %}</main>")
+	engine.RegisterString("include_tag", "{% include 'partial' %}")
+	engine.RegisterString("child", "{% extends 'base' %}{% block body %}{{ v }}{% endblock %}")
+
+	for name, want := range map[string]string{
+		"include_tag": "<p>&lt;x&gt;</p>",
+		"child":       "<main>&lt;x&gt;</main>",
+	} {
+		got, err := engine.Render(name, map[string]interface{}{"v": "<x>"})
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if got != want {
+			t.Errorf("%s: got %q, want %q", name, got, want)
+		}
+	}
+}
+
+func TestSetAutoescapeOff(t *testing.T) {
+	engine := New()
+	engine.SetAutoescape(false)
+	engine.RegisterString("t", "{{ v }}|{{ v|e }}")
+	got, err := engine.Render("t", map[string]interface{}{"v": "<x>"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "<x>|&lt;x&gt;"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}

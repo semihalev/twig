@@ -80,20 +80,21 @@ var blockHandlers map[string]func(*Parser, *Parser) (Node, error)
 
 func init() {
 	blockHandlers = map[string]func(*Parser, *Parser) (Node, error){
-		"if":        (*Parser).parseIf,
-		"for":       (*Parser).parseFor,
-		"block":     (*Parser).parseBlock,
-		"extends":   (*Parser).parseExtends,
-		"include":   (*Parser).parseInclude,
-		"set":       (*Parser).parseSet,
-		"do":        (*Parser).parseDo,
-		"macro":     (*Parser).parseMacro,
-		"import":    (*Parser).parseImport,
-		"from":      (*Parser).parseFrom,
-		"spaceless": (*Parser).parseSpaceless,
-		"verbatim":  (*Parser).parseVerbatim,
-		"apply":     (*Parser).parseApply,
-		"with":      (*Parser).parseWith,
+		"if":         (*Parser).parseIf,
+		"for":        (*Parser).parseFor,
+		"block":      (*Parser).parseBlock,
+		"extends":    (*Parser).parseExtends,
+		"include":    (*Parser).parseInclude,
+		"set":        (*Parser).parseSet,
+		"do":         (*Parser).parseDo,
+		"macro":      (*Parser).parseMacro,
+		"import":     (*Parser).parseImport,
+		"from":       (*Parser).parseFrom,
+		"spaceless":  (*Parser).parseSpaceless,
+		"verbatim":   (*Parser).parseVerbatim,
+		"apply":      (*Parser).parseApply,
+		"with":       (*Parser).parseWith,
+		"autoescape": (*Parser).parseAutoescape,
 	}
 }
 
@@ -102,7 +103,7 @@ func init() {
 func isEndTagName(name string) bool {
 	switch name {
 	case "endif", "endfor", "endblock", "endmacro", "else", "elseif",
-		"endspaceless", "endapply", "endverbatim", "endset", "endwith":
+		"endspaceless", "endapply", "endverbatim", "endset", "endwith", "endautoescape":
 		return true
 	}
 	return false

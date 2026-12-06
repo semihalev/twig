@@ -91,6 +91,13 @@ func (e *Engine) SetStrictVars(strictVars bool) {
 	e.strictVars = strictVars
 }
 
+// SetAutoescape sets whether printed values are HTML escaped by default
+// (on by default, as in Twig). The {% autoescape %} tag, the raw and escape
+// filters and SafeString values override it.
+func (e *Engine) SetAutoescape(enabled bool) {
+	e.environment.autoescape = enabled
+}
+
 // EnableSandbox enables sandbox mode with the given security policy
 func (e *Engine) EnableSandbox(policy SecurityPolicy) {
 	e.environment.sandbox = true

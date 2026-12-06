@@ -4,6 +4,11 @@
 
 Templates written for Twig now render the same output here:
 
+- **Output is HTML escaped by default** (autoescape), as in Twig: `{{ var }}` prints `&lt;b&gt;` for `<b>`. Literals printed directly (`{{ '<br>' }}`) are not escaped. Use `|raw`, a `twig.SafeString` value, `{% autoescape false %}...{% endautoescape %}` (or `{% autoescape 'js' %}` for another strategy), or `engine.SetAutoescape(false)` for the old behavior. `escape`, `raw`, `nl2br` and `spaceless` output and `{% set x %}...{% endset %}` captures are not escaped again; `nl2br` escapes its input first.
+- `{{ true }}` prints `1` and `{{ false }}` prints nothing (was `true` / `false`), also in `~` concatenation.
+- `0.0`, `"0"` and zero values of every integer type are false in conditions.
+- `for` loops restore the loop variable, the key variable and `loop` afterwards (they leaked into the template); maps are iterated in key order.
+- `include ... with {...}` no longer leaks its variables into the including template.
 - `capitalize` upper cases only the first character of the string and lower cases the rest (`'hello WORLD'|capitalize` is `Hello world`, was `Hello World`); use `title` for every word. `title` keeps the original whitespace.
 - `nl2br` inserts `<br />` before each newline and keeps the newline (was: replaced it with `<br>`).
 - `url_encode` encodes a space as `%20` (was `+`), as PHP's `rawurlencode`; a map is encoded as a query string.
@@ -22,6 +27,10 @@ Templates written for Twig now render the same output here:
 - `date` formats with PHP `date()` codes correctly (`D, d M Y` printed garbage); supports `S`, `N`, `t`, `L`, `U`, escaped characters and more.
 - `trim` side argument, `join` last delimiter, `split('', n)`, `slice` without a length, numeric `sort`, `replace({...})`, `range(3, 1)` and `range('a', 'e')`, `max([...])`/`min([...])`, `merge` of different element types (panicked), and `escape` strategies `url`, `js`, `css`, `html_attr`.
 - `length`, `first`, `last`, `slice` and `reverse` count characters, not bytes.
+- Attributes of Go values work the Twig way: `user.name` reads the field `Name` or the methods `Name()`, `GetName()`, `IsName()`, `HasName()`; embedded fields, typed maps (`map[string]string`), `items.0`, `obj['attr']` and method calls with arguments (`obj.method(1, 'a')`) are supported.
+- No panic on a null key into a typed map (`intMap[missing]`) nor on `in` over a list of more than 50 maps.
+- `matches` accepts Go regexp classes such as `[\d]` and caches compiled patterns.
+- New operators: `??`, `**`, `//`, `..` and `?:`.
 - `format` follows PHP's `sprintf`: `'%s-%s'|format(1, 2)` is `1-2` (printed `%!s(int=1)`), `%d` converts strings, booleans print as `1`/empty, positional (`%2$s`) and custom padding (`%'*5d`) directives work, too few arguments is an error.
 
 ## New Features
