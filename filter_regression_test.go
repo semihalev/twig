@@ -382,6 +382,7 @@ func TestConstantErrors(t *testing.T) {
 		`{{ [1, 2]|join(x => 1) }}`:            "cannot be converted to a string",
 		`{{ 'a'|replace({a: x => 1}) }}`:       "cannot be converted to a string",
 		`{{ '%s'|format(x => 1) }}`:            "cannot be converted to a string",
+		`{{ {(x => 1): 1}|length }}`:           "cannot be converted to a string",
 	} {
 		engine := New()
 		if err := engine.RegisterString("t", src); err != nil {

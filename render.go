@@ -823,6 +823,8 @@ func (ctx *RenderContext) EvaluateExpression(node Node) (interface{}, error) {
 			// any other is cast to a string, as Twig's ArrayExpression
 			if _, ok := item.key.(*LiteralNode); ok {
 				result.Set(ctx.hashKey(keyVal), val)
+			} else if isArrowFunc(keyVal) {
+				return nil, errArrowString
 			} else {
 				result.Set(ctx.ToString(keyVal), val)
 			}
