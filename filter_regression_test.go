@@ -56,6 +56,12 @@ func TestFilterRegressions(t *testing.T) {
 		{`{{ "a b"|escape("html_attr")|raw }}`, "a&#x20;b"},
 		// url_encode of a map builds a query string
 		{`{{ {"a":"b","c":1}|url_encode|raw }}`, "a=b&c=1"},
+		// Twig compatibility (poll 1)
+		{`{{ "hELLO wORLD"|capitalize }}`, "Hello world"},
+		{`{{ "hello  wORLD"|title }}`, "Hello  World"},
+		{`{{ "a b"|url_encode }}`, "a%20b"},
+		{`{{ "a,;b;c"|split(",;")|join("|") }}`, "a|b;c"},
+		{"{{ \"a\\nb\"|nl2br|raw }}", "a<br />\nb"},
 	}
 
 	for _, c := range cases {

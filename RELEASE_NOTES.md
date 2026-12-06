@@ -1,3 +1,28 @@
+# Unreleased
+
+## Breaking Changes (Twig compatibility)
+
+Templates written for Twig now render the same output here:
+
+- `capitalize` upper cases only the first character of the string and lower cases the rest (`'hello WORLD'|capitalize` is `Hello world`, was `Hello World`); use `title` for every word. `title` keeps the original whitespace.
+- `nl2br` inserts `<br />` before each newline and keeps the newline (was: replaced it with `<br>`).
+- `url_encode` encodes a space as `%20` (was `+`), as PHP's `rawurlencode`; a map is encoded as a query string.
+- `split` with a multi-character delimiter splits on the whole delimiter (`'a, b'|split(', ')`), not on each of its characters.
+- `default` and the `empty` test no longer treat `0` as empty.
+- `join` without an argument joins with an empty string (was a space).
+
+## Bug Fixes
+
+- Cached templates rendered empty output from their second render on.
+- Concurrent renders raced on the engine's current template and on `FileSystemLoader`'s path cache.
+- `FileSystemLoader` rejects names that resolve outside its paths (`../secret`).
+- In a sandboxed include, every filter of a chain is checked against the policy, not only the last one.
+- Templates registered with `RegisterString` are kept when the cache is disabled (development mode).
+- `CompiledLoader.LoadAll` found no files (it compared the `.twig.compiled` extension with `filepath.Ext`).
+- `date` formats with PHP `date()` codes correctly (`D, d M Y` printed garbage); supports `S`, `N`, `t`, `L`, `U`, escaped characters and more.
+- `trim` side argument, `join` last delimiter, `split('', n)`, `slice` without a length, numeric `sort`, `replace({...})`, `range(3, 1)` and `range('a', 'e')`, `max([...])`/`min([...])`, `merge` of different element types (panicked), and `escape` strategies `url`, `js`, `css`, `html_attr`.
+- `length`, `first`, `last`, `slice` and `reverse` count characters, not bytes.
+
 # Twig v1.0.3 Release Notes
 
 ## New Features

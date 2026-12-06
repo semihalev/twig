@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -280,7 +281,7 @@ func (e *CoreExtension) filterEscape(value interface{}, args ...interface{}) (in
 	case "html_attr", "js", "css":
 		return escapeASCIIOnly(s, strategy), nil
 	case "url":
-		return strings.ReplaceAll(url.QueryEscape(s), "+", "%20"), nil
+		return rawURLEncode(s), nil
 	}
 	return nil, fmt.Errorf("invalid escaping strategy %q (valid: html, js, css, url, html_attr)", strategy)
 }
@@ -455,21 +456,6 @@ func (e *CoreExtension) filterSplit(value interface{}, args ...interface{}) (int
 		return parts, nil
 	}
 
-	// Handle multiple character delimiters (split on any character in the delimiter)
-	if len(delimiter) > 1 {
-		// Convert delimiter string to a regex character class
-		pattern := "[" + regexp.QuoteMeta(delimiter) + "]"
-		re := regexp.MustCompile(pattern)
-
-		if limit > 0 {
-			// Manual split with limit
-			parts := re.Split(s, limit)
-			return parts, nil
-		}
-
-		return re.Split(s, -1), nil
-	}
-
 	if limit > 0 {
 		return strings.SplitN(s, delimiter, limit), nil
 	}
@@ -588,15 +574,19 @@ func (e *CoreExtension) filterUrlEncode(value interface{}, args ...interface{}) 
 			if i > 0 {
 				b.WriteByte('&')
 			}
-			b.WriteString(url.QueryEscape(k))
+			b.WriteString(rawURLEncode(k))
 			b.WriteByte('=')
-			b.WriteString(url.QueryEscape(toString(params[k])))
+			b.WriteString(rawURLEncode(toString(params[k])))
 		}
 		return b.String(), nil
 	}
 
-	s := toString(value)
-	return url.QueryEscape(s), nil
+	return rawURLEncode(toString(value)), nil
+}
+
+// rawURLEncode encodes s as PHP's rawurlencode (RFC 3986): a space is %20
+func rawURLEncode(s string) string {
+	return strings.ReplaceAll(url.QueryEscape(s), "+", "%20")
 }
 
 // Function implementations
@@ -1636,14 +1626,9 @@ func (e *CoreExtension) filterCapitalize(value interface{}, args ...interface{})
 		return "", nil
 	}
 
-	words := strings.Fields(s)
-	for i, word := range words {
-		if len(word) > 0 {
-			words[i] = strings.ToUpper(word[0:1]) + strings.ToLower(word[1:])
-		}
-	}
-
-	return strings.Join(words, " "), nil
+	// As Twig: the first character upper case, all the others lower case
+	first, size := utf8.DecodeRuneInString(s)
+	return string(unicode.ToUpper(first)) + strings.ToLower(s[size:]), nil
 }
 
 // filterTitle implements a title case filter (similar to capitalize but for all words)
@@ -1653,14 +1638,24 @@ func (e *CoreExtension) filterTitle(value interface{}, args ...interface{}) (int
 		return "", nil
 	}
 
-	words := strings.Fields(s)
-	for i, word := range words {
-		if len(word) > 0 {
-			words[i] = strings.ToUpper(word[0:1]) + strings.ToLower(word[1:])
+	// Upper case each word's first character, keeping the whitespace as is
+	var b strings.Builder
+	b.Grow(len(s))
+	wordStart := true
+	for _, r := range s {
+		if unicode.IsSpace(r) {
+			wordStart = true
+			b.WriteRune(r)
+			continue
+		}
+		if wordStart {
+			b.WriteRune(unicode.ToUpper(r))
+			wordStart = false
+		} else {
+			b.WriteRune(unicode.ToLower(r))
 		}
 	}
-
-	return strings.Join(words, " "), nil
+	return b.String(), nil
 }
 
 func (e *CoreExtension) filterFirst(value interface{}, args ...interface{}) (interface{}, error) {
@@ -1970,7 +1965,7 @@ func (e *CoreExtension) filterStripTags(value interface{}, args ...interface{}) 
 }
 
 var (
-	nl2brReplacer   = strings.NewReplacer("\r\n", "<br>", "\n", "<br>", "\r", "<br>")
+	nl2brReplacer   = strings.NewReplacer("\r\n", "<br />\r\n", "\n\r", "<br />\n\r", "\n", "<br />\n", "\r", "<br />\r")
 	stripTagsRegexp = regexp.MustCompile("<[^>]*>")
 	spacelessRegexp = regexp.MustCompile(`>\s+<`)
 )
@@ -2204,7 +2199,7 @@ func (e *CoreExtension) filterRound(value interface{}, args ...interface{}) (int
 func (e *CoreExtension) filterNl2Br(value interface{}, args ...interface{}) (interface{}, error) {
 	s := toString(value)
 
-	// Replace newlines with <br> (HTML5 style, no self-closing slash)
+	// Insert <br /> before each newline and keep the newline, as PHP's nl2br
 	return nl2brReplacer.Replace(s), nil
 }
 

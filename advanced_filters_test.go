@@ -143,7 +143,7 @@ func TestAdvancedFilters(t *testing.T) {
 		// Chained filters
 		{
 			name:     "Multiple chained filters",
-			source:   "{{ 'HELLO WORLD'|lower|capitalize|replace('World', 'everyone') }}",
+			source:   "{{ 'HELLO WORLD'|lower|capitalize|replace('world', 'everyone') }}",
 			context:  nil,
 			expected: "Hello everyone",
 		},

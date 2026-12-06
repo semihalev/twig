@@ -37,7 +37,7 @@ func TestOrganizedCoreFilters(t *testing.T) {
 			name:     "Capitalize filter",
 			source:   "{{ 'hello world'|capitalize }}",
 			context:  nil,
-			expected: "Hello World",
+			expected: "Hello world",
 		},
 		{
 			name:     "Trim filter",
@@ -168,7 +168,7 @@ func TestStringFilters(t *testing.T) {
 			name:     "Capitalize filter (repeated)",
 			source:   "{{ 'hello world'|capitalize }}",
 			context:  nil,
-			expected: "Hello World",
+			expected: "Hello world",
 		},
 		{
 			name:     "Split filter",
@@ -186,13 +186,13 @@ func TestStringFilters(t *testing.T) {
 			name:     "Nl2br filter",
 			source:   "{{ 'Line 1\nLine 2'|nl2br }}",
 			context:  nil,
-			expected: "Line 1<br>Line 2",
+			expected: "Line 1<br />\nLine 2",
 		},
 		{
 			name:     "URL encode filter",
 			source:   "{{ 'hello world?'|url_encode }}",
 			context:  nil,
-			expected: "hello+world%3F",
+			expected: "hello%20world%3F",
 		},
 		{
 			name:     "Title case filter",
@@ -225,8 +225,8 @@ func TestStringFilters(t *testing.T) {
 			expected: "hello ",
 		},
 		{
-			name:     "Split on multiple characters",
-			source:   "{{ 'hello,world;universe'|split(',;')|join('-') }}",
+			name:     "Split on a multi-character delimiter",
+			source:   "{{ 'hello, world, universe'|split(', ')|join('-') }}",
 			context:  nil,
 			expected: "hello-world-universe",
 		},
@@ -246,7 +246,7 @@ func TestStringFilters(t *testing.T) {
 			name:     "Multiple line breaks in nl2br",
 			source:   "{{ 'Line 1\n\nLine 3'|nl2br }}",
 			context:  nil,
-			expected: "Line 1<br><br>Line 3",
+			expected: "Line 1<br />\n<br />\nLine 3",
 		},
 	}
 
