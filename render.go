@@ -323,17 +323,25 @@ func (ctx *RenderContext) CallFunction(name string, args []interface{}) (interfa
 
 	// Check if it's a macro
 	if macro, ok := ctx.GetMacro(name); ok {
-		// Return a callable function
-		return func(w io.Writer) error {
-			macroNode, ok := macro.(*MacroNode)
-			if !ok {
-				return fmt.Errorf("'%s' is not a macro", name)
-			}
-			return macroNode.CallMacro(w, ctx, args...)
-		}, nil
+		return ctx.renderMacro(macro, name, args)
 	}
 
 	return nil, fmt.Errorf("function '%s' not found", name)
+}
+
+// renderMacro calls a macro and returns its output, marked safe as Twig
+// marks macro output
+func (ctx *RenderContext) renderMacro(macro interface{}, name string, args []interface{}) (interface{}, error) {
+	macroNode, ok := macro.(*MacroNode)
+	if !ok {
+		return nil, fmt.Errorf("'%s' is not a macro", name)
+	}
+	buf := GetBuffer()
+	defer buf.Release()
+	if err := macroNode.CallMacro(buf, ctx, args...); err != nil {
+		return nil, err
+	}
+	return SafeString(buf.String()), nil
 }
 
 // callRangeFunction implements the range function
@@ -720,12 +728,8 @@ func (ctx *RenderContext) EvaluateExpression(node Node) (interface{}, error) {
 						LogVerbose("Found macro '%s' in module map", n.name)
 					}
 
-					// If the macro is a MacroNode, return a callable to render it
 					if macroNode, ok := macroObj.(*MacroNode); ok {
-						// Return a callable that can be rendered later
-						return func(w io.Writer) error {
-							return macroNode.CallMacro(w, ctx, args...)
-						}, nil
+						return ctx.renderMacro(macroNode, n.name, args)
 					}
 				}
 			}
@@ -763,14 +767,7 @@ func (ctx *RenderContext) EvaluateExpression(node Node) (interface{}, error) {
 				args[i] = val
 			}
 
-			// Return a callable that can be rendered later
-			return func(w io.Writer) error {
-				macroNode, ok := macro.(*MacroNode)
-				if !ok {
-					return fmt.Errorf("'%s' is not a macro", n.name)
-				}
-				return macroNode.CallMacro(w, ctx, args...)
-			}, nil
+			return ctx.renderMacro(macro, n.name, args)
 		}
 
 		// Otherwise, it's a regular function call
@@ -1551,7 +1548,7 @@ func (ctx *RenderContext) equals(a, b interface{}) bool {
 // toNumber converts a value to a float64, returning ok=false if not possible
 func (ctx *RenderContext) toNumber(val interface{}) (float64, bool) {
 	if val == nil {
-		return 0, false
+		return 0, true // null is 0 in arithmetic and comparisons, as in Twig
 	}
 
 	switch v := val.(type) {

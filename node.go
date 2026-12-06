@@ -1520,12 +1520,6 @@ func (n *PrintNode) Render(w io.Writer, ctx *RenderContext) error {
 		return err
 	}
 
-	// Check if result is a callable for macros
-	if callable, ok := result.(func(io.Writer) error); ok {
-		// Execute the callable directly
-		return callable(w)
-	}
-
 	// Handle special case for parent() function which returns func(*RenderContext)(interface{}, error)
 	if parentFunc, ok := result.(func(*RenderContext) (interface{}, error)); ok {
 		// This is the parent function - execute it with the current context

@@ -141,3 +141,33 @@ func TestMatchesUsesGoRegexpClasses(t *testing.T) {
 		}
 	}
 }
+
+// null is 0 in arithmetic, so reduce works without an initial value
+func TestNullArithmetic(t *testing.T) {
+	for src, want := range map[string]string{
+		`{{ null + 1 }}`:                          "1",
+		`{{ missing * 2 }}`:                       "0",
+		`{{ [1, 2, 3]|reduce((c, v) => c + v) }}`: "6",
+		`{{ null < 1 ? 'y' : 'n' }}`:              "y",
+	} {
+		if got := renderString(t, src, nil); got != want {
+			t.Errorf("%s: got %q, want %q", src, got, want)
+		}
+	}
+}
+
+// A macro call is a value, its output, not a func pointer
+func TestMacroCallAsValue(t *testing.T) {
+	macro := `{% macro m(v) %}<{{ v }}>{% endmacro %}`
+	for src, want := range map[string]string{
+		`{{ [_self.m(2)]|join }}`:                   "&lt;2&gt;",
+		`{{ [_self.m(2)]|join|raw }}`:               "<2>",
+		`{% set r = _self.m(1) %}[{{ r }}]`:         "[<1>]",
+		`{% if _self.m(1) == '<1>' %}eq{% endif %}`: "eq",
+		`{{ [m(3)]|first }}`:                        "<3>",
+	} {
+		if got := renderString(t, macro+src, nil); got != want {
+			t.Errorf("%s: got %q, want %q", src, got, want)
+		}
+	}
+}
