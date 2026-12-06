@@ -52,6 +52,7 @@ Templates written for Twig now render the same output here:
 - `<`, `>`, `<=`, `>=` and `<=>` compare as PHP 8: strings that are not numeric compare as strings (`'b' > 'a'` and `1 < 'a'` were errors), a boolean or `null` compares as a boolean (`null < -1`); `==` compares a boolean with anything as a boolean (`[] == false` is true).
 - Numeric strings are PHP 8's in comparisons and arithmetic: whitespace around the number is allowed (`' 1' == 1`), and `'inf'`, `'nan'`, hex (`'0x1A'`) and `'1_0'` are not numbers.
 - `number_format` and `round` round halves away from zero, as PHP: `1234.5|number_format` is `1,235` (was `1,234`), `2.675|round(2)` and `0.285|round(2)` are `2.68` and `0.29`; `number_format` never prints `-0`.
+- `number_format` casts its value to float as Twig: `'1,234'` is `1`, `' 12.5abc'` is `12.5`, `'abc'` and `null` are `0`; they were printed unchanged.
 - `length`, `first`, `last`, `slice` and `reverse` count characters, not bytes.
 - `first`, `last` and `slice` of a hash take its entries in key order, as a `for` loop iterates them (`first` returned a random value; `last` and `slice` were errors).
 - Attributes of Go values work the Twig way: `user.name` reads the field `Name` or the methods `Name()`, `GetName()`, `IsName()`, `HasName()`; embedded fields, typed maps (`map[string]string`), `items.0`, `obj['attr']` and method calls with arguments (`obj.method(1, 'a')`) are supported.

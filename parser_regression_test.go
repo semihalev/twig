@@ -925,6 +925,19 @@ func TestMissingSequenceItem(t *testing.T) {
 	}
 }
 
+// number_format casts its value to float, as Twig
+func TestNumberFormatCast(t *testing.T) {
+	src := `{{ '1,234'|number_format }}|{{ ' 12.5abc'|number_format(1) }}|{{ 'abc'|number_format }}|{{ null|number_format }}|{{ '1e3'|number_format }}`
+	e := New()
+	if err := e.RegisterString("t", src); err != nil {
+		t.Fatal(err)
+	}
+	want := "1|12.5|0|0|1,000"
+	if got, err := e.Render("t", nil); got != want || err != nil {
+		t.Errorf("got %q, %v, want %q", got, err, want)
+	}
+}
+
 // An item whose value is null exists, so it is defined, as array_key_exists
 func TestNullItemDefined(t *testing.T) {
 	src := `{% set s = [null] %}{% set h = {a: null} %}` +

@@ -2579,10 +2579,8 @@ func (e *CoreExtension) filterSort(value interface{}, args ...interface{}) (inte
 }
 
 func (e *CoreExtension) filterNumberFormat(value interface{}, args ...interface{}) (interface{}, error) {
-	num, err := toFloat64(value)
-	if err != nil {
-		return value, nil
-	}
+	// As Twig, the value is cast to float
+	num := sprintfNumber(value)
 
 	// Default parameters
 	decimals := 0
@@ -3136,7 +3134,7 @@ func phpSprintf(format string, args []interface{}) (string, error) {
 	return b.String(), nil
 }
 
-// sprintfNumber converts a sprintf argument to a number as PHP does: a
+// sprintfNumber converts a sprintf argument to a number as PHP's (float) does: a
 // string is its leading number (" 7" is 7, "12.7abc" is 12.7, "abc" is 0)
 func sprintfNumber(arg interface{}) float64 {
 	s, ok := arg.(string)
