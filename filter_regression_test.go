@@ -368,6 +368,8 @@ func TestArrayFiltersKeepOrder(t *testing.T) {
 		// slice is array_slice: integer keys are numbered again unless
 		// preserve_keys, string keys stay
 		{`{{ [3, 1, 2]|slice(1, 1, true)|json_encode|raw }}|{{ [3, 1, 2]|slice(1, preserve_keys: true)|keys|join }}|{{ [3, 1, 2]|sort|slice(0, 2)|json_encode|raw }}`, `{"1":1}|12|[1,2]`},
+		// null is sliced as the string ''
+		{`{{ (null|slice(0, 1)) is same as('') ? 'E' : 'X' }}`, "E"},
 		{`{{ {5: 'a', 6: 'b', x: 'c'}|slice(1)|json_encode|raw }}|{{ {5: 'a', 6: 'b', x: 'c'}|slice(1, 2, true)|json_encode|raw }}`, `{"0":"b","x":"c"}|{"6":"b","x":"c"}`},
 		// reverse is array_reverse
 		{`{{ {a:1,b:2}|reverse|keys|join(',') }}`, "b,a"},

@@ -2435,7 +2435,8 @@ func (e *CoreExtension) filterReverse(value interface{}, args ...interface{}) (i
 
 func (e *CoreExtension) filterSlice(value interface{}, args ...interface{}) (interface{}, error) {
 	if value == nil {
-		return nil, nil
+		// Twig slices null as the string ''
+		return "", nil
 	}
 
 	// Need at least the start index
