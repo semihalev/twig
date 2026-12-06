@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"path/filepath"
 	"reflect"
 	"strconv"
 	"strings"
@@ -669,32 +668,10 @@ func (n *ExtendsNode) Render(w io.Writer, ctx *RenderContext) error {
 		return fmt.Errorf("no template engine available to load parent template: %s", templateName)
 	}
 
-	// Handle relative paths for templates
-	resolvedName := templateName
-	if strings.HasPrefix(templateName, "./") || strings.HasPrefix(templateName, "../") {
-		// Get the directory of the current template
-		currentTemplate := ctx.engine.currentTemplate
-		if currentTemplate != "" {
-			// Extract the directory part of the current template
-			currentDir := filepath.Dir(currentTemplate)
-			// Join the directory with the relative path
-			resolvedName = filepath.Join(currentDir, templateName)
-		}
-	}
-
-	// Load the parent template with resolved path
-	parentTemplate, err := ctx.engine.Load(resolvedName)
+	// Load the parent template, resolving relative paths against this one
+	parentTemplate, err := ctx.engine.loadRelative(ctx.lastLoadedTemplate, templateName)
 	if err != nil {
-		// Only try the fallback if the template was not found AND the paths are different
-		if errors.Is(err, ErrTemplateNotFound) && resolvedName != templateName {
-			parentTemplate, err = ctx.engine.Load(templateName)
-			if err != nil {
-				return err
-			}
-		} else {
-			// For any other error (including syntax errors), return immediately
-			return err
-		}
+		return err
 	}
 
 	// Blocks from child template are registered to the parent context
@@ -780,38 +757,13 @@ func (n *IncludeNode) Render(w io.Writer, ctx *RenderContext) error {
 		return fmt.Errorf("no template engine available to load included template: %s", templateName)
 	}
 
-	// Handle relative paths for templates
-	resolvedName := templateName
-	if strings.HasPrefix(templateName, "./") || strings.HasPrefix(templateName, "../") {
-		// Get the directory of the current template
-		currentTemplate := ctx.engine.currentTemplate
-		if currentTemplate != "" {
-			// Extract the directory part of the current template
-			currentDir := filepath.Dir(currentTemplate)
-			// Join the directory with the relative path
-			resolvedName = filepath.Join(currentDir, templateName)
-		}
-	}
-
-	// Load the template with resolved path
-	template, err := ctx.engine.Load(resolvedName)
+	// Load the template, resolving relative paths against this one
+	template, err := ctx.engine.loadRelative(ctx.lastLoadedTemplate, templateName)
 	if err != nil {
-		// Only try the fallback if the template was not found AND the paths are different
-		if errors.Is(err, ErrTemplateNotFound) && resolvedName != templateName {
-			template, err = ctx.engine.Load(templateName)
-			if err != nil {
-				if n.ignoreMissing && errors.Is(err, ErrTemplateNotFound) {
-					return nil
-				}
-				return err
-			}
-		} else {
-			if n.ignoreMissing && errors.Is(err, ErrTemplateNotFound) {
-				return nil
-			}
-			// For any other error (including syntax errors), return immediately
-			return err
+		if n.ignoreMissing && errors.Is(err, ErrTemplateNotFound) {
+			return nil
 		}
+		return err
 	}
 
 	// Create optimized context handling for includes
@@ -844,7 +796,8 @@ func (n *IncludeNode) Render(w io.Writer, ctx *RenderContext) error {
 
 		// Create a new context
 		includeCtx = NewRenderContext(ctx.env, contextVars, ctx.engine)
-		// Set the template as the lastLoadedTemplate for relative path resolutionn			includeCtx.lastLoadedTemplate = template
+		// Set the template as the lastLoadedTemplate for relative path resolution
+		includeCtx.lastLoadedTemplate = template
 		defer includeCtx.Release()
 
 		// If sandboxed, enable sandbox mode
@@ -1194,37 +1147,16 @@ func (n *ImportNode) Render(w io.Writer, ctx *RenderContext) error {
 		return fmt.Errorf("no template engine available to load imported template: %s", templateName)
 	}
 
-	// Handle relative paths for templates
-	resolvedName := templateName
-	if strings.HasPrefix(templateName, "./") || strings.HasPrefix(templateName, "../") {
-		// Get the directory of the current template
-		currentTemplate := ctx.engine.currentTemplate
-		if currentTemplate != "" {
-			// Extract the directory part of the current template
-			currentDir := filepath.Dir(currentTemplate)
-			// Join the directory with the relative path
-			resolvedName = filepath.Join(currentDir, templateName)
-		}
-	}
-
-	// Load the template with resolved path
-	template, err := ctx.engine.Load(resolvedName)
+	// Load the template, resolving relative paths against this one
+	template, err := ctx.engine.loadRelative(ctx.lastLoadedTemplate, templateName)
 	if err != nil {
-		// Only try the fallback if the template was not found AND the paths are different
-		if errors.Is(err, ErrTemplateNotFound) && resolvedName != templateName {
-			template, err = ctx.engine.Load(templateName)
-			if err != nil {
-				return err
-			}
-		} else {
-			// For any other error (including syntax errors), return immediately
-			return err
-		}
+		return err
 	}
 
 	// Create a new context for the imported template
 	importCtx := NewRenderContext(ctx.env, nil, ctx.engine)
-	// Set the template as the lastLoadedTemplate for relative path resolutionn	importCtx.lastLoadedTemplate = template
+	// Set the template as the lastLoadedTemplate for relative path resolution
+	importCtx.lastLoadedTemplate = template
 
 	// Ensure context is released even in error paths
 	defer importCtx.Release()
@@ -1285,37 +1217,16 @@ func (n *FromImportNode) Render(w io.Writer, ctx *RenderContext) error {
 		return fmt.Errorf("no template engine available to load imported template: %s", templateName)
 	}
 
-	// Handle relative paths for templates
-	resolvedName := templateName
-	if strings.HasPrefix(templateName, "./") || strings.HasPrefix(templateName, "../") {
-		// Get the directory of the current template
-		currentTemplate := ctx.engine.currentTemplate
-		if currentTemplate != "" {
-			// Extract the directory part of the current template
-			currentDir := filepath.Dir(currentTemplate)
-			// Join the directory with the relative path
-			resolvedName = filepath.Join(currentDir, templateName)
-		}
-	}
-
-	// Load the template with resolved path
-	template, err := ctx.engine.Load(resolvedName)
+	// Load the template, resolving relative paths against this one
+	template, err := ctx.engine.loadRelative(ctx.lastLoadedTemplate, templateName)
 	if err != nil {
-		// Only try the fallback if the template was not found AND the paths are different
-		if errors.Is(err, ErrTemplateNotFound) && resolvedName != templateName {
-			template, err = ctx.engine.Load(templateName)
-			if err != nil {
-				return err
-			}
-		} else {
-			// For any other error (including syntax errors), return immediately
-			return err
-		}
+		return err
 	}
 
 	// Create a new context for the imported template
 	importCtx := NewRenderContext(ctx.env, nil, ctx.engine)
-	// Set the template as the lastLoadedTemplate for relative path resolutionn	importCtx.lastLoadedTemplate = template
+	// Set the template as the lastLoadedTemplate for relative path resolution
+	importCtx.lastLoadedTemplate = template
 
 	// Ensure context is released even in error paths
 	defer importCtx.Release()

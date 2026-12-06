@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
+	"sync"
 )
 
 // Loader defines the interface for template loading
@@ -30,6 +32,7 @@ type FileSystemLoader struct {
 	defaultPaths []string
 	// Stores paths for each loaded template to avoid repeatedly searching for the file
 	templatePaths map[string]string
+	mu            sync.RWMutex // guards templatePaths
 }
 
 // ArrayLoader loads templates from an in-memory array
@@ -66,112 +69,83 @@ func NewFileSystemLoader(paths []string) *FileSystemLoader {
 	}
 }
 
-// Load loads a template from the file system
-func (l *FileSystemLoader) Load(name string) (string, error) {
-	// Check if we already know the location of this template
-	if filePath, ok := l.templatePaths[name]; ok {
-		// Check if file still exists at this path
-		if _, err := os.Stat(filePath); err == nil {
-			// Read file content
-			content, err := os.ReadFile(filePath)
-			if err != nil {
-				return "", fmt.Errorf("error reading template %s: %w", name, err)
-			}
-
-			return string(content), nil
+// find returns the path and file info of a template, using the path cache
+// when it can. Names that resolve outside the loader's paths are not found.
+func (l *FileSystemLoader) find(name string) (string, os.FileInfo, error) {
+	l.mu.RLock()
+	filePath, ok := l.templatePaths[name]
+	l.mu.RUnlock()
+	if ok {
+		if info, err := os.Stat(filePath); err == nil {
+			return filePath, info, nil
 		}
-		// If file doesn't exist anymore, remove from cache and search again
+		// The file moved or was removed: forget it and search again
+		l.mu.Lock()
 		delete(l.templatePaths, name)
+		l.mu.Unlock()
 	}
 
-	// Check each path for the template
 	for _, path := range l.paths {
 		filePath := filepath.Join(path, name)
 
-		// Add suffix if not already present
-		if !hasSuffix(filePath, l.suffix) {
-			filePath = filePath + l.suffix
+		// Reject names such as "../secret" that escape the template path
+		if rel, err := filepath.Rel(path, filePath); err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			continue
 		}
 
-		// Check if file exists
-		if _, err := os.Stat(filePath); err == nil {
-			// Save the path for future lookups
+		// Add suffix if not already present
+		if !strings.HasSuffix(filePath, l.suffix) {
+			filePath += l.suffix
+		}
+
+		if info, err := os.Stat(filePath); err == nil && !info.IsDir() {
+			l.mu.Lock()
 			l.templatePaths[name] = filePath
-
-			// Read file content
-			content, err := os.ReadFile(filePath)
-			if err != nil {
-				return "", fmt.Errorf("error reading template %s: %w", name, err)
-			}
-
-			return string(content), nil
+			l.mu.Unlock()
+			return filePath, info, nil
 		}
 	}
 
-	return "", fmt.Errorf("%w: %s", ErrTemplateNotFound, name)
+	return "", nil, fmt.Errorf("%w: %s", ErrTemplateNotFound, name)
+}
+
+// Load loads a template from the file system
+func (l *FileSystemLoader) Load(name string) (string, error) {
+	filePath, _, err := l.find(name)
+	if err != nil {
+		return "", err
+	}
+
+	content, err := os.ReadFile(filePath)
+	if err != nil {
+		return "", fmt.Errorf("error reading template %s: %w", name, err)
+	}
+
+	return string(content), nil
 }
 
 // Exists checks if a template exists in the file system
 func (l *FileSystemLoader) Exists(name string) bool {
-	// Check each path for the template
-	for _, path := range l.paths {
-		filePath := filepath.Join(path, name)
-
-		// Add suffix if not already present
-		if !hasSuffix(filePath, l.suffix) {
-			filePath = filePath + l.suffix
-		}
-
-		// Check if file exists
-		if _, err := os.Stat(filePath); err == nil {
-			return true
-		}
-	}
-
-	return false
+	_, _, err := l.find(name)
+	return err == nil
 }
 
 // SetSuffix sets the file suffix for templates
 func (l *FileSystemLoader) SetSuffix(suffix string) {
+	l.mu.Lock()
 	l.suffix = suffix
+	l.templatePaths = make(map[string]string) // cached paths used the old suffix
+	l.mu.Unlock()
 }
 
 // GetModifiedTime returns the last modification time of a template file
 func (l *FileSystemLoader) GetModifiedTime(name string) (int64, error) {
-	// If we already know where this template is, check that path directly
-	if filePath, ok := l.templatePaths[name]; ok {
-		info, err := os.Stat(filePath)
-		if err != nil {
-			// If file doesn't exist anymore, remove from cache
-			if os.IsNotExist(err) {
-				delete(l.templatePaths, name)
-			}
-			return 0, err
-		}
-
-		return info.ModTime().Unix(), nil
+	_, info, err := l.find(name)
+	if err != nil {
+		return 0, err
 	}
 
-	// Otherwise search for the template
-	for _, path := range l.paths {
-		filePath := filepath.Join(path, name)
-
-		// Add suffix if not already present
-		if !hasSuffix(filePath, l.suffix) {
-			filePath = filePath + l.suffix
-		}
-
-		// Check if file exists
-		info, err := os.Stat(filePath)
-		if err == nil {
-			// Save the path for future lookups
-			l.templatePaths[name] = filePath
-
-			return info.ModTime().Unix(), nil
-		}
-	}
-
-	return 0, fmt.Errorf("%w: %s", ErrTemplateNotFound, name)
+	return info.ModTime().UnixNano(), nil
 }
 
 // NewArrayLoader creates a new array loader
@@ -233,9 +207,4 @@ func (l *ChainLoader) Exists(name string) bool {
 // AddLoader adds a loader to the chain
 func (l *ChainLoader) AddLoader(loader Loader) {
 	l.loaders = append(l.loaders, loader)
-}
-
-// Helper function to check if a string has a suffix
-func hasSuffix(s, suffix string) bool {
-	return len(s) >= len(suffix) && s[len(s)-len(suffix):] == suffix
 }

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -12,14 +13,13 @@ import (
 
 // Engine represents the Twig template engine
 type Engine struct {
-	templates       map[string]*Template
-	mu              sync.RWMutex
-	autoReload      bool
-	strictVars      bool
-	loaders         []Loader
-	environment     *Environment
-	debug           bool
-	currentTemplate string // Tracks the name of the template currently being rendered
+	templates   map[string]*Template
+	mu          sync.RWMutex
+	autoReload  bool
+	strictVars  bool
+	loaders     []Loader
+	environment *Environment
+	debug       bool
 
 	// Test helper - override Parse function
 	Parse func(source string) (*Template, error)
@@ -131,62 +131,18 @@ func (e *Engine) SetDevelopmentMode(enabled bool) {
 
 // Render renders a template with the given context
 func (e *Engine) Render(name string, context map[string]interface{}) (string, error) {
-	LogInfo("Rendering template: %s", name)
+	buf := NewStringBuffer()
+	defer buf.Release()
 
-	// Store current template name and previous template name
-	prevTemplate := e.currentTemplate
-	e.currentTemplate = name
-	defer func() {
-		// Restore previous template name when we're done
-		e.currentTemplate = prevTemplate
-	}()
-
-	template, err := e.Load(name)
-	if err != nil {
-		LogError(err, fmt.Sprintf("Failed to load template: %s", name))
+	if err := e.RenderTo(buf, name, context); err != nil {
 		return "", err
 	}
-
-	// If debug is enabled, use more detailed error reporting
-	if e.environment.debug {
-		var buf StringBuffer
-		ctx := NewRenderContext(e.environment, context, e)
-		defer ctx.Release()
-
-		// Use debug rendering with enhanced error reporting
-		err = DebugRender(&buf, template, ctx)
-		if err != nil {
-			LogError(err, fmt.Sprintf("Error rendering template: %s", name))
-			// Enhance error with template information
-			if enhancedErr, ok := err.(*EnhancedError); !ok {
-				err = NewError(err, name, 0, 0, template.source)
-			} else {
-				// Already enhanced, just ensure template name is set
-				if enhancedErr.Template == "" {
-					enhancedErr.Template = name
-				}
-			}
-			return "", err
-		}
-
-		return buf.String(), nil
-	}
-
-	// Normal rendering path without debug overhead
-	return template.Render(context)
+	return buf.String(), nil
 }
 
 // RenderTo renders a template to a writer
 func (e *Engine) RenderTo(w io.Writer, name string, context map[string]interface{}) error {
-	LogInfo("Rendering template to writer: %s", name)
-
-	// Store current template name and previous template name
-	prevTemplate := e.currentTemplate
-	e.currentTemplate = name
-	defer func() {
-		// Restore previous template name when we're done
-		e.currentTemplate = prevTemplate
-	}()
+	LogInfo("Rendering template: %s", name)
 
 	template, err := e.Load(name)
 	if err != nil {
@@ -224,35 +180,32 @@ func (e *Engine) RenderTo(w io.Writer, name string, context map[string]interface
 
 // Load loads a template by name
 func (e *Engine) Load(name string) (*Template, error) {
-	// Only check the cache if caching is enabled
-	if e.environment.cache {
-		// Use a quick check under read lock first to avoid contention
-		e.mu.RLock()
-		tmpl, ok := e.templates[name]
-		e.mu.RUnlock()
+	e.mu.RLock()
+	tmpl, ok := e.templates[name]
+	e.mu.RUnlock()
 
-		// If template exists in cache
-		if ok {
+	if ok {
+		// Templates registered directly (strings, compiled) have no loader
+		// to load them again, so they are served whether caching is on or not
+		if tmpl.loader == nil {
+			return tmpl, nil
+		}
+
+		if e.environment.cache {
 			// If auto-reload is disabled, return the cached template immediately
 			if !e.autoReload {
 				return tmpl, nil
 			}
 
-			// If auto-reload is enabled, check if the template has been modified
+			// Reload when the loader reports a different modification time
 			needsReload := false
-
-			if tmpl.loader != nil {
-				// Check if the loader supports timestamp checking
-				if tsLoader, ok := tmpl.loader.(TimestampAwareLoader); ok {
-					// Get the current modification time
-					currentModTime, err := tsLoader.GetModifiedTime(name)
-					if err != nil || currentModTime > tmpl.lastModified {
-						needsReload = true
-					}
+			if tsLoader, ok := tmpl.loader.(TimestampAwareLoader); ok {
+				currentModTime, err := tsLoader.GetModifiedTime(name)
+				if err != nil || currentModTime != tmpl.lastModified {
+					needsReload = true
 				}
 			}
 
-			// If no reload needed, return cached template
 			if !needsReload {
 				return tmpl, nil
 			}
@@ -332,6 +285,23 @@ func (e *Engine) Load(name string) (*Template, error) {
 	return template, nil
 }
 
+// loadRelative loads a template named inside the template from (extends,
+// include, import, from). A name starting with "./" or "../" is resolved
+// against the directory of from first, then tried as given.
+func (e *Engine) loadRelative(from *Template, name string) (*Template, error) {
+	if from == nil || from.name == "" || !(strings.HasPrefix(name, "./") || strings.HasPrefix(name, "../")) {
+		return e.Load(name)
+	}
+
+	resolved := filepath.Join(filepath.Dir(from.name), name)
+	template, err := e.Load(resolved)
+	// Only fall back to the name as given when the resolved one was not found
+	if err != nil && errors.Is(err, ErrTemplateNotFound) && resolved != name {
+		return e.Load(name)
+	}
+	return template, err
+}
+
 // RegisterString registers a template from a string source
 func (e *Engine) RegisterString(name string, source string) error {
 	parser := &Parser{}
@@ -340,26 +310,14 @@ func (e *Engine) RegisterString(name string, source string) error {
 		return err
 	}
 
-	// String templates always use the current time as modification time
-	// and null loader since they're not loaded from a file
-	now := time.Now().Unix()
-
-	template := &Template{
-		name:         name,
-		source:       source,
-		nodes:        nodes,
-		env:          e.environment,
-		engine:       e,
-		lastModified: now,
-		loader:       nil, // String templates don't have a loader
-	}
-
-	// Only cache if caching is enabled
-	if e.environment.cache {
-		e.mu.Lock()
-		e.templates[name] = template
-		e.mu.Unlock()
-	}
+	// String templates have no loader since they're not loaded from a file
+	e.RegisterTemplate(name, &Template{
+		name:   name,
+		source: source,
+		nodes:  nodes,
+		env:    e.environment,
+		engine: e,
+	})
 
 	return nil
 }
@@ -406,15 +364,14 @@ func (e *Engine) GetCachedTemplateNames() []string {
 func (e *Engine) RegisterTemplate(name string, template *Template) {
 	// Set the lastModified timestamp if it's not already set
 	if template.lastModified == 0 {
-		template.lastModified = time.Now().Unix()
+		template.lastModified = time.Now().UnixNano()
 	}
 
-	// Only cache if caching is enabled
-	if e.environment.cache {
-		e.mu.Lock()
-		e.templates[name] = template
-		e.mu.Unlock()
-	}
+	// Registered templates are kept even when caching is disabled: no
+	// loader could load them again
+	e.mu.Lock()
+	e.templates[name] = template
+	e.mu.Unlock()
 }
 
 // CompileTemplate compiles a template for faster rendering
