@@ -27,7 +27,10 @@ func (n *GuardNode) exists(env *Environment) bool {
 			_, ok = env.functions[n.name]
 			ok = ok || hasDynamic(env.dynamicFunctions, n.name)
 		}
-		ok = ok || n.name == "parent" || n.name == "include" || n.name == "block"
+		switch n.name {
+		case "parent", "include", "include_only", "block", "source", "template_from_string":
+			ok = true
+		}
 	case "filter":
 		if env != nil {
 			_, ok = env.filters[n.name]

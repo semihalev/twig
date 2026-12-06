@@ -31,6 +31,10 @@ func TestIncludeAndBlockFunctions(t *testing.T) {
 			`{{ block("nope") is not defined ? 1 : 0 }}{{ block("title", "blk") is defined ? 1 : 0 }}` +
 			`{{ block("x", "nofile") is defined ? 1 : 0 }}{% block title %}{% endblock %}`,
 		"defchild": `{% extends "base" %}{% block title %}{{ block("only") is defined ? 'y' : 'n' }}{% endblock %}{% block only %}{% endblock %}`,
+		"only":     `[{{ include_only("hello") }}][{{ include_only("hello", {name: "Ali"}) }}][{{ include_only("nope", ignore_missing = true) }}]`,
+		"onlyset":  `{% set a = include_only("tag") %}{{ a }}`,
+		"guard": `{% guard function include_only %}1{% endguard %}{% guard function source %}2{% endguard %}` +
+			`{% guard function template_from_string %}3{% endguard %}`,
 	}
 	engine := New()
 	engine.RegisterLoader(NewArrayLoader(templates))
@@ -48,6 +52,9 @@ func TestIncludeAndBlockFunctions(t *testing.T) {
 		{"autoesc", "<b>"},
 		{"defined", "10110"},
 		{"defchild", "<title>y</title>y"},
+		{"only", "[Hello !][Hello Ali!][]"},
+		{"onlyset", "<b>"},
+		{"guard", "123"},
 	}
 	for _, c := range cases {
 		got, err := engine.Render(c.name, map[string]interface{}{"name": "Bob"})

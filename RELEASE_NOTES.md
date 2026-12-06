@@ -92,6 +92,7 @@ Templates written for Twig now render the same output here:
 
 - `attribute(object, name[, arguments])` function reads an attribute or calls a method by a dynamic name.
 - `include(template, variables, with_context, ignore_missing, sandboxed)` and `block(name[, template])` functions, as in Twig (`include()` used to report an error); `block('name') is defined` tells whether a block exists.
+- `include_only(template, variables, ignore_missing)` function, as in Twig: `include()` without the current context. `{% guard function %}` finds it, `source` and `template_from_string` (it took their else branch).
 - `extends`, `include`, `embed` and `include()` take a list of templates (`{% include ['custom.twig', 'default.twig'] %}`): the first that exists is used.
 - `join` of a hash joins its values, in key order.
 - `batch(size, fill, preserve_keys)` and `column(name, index)` filters, as in Twig.

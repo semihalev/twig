@@ -146,6 +146,7 @@ var functionParams = map[string][]param{
 	"constant":             {{"constant", required{}}, {"object", nil}},
 	"attribute":            {{"object", required{}}, {"attribute", required{}}, {"arguments", nil}},
 	"include":              {{"template", required{}}, {"variables", nil}, {"with_context", true}, {"ignore_missing", false}, {"sandboxed", false}},
+	"include_only":         {{"template", required{}}, {"variables", nil}, {"ignore_missing", false}},
 	"block":                {{"name", required{}}, {"template", nil}},
 	"source":               {{"name", required{}}, {"ignore_missing", false}},
 	"template_from_string": {{"template", required{}}, {"name", nil}},

@@ -394,12 +394,23 @@ func (ctx *RenderContext) CallFunction(name string, args []interface{}) (interfa
 
 	// Check if it's a built-in function
 	switch name {
-	case "include", "block", "source", "template_from_string":
+	case "include", "include_only", "block", "source", "template_from_string":
 		if err := ctx.checkFunction(name); err != nil {
 			return nil, err
 		}
 		switch name {
 		case "include":
+			return ctx.callIncludeFunction(args)
+		case "include_only":
+			// include without the context: template, variables, ignore_missing
+			if len(args) > 0 {
+				only := []interface{}{args[0], nil, false, false}
+				copy(only[1:2], args[1:])
+				if len(args) > 2 {
+					only[3] = args[2]
+				}
+				args = only
+			}
 			return ctx.callIncludeFunction(args)
 		case "source":
 			return ctx.callSourceFunction(args)
