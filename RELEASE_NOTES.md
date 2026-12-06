@@ -83,6 +83,7 @@ Templates written for Twig now render the same output here:
 - `_self` and relative paths in a macro are those of the template that defines it: an imported macro calling `_self.other()` failed with `function 'other' not found`.
 - Calling a macro a template does not define (`macros.unknown()`, `_self.unknown()`, `{% from 'a.twig' import unknown %}`) is the error `macro "unknown" is not defined in template "a.twig"`, as in Twig; it was `function 'unknown' not found`, and `_self` was named `_self`.
 - `_self.name is defined` tells whether the template defines the macro, as in Twig; it was true for any name.
+- A name may hold non-ASCII characters, as in Twig (any byte from 0x7f): `{% set café = 1 %}`, `{% block § %}`, a macro, filter or function named `§`; they were a syntax error.
 - A macro defined inside another tag (`if`, `for`, `guard`, a block) is a macro of the template, as in Twig, even where that tag does not render: `_self`, `import` and `from` did not find it. A name defined twice is the last definition.
 - A variable or macro argument named like a macro (`{% macro input(label) %}{{ label }}` next to a macro `label`) is the variable; it printed the macro.
 - `format` follows PHP's `sprintf`: `'%s-%s'|format(1, 2)` is `1-2` (printed `%!s(int=1)`), `%d` converts strings, booleans print as `1`/empty, positional (`%2$s`) and custom padding (`%'*5d`) directives work, too few arguments is an error.

@@ -751,9 +751,10 @@ func ParseNumberOptimized(text string) (interface{}, bool) {
 
 // Helper functions for character classification
 
-// isAlpha checks if a character is a letter or underscore
+// isAlpha checks if a character can start a name: a letter, an underscore
+// or a byte from 0x7f, as Twig, so a name may be UTF-8 (§, café)
 func isAlpha(c byte) bool {
-	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'
+	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || c >= 0x7f
 }
 
 // isNameChar checks if a character is valid in a name

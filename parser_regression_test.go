@@ -1158,3 +1158,27 @@ func TestTwoWordTest(t *testing.T) {
 		t.Errorf("unknown two-word test: got %v", err)
 	}
 }
+
+// TestNonASCIIName checks that a name may hold bytes from 0x7f, as Twig
+func TestNonASCIIName(t *testing.T) {
+	e := New()
+	e.AddFilter("§", func(v interface{}, args ...interface{}) (interface{}, error) {
+		return "§" + v.(string) + "§", nil
+	})
+	for src, want := range map[string]string{
+		`{% block § %}§{% endblock § %}`: "§",
+		`{% import _self as macros %}{{ macros.§('foo') }}{% macro §(foo) %}§{{ foo }}§{% endmacro %}`: "§foo§",
+		`{{ 'foo'|§ }}`: "§foo§",
+		`{% set café = 'x' %}{{ café }}{{ résumé.ü }}`:               "xy",
+		`{% for ключ, 値 in {'a': 1} %}{{ ключ }}{{ 値 }}{% endfor %}`: "a1",
+	} {
+		if err := e.RegisterString("t", src); err != nil {
+			t.Errorf("%s: %v", src, err)
+			continue
+		}
+		got, err := e.Render("t", map[string]interface{}{"résumé": map[string]interface{}{"ü": "y"}})
+		if got != want || err != nil {
+			t.Errorf("%s: got %q, %v, want %q", src, got, err, want)
+		}
+	}
+}
