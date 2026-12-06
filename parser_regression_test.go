@@ -600,6 +600,25 @@ func TestJsonEncodePHP(t *testing.T) {
 	}
 }
 
+func TestUrlEncodeQueryAndReverseNumber(t *testing.T) {
+	for src, want := range map[string]string{
+		`{{ {a: 'x y', b: [1, 2], c: {d: true, e: false, f: none}}|url_encode|raw }}`: `a=x%20y&b%5B0%5D=1&b%5B1%5D=2&c%5Bd%5D=1&c%5Be%5D=0`,
+		`{{ ['a', 'b']|url_encode|raw }}`:                                             `0=a&1=b`,
+		`{{ 'a b&'|url_encode }}`:                                                     `a%20b%26`,
+		`{{ 123|reverse }}`:                                                           `321`,
+		`{{ 1.5|reverse }}`:                                                           `5.1`,
+	} {
+		e := New()
+		if err := e.RegisterString("t", src); err != nil {
+			t.Errorf("%q: %v", src, err)
+			continue
+		}
+		if got, err := e.Render("t", nil); got != want || err != nil {
+			t.Errorf("%q: got %q, %v, want %q", src, got, err, want)
+		}
+	}
+}
+
 func TestStriptagsAllowedAndMergeErrors(t *testing.T) {
 	for src, want := range map[string]string{
 		`{{ '<p>a<br>b</p><BR/><b>c</b>'|striptags('<br><b>')|raw }}`: `a<br>b<BR/><b>c</b>`,

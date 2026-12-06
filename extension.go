@@ -768,26 +768,44 @@ var weekdays = map[string]time.Weekday{
 }
 
 func (e *CoreExtension) filterUrlEncode(value interface{}, args ...interface{}) (interface{}, error) {
-	// A map becomes a query string, as Twig's url_encode does
-	if params, ok := value.(map[string]interface{}); ok {
-		keys := make([]string, 0, len(params))
-		for k := range params {
-			keys = append(keys, k)
+	// A sequence or mapping becomes a query string, as Twig's url_encode
+	// does with PHP's http_build_query
+	switch reflect.ValueOf(value).Kind() {
+	case reflect.Slice, reflect.Array, reflect.Map:
+		var pairs []string
+		if err := buildQuery(&pairs, "", value); err != nil {
+			return nil, err
 		}
-		sort.Strings(keys)
-		var b strings.Builder
-		for i, k := range keys {
-			if i > 0 {
-				b.WriteByte('&')
-			}
-			b.WriteString(rawURLEncode(k))
-			b.WriteByte('=')
-			b.WriteString(rawURLEncode(toString(params[k])))
-		}
-		return b.String(), nil
+		return strings.Join(pairs, "&"), nil
 	}
 
 	return rawURLEncode(toString(value)), nil
+}
+
+// buildQuery appends the key=value pairs of value as http_build_query:
+// nested items are key[sub]=value, null is left out, booleans are 1 and 0
+func buildQuery(pairs *[]string, prefix string, value interface{}) error {
+	_, err := eachItem(value, func(k, v interface{}) (bool, error) {
+		key := toString(k)
+		if prefix != "" {
+			key = prefix + "[" + key + "]"
+		}
+		switch rv := reflect.ValueOf(v); rv.Kind() {
+		case reflect.Invalid:
+		case reflect.Slice, reflect.Array, reflect.Map:
+			return true, buildQuery(pairs, key, v)
+		case reflect.Bool:
+			s := "0"
+			if rv.Bool() {
+				s = "1"
+			}
+			*pairs = append(*pairs, rawURLEncode(key)+"="+s)
+		default:
+			*pairs = append(*pairs, rawURLEncode(key)+"="+rawURLEncode(toString(v)))
+		}
+		return true, nil
+	})
+	return err
 }
 
 // rawURLEncode encodes s as PHP's rawurlencode (RFC 3986): a space is %20
@@ -1964,9 +1982,12 @@ func (e *CoreExtension) filterReverse(value interface{}, args ...interface{}) (i
 			resultSlice.Index(i).Set(rv.Index(j))
 		}
 		return resultSlice.Interface(), nil
+	case reflect.Map:
+		return nil, fmt.Errorf("cannot reverse %T", value)
 	}
 
-	return nil, fmt.Errorf("cannot reverse %T", value)
+	// Anything else is reversed as its string, as Twig: 123|reverse is 321
+	return e.filterReverse(toString(value))
 }
 
 func (e *CoreExtension) filterSlice(value interface{}, args ...interface{}) (interface{}, error) {
