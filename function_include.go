@@ -220,13 +220,23 @@ func (ctx *RenderContext) blockDefined(call *FunctionNode) (bool, error) {
 }
 
 // missingBlock reports whether node is a block() call whose block does not
-// exist: block('x') ?? 'd' is then d, as Twig's ?? tests it is defined
+// exist, or a constant() call whose constant does not: block('x') ?? 'd' is
+// then d, as Twig's ?? tests it is defined
 func (ctx *RenderContext) missingBlock(node Node) (bool, error) {
 	call, ok := node.(*FunctionNode)
-	if !ok || call.name != "block" || call.moduleExpr != nil {
+	if !ok || call.moduleExpr != nil {
 		return false, nil
 	}
-	defined, err := ctx.blockDefined(call)
+	var defined bool
+	var err error
+	switch call.name {
+	case "block":
+		defined, err = ctx.blockDefined(call)
+	case "constant":
+		defined, err = ctx.constantDefined(call)
+	default:
+		return false, nil
+	}
 	return !defined, err
 }
 
