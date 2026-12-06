@@ -857,6 +857,33 @@ func TestRandomAsTwig(t *testing.T) {
 	}
 }
 
+func TestMatchesPCRE(t *testing.T) {
+	src := `{{ 'ABC' matches '#^abc$#i' }}|{{ "a\nb" matches '/^b$/m' }}|{{ "a\nb" matches '/a.b/s' }}|` +
+		`{{ 'x' matches '{x}' }}|{{ 'aa' matches '{^a{2}$}' }}|{{ 'a' matches '/ai/' }}|{{ 'ab' matches '/a\\\\?b/' }}|` +
+		`{{ 'a/b' matches '/a\\/b/' }}|{{ "a\nb" matches '/a.b/' }}|{{ 'aab' matches ' (a+?)U ' }}`
+	e := New()
+	if err := e.RegisterString("t", src); err != nil {
+		t.Fatal(err)
+	}
+	want := "1|1|1|1|1||1|1||1"
+	if got, err := e.Render("t", nil); got != want || err != nil {
+		t.Errorf("got %q, %v, want %q", got, err, want)
+	}
+	for src, msg := range map[string]string{
+		`{{ 'abc' matches 'abc' }}`: "alphanumeric",
+		`{{ 'x' matches '/x/x' }}`:  "unknown modifier 'x'",
+		`{{ 'x' matches '/x' }}`:    "no ending delimiter '/'",
+	} {
+		e := New()
+		if err := e.RegisterString("t", src); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := e.Render("t", nil); err == nil || !strings.Contains(err.Error(), msg) {
+			t.Errorf("%q: got %v, want %q", src, err, msg)
+		}
+	}
+}
+
 func TestTitleAsPHP(t *testing.T) {
 	src := `{{ "mc-donald o'neil hello123world a.b ǆemal éCOLE"|title }}`
 	e := New()

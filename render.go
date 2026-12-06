@@ -1315,31 +1315,6 @@ func (ctx *RenderContext) evaluateBinaryOp(operator string, left, right interfac
 		pattern := ctx.ToString(right)
 		str := ctx.ToString(left)
 
-		// Check for flags in the pattern
-		caseInsensitive := false
-		if len(pattern) >= 3 && pattern[0] == '/' {
-			// Check for /pattern/i format (i after the slash)
-			if len(pattern) >= 4 && pattern[len(pattern)-1] == 'i' && pattern[len(pattern)-2] == '/' {
-				caseInsensitive = true
-				pattern = pattern[1 : len(pattern)-2]
-			} else if pattern[len(pattern)-1] == '/' {
-				// Check for /pattern/i format (i before the slash)
-				if len(pattern) >= 4 && pattern[len(pattern)-2] == 'i' {
-					caseInsensitive = true
-					pattern = pattern[1 : len(pattern)-2]
-				} else {
-					// Regular /pattern/ without flags
-					pattern = pattern[1 : len(pattern)-1]
-				}
-			}
-		}
-
-		// Handle escaped character sequences
-		pattern = strings.ReplaceAll(pattern, "\\\\", "\\")
-		if caseInsensitive {
-			pattern = "(?i)" + pattern
-		}
-
 		regex, err := compileRegex(pattern)
 		if err != nil {
 			return false, fmt.Errorf("invalid regular expression: %s", err)
@@ -1377,12 +1352,16 @@ var (
 
 const maxRegexCacheSize = 1024
 
-// compileRegex compiles pattern once and reuses it afterwards
+// compileRegex compiles a PHP preg pattern once and reuses it afterwards
 func compileRegex(pattern string) (*regexp.Regexp, error) {
 	if re, ok := regexCache.Load(pattern); ok {
 		return re.(*regexp.Regexp), nil
 	}
-	re, err := regexp.Compile(pattern)
+	goPattern, err := pcreToGo(pattern)
+	if err != nil {
+		return nil, err
+	}
+	re, err := regexp.Compile(goPattern)
 	if err != nil {
 		return nil, err
 	}
@@ -1390,6 +1369,64 @@ func compileRegex(pattern string) (*regexp.Regexp, error) {
 		regexCache.Store(pattern, re)
 	}
 	return re, nil
+}
+
+// pcreToGo turns a PHP preg pattern, a regular expression between
+// delimiters and followed by modifiers ("/a/i", "#a#", "{a}"), into Go's
+func pcreToGo(p string) (string, error) {
+	p = strings.TrimLeft(p, " \t\n\r\v\f")
+	if p == "" {
+		return "", errors.New("empty regular expression")
+	}
+	open := p[0]
+	if open == '\\' || open >= '0' && open <= '9' || open|0x20 >= 'a' && open|0x20 <= 'z' {
+		return "", errors.New("delimiter must not be alphanumeric or backslash")
+	}
+	close := open
+	switch open {
+	case '(':
+		close = ')'
+	case '[':
+		close = ']'
+	case '{':
+		close = '}'
+	case '<':
+		close = '>'
+	}
+	end, depth := -1, 0
+	for i := 1; i < len(p) && end < 0; i++ {
+		switch c := p[i]; {
+		case c == '\\':
+			i++
+		case c == close && depth == 0:
+			end = i
+		case c == close:
+			depth--
+		case c == open:
+			depth++
+		}
+	}
+	if end < 0 {
+		return "", fmt.Errorf("no ending delimiter '%c' found", close)
+	}
+
+	flags := ""
+	for _, m := range p[end+1:] {
+		switch m {
+		case 'i', 'm', 's', 'U':
+			if !strings.ContainsRune(flags, m) {
+				flags += string(m)
+			}
+		case 'u', 'D', ' ', '\n', '\r':
+			// Go regexps are UTF-8, and $ ends the subject unless m
+		default:
+			return "", fmt.Errorf("unknown modifier '%c'", m)
+		}
+	}
+	if flags != "" {
+		return "(?" + flags + ")" + p[1:end], nil
+	}
+	return p[1:end], nil
 }
 
 // contains checks if a value is contained in a container (string, slice, array, map)
