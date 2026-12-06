@@ -17,6 +17,21 @@ func TestFilterRegressions(t *testing.T) {
 		{`{{ "2020-03-04"|date("\\Y\\e\\a\\r: Y") }}`, "Year: 2020"},
 		{`{{ "2020-03-22"|date("jS") }}`, "22nd"},
 		{`{{ "2020-03-13"|date("jS") }}`, "13th"},
+		// number_format and round round halves away from zero, on the
+		// number as written (2.675 is 2.67499999... as a float64), as PHP
+		{`{{ 1234.5|number_format }}`, "1,235"},
+		{`{{ 2.675|number_format(2) }}`, "2.68"},
+		{`{{ 1.005|number_format(2) }}`, "1.01"},
+		{`{{ (-0.5)|number_format }}`, "-1"},
+		{`{{ (-0.4)|number_format }}`, "0"},
+		{`{{ (-0.004)|number_format(2) }}`, "0.00"},
+		{`{{ 0.1234567890123456789|round(17) }}`, "0.12345678901234568"},
+		{`{{ 2.675|round(2) }}`, "2.68"},
+		{`{{ 0.285|round(2) }}`, "0.29"},
+		{`{{ -2.5|round }}`, "-3"},
+		{`{{ 1250|round(-2) }}`, "1300"},
+		// cycle takes the values first, then the position
+		{`{{ cycle(['a', 'b'], 1) }}{{ cycle(['a', 'b'], 3) }}`, "bb"},
 		// trim with a side
 		{`{{ "xxaxx"|trim("x", "left") }}`, "axx"},
 		{`{{ "xxaxx"|trim("x", "right") }}`, "xxa"},

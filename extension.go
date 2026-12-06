@@ -2077,9 +2077,12 @@ func (e *CoreExtension) filterNumberFormat(value interface{}, args ...interface{
 		}
 	}
 
-	// Format the number
-	format := "%." + strconv.Itoa(decimals) + "f"
-	str := fmt.Sprintf(format, num)
+	// Format the number, rounded as PHP; never "-0"
+	rounded := phpRound(num, decimals)
+	if rounded == 0 {
+		rounded = 0
+	}
+	str := strconv.FormatFloat(rounded, 'f', max(decimals, 0), 64)
 
 	// Split into integer and fractional parts
 	parts := strings.Split(str, ".")
@@ -2133,6 +2136,30 @@ func (e *CoreExtension) filterAbs(value interface{}, args ...interface{}) (inter
 	return math.Abs(num), nil
 }
 
+// phpRound rounds num to places decimals half away from zero, as PHP's
+// round: the product with 10^places is first taken to 15 significant
+// digits, so 2.675 rounds to 2.68 though its float64 is 2.67499999...
+func phpRound(num float64, places int) float64 {
+	if math.IsInf(num, 0) || math.IsNaN(num) || num == 0 {
+		return num
+	}
+	shift := math.Pow(10, float64(places))
+	if places >= 14-int(math.Floor(math.Log10(math.Abs(num)))) {
+		// Beyond 15 significant digits: no pre-rounding, and a value
+		// already that precise is kept, as PHP
+		if math.Abs(num*shift) >= 1e15 {
+			return num
+		}
+		return math.Round(num*shift) / shift
+	}
+	var buf [32]byte
+	scaled, err := strconv.ParseFloat(string(strconv.AppendFloat(buf[:0], num*shift, 'g', 15, 64)), 64)
+	if err != nil {
+		scaled = num * shift
+	}
+	return math.Round(scaled) / shift
+}
+
 func (e *CoreExtension) filterRound(value interface{}, args ...interface{}) (interface{}, error) {
 	num, err := toFloat64(value)
 	if err != nil {
@@ -2166,8 +2193,7 @@ func (e *CoreExtension) filterRound(value interface{}, args ...interface{}) (int
 		shift := math.Pow(10, float64(precision))
 		result = math.Floor(num*shift) / shift
 	default: // "common" or any other value
-		shift := math.Pow(10, float64(precision))
-		result = math.Round(num*shift) / shift
+		result = phpRound(num, precision)
 	}
 
 	// If precision is 0, return an integer

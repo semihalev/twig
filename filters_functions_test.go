@@ -522,7 +522,7 @@ func TestNumberFilters(t *testing.T) {
 			name:     "Number format with default parameters",
 			source:   "{{ 1234.5|number_format }}",
 			context:  nil,
-			expected: "1,234", // Current behavior is to truncate, not round
+			expected: "1,235", // Halves round away from zero, as PHP
 		},
 		{
 			name:     "Number format with only decimal places",

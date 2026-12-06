@@ -27,6 +27,7 @@ Templates written for Twig now render the same output here:
 - `CompiledLoader.LoadAll` found no files (it compared the `.twig.compiled` extension with `filepath.Ext`).
 - `date` formats with PHP `date()` codes correctly (`D, d M Y` printed garbage); supports `S`, `N`, `t`, `L`, `U`, escaped characters and more. The `date` filter honors its timezone argument (a name, or `false` to keep the date's own), as the `date()` function does, and both parse `2020-03-04 10:00` and `2020-03-04T10:00:00`.
 - `trim` side argument, `join` last delimiter, `split('', n)`, `slice` without a length, numeric `sort`, `replace({...})`, `range(3, 1)` and `range('a', 'e')`, `max([...])`/`min([...])`, `merge` of different element types (panicked), and `escape` strategies `url`, `js`, `css`, `html_attr`.
+- `number_format` and `round` round halves away from zero, as PHP: `1234.5|number_format` is `1,235` (was `1,234`), `2.675|round(2)` and `0.285|round(2)` are `2.68` and `0.29`; `number_format` never prints `-0`.
 - `length`, `first`, `last`, `slice` and `reverse` count characters, not bytes.
 - Attributes of Go values work the Twig way: `user.name` reads the field `Name` or the methods `Name()`, `GetName()`, `IsName()`, `HasName()`; embedded fields, typed maps (`map[string]string`), `items.0`, `obj['attr']` and method calls with arguments (`obj.method(1, 'a')`) are supported.
 - No panic on a null key into a typed map (`intMap[missing]`) nor on `in` over a list of more than 50 maps.
