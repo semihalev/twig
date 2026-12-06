@@ -1125,6 +1125,10 @@ func identical(a, b interface{}) bool {
 	if a == nil || b == nil {
 		return a == b
 	}
+	if x, ok := phpNumber(a); ok {
+		y, ok := phpNumber(b)
+		return ok && x == y
+	}
 	t := reflect.TypeOf(a)
 	if t != reflect.TypeOf(b) {
 		return false
@@ -1134,6 +1138,21 @@ func identical(a, b interface{}) bool {
 		return reflect.DeepEqual(a, b)
 	}
 	return t.Comparable() && a == b
+}
+
+// phpNumber gives a Go integer of any kind as int64 and a float as float64,
+// as PHP has one int and one float type
+func phpNumber(v interface{}) (interface{}, bool) {
+	rv := reflect.ValueOf(v)
+	switch rv.Kind() {
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		return rv.Int(), true
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
+		return int64(rv.Uint()), true
+	case reflect.Float32, reflect.Float64:
+		return rv.Float(), true
+	}
+	return nil, false
 }
 
 func (e *CoreExtension) testDivisibleBy(value interface{}, args ...interface{}) (bool, error) {

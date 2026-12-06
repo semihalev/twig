@@ -666,6 +666,18 @@ func TestSameAsArrays(t *testing.T) {
 	}
 }
 
+func TestSameAsGoNumberKinds(t *testing.T) {
+	e := New()
+	src := `{{ i64 is same as(1) ? 1 : 0 }}{{ u8 is same as(1) ? 1 : 0 }}{{ f32 is same as(1.5) ? 1 : 0 }}{{ i64 is same as(1.0) ? 1 : 0 }}{{ f32 is same as('1.5') ? 1 : 0 }}`
+	if err := e.RegisterString("t", src); err != nil {
+		t.Fatal(err)
+	}
+	got, err := e.Render("t", map[string]interface{}{"i64": int64(1), "u8": uint8(1), "f32": float32(1.5)})
+	if got != "11100" || err != nil {
+		t.Errorf("got %q, %v, want 11100", got, err)
+	}
+}
+
 func TestUrlEncodeQueryAndReverseNumber(t *testing.T) {
 	for src, want := range map[string]string{
 		`{{ {a: 'x y', b: [1, 2], c: {d: true, e: false, f: none}}|url_encode|raw }}`: `a=x%20y&b%5B0%5D=1&b%5B1%5D=2&c%5Bd%5D=1&c%5Be%5D=0`,
