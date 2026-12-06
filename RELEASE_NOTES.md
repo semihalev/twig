@@ -72,6 +72,7 @@ Templates written for Twig now render the same output here:
 - Numeric strings are PHP 8's in comparisons and arithmetic: whitespace around the number is allowed (`' 1' == 1`), and `'inf'`, `'nan'`, hex (`'0x1A'`) and `'1_0'` are not numbers.
 - `abs` is PHP's `abs`: a non-numeric string (`'12abc'`, `''`), a list or a hash is an error (was: returned as is); `null` is `0`. `round` casts its value as PHP's `(float)` (`'12abc'|round` is `12`, `'abc'|round` is `0`; was: returned as is), and a method other than `common`, `ceil` or `floor` is an error (was: `ceiling` was ceil, any other was common, and case was ignored).
 - `number_format` and `round` round halves away from zero, as PHP: `1234.5|number_format` is `1,235` (was `1,234`), `2.675|round(2)` and `0.285|round(2)` are `2.68` and `0.29`; `number_format` never prints `-0`.
+- A float's negative zero prints `-0`, as PHP: `{{ -0.0 }}` and `{{ -0.4|round }}` (that is `-(0.4|round)`) were `0`; `{{ -0 }}` is still `0`. `round` returns a float, as Twig: `(2.5|round) is same as(3)` is false, and a custom filter or function gets its result as a `float64` (was an `int` without a precision).
 - `number_format` casts its value to float as Twig: `'1,234'` is `1`, `' 12.5abc'` is `12.5`, `'abc'` and `null` are `0`; they were printed unchanged.
 - `length`, `first`, `last`, `slice` and `reverse` count characters, not bytes.
 - `first`, `last` and `slice` of a hash take its entries in key order, as a `for` loop iterates them (`first` returned a random value; `last` and `slice` were errors).

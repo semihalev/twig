@@ -3048,11 +3048,7 @@ func (e *CoreExtension) filterRound(value interface{}, args ...interface{}) (int
 		return nil, errors.New(`the "round" filter only supports the "common", "ceil", and "floor" methods`)
 	}
 
-	// If precision is 0, return an integer
-	if precision == 0 {
-		return int(result), nil
-	}
-
+	// A float, as Twig's: -0.4|round, that is -(0.4|round), is -0
 	return result, nil
 }
 

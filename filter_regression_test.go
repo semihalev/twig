@@ -108,6 +108,8 @@ func TestFilterRegressions(t *testing.T) {
 		{`{{ 128 is constant('JSON_PRETTY_PRINT') ? 'y' : 'n' }}{{ '128' is constant('JSON_PRETTY_PRINT') ? 'y' : 'n' }}`, "yn"},
 		// json_encode writes a hash keyed 0, 1, 2... as a list, as PHP
 		{`{{ {0: 'a', 1: {0: 2.0}}|json_encode|raw }}|{{ {1: 'a', 0: 'b'}|json_encode|raw }}|{{ [3, 1, 2]|slice(1, 2, true)|json_encode|raw }}`, `["a",[2]]|{"1":"a","0":"b"}|{"1":1,"2":2}`},
+		// A float's negative zero is -0, as PHP; round returns a float
+		{`{{ -0.0 }}|{{ -0.4|round }}|{{ -0 }}|{{ -'0' }}|{{ -'0.0' }}|{{ (-0.0)|json_encode }}|{{ (2.5|round) is same as(3) ? 'int' : 'float' }}|{{ 2.5|round }}`, "-0|-0|0|0|-0|-0|float|3"},
 	}
 
 	for _, c := range cases {

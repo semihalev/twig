@@ -987,7 +987,10 @@ func (ctx *RenderContext) EvaluateExpression(node Node) (interface{}, error) {
 				return nil, err
 			}
 			if num, ok := ctx.toNumber(operand); ok {
-				return 0 - num, nil // 0 - 0 is 0, where -0 would print "-0"
+				if _, isInt := integerOperand(operand); isInt {
+					return 0 - num, nil // -0 is the integer 0
+				}
+				return -num, nil // -0.0 is the float -0, as PHP: it prints "-0"
 			}
 			return 0, nil
 		default:
