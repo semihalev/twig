@@ -1147,10 +1147,45 @@ func attributeExists(obj interface{}, attr string) bool {
 		}
 		v = v.Elem()
 	}
-	if v.Kind() == reflect.Map && v.Type().Key().Kind() == reflect.String {
-		return v.MapIndex(reflect.ValueOf(attr).Convert(v.Type().Key())).IsValid()
+	if v.Kind() == reflect.Map {
+		if mapIndex(v, attr).IsValid() {
+			return true
+		}
+		if v.Type().Key().Kind() == reflect.String {
+			return false
+		}
 	}
 	return cachedAttribute(v.Type(), attr).kind != attrNone
+}
+
+// mapIndex finds key in a Go map as PHP finds an array key: '1' and 1 are
+// the same key, whatever the map's key type
+func mapIndex(m reflect.Value, key interface{}) reflect.Value {
+	keyType := m.Type().Key()
+	try := func(k interface{}) reflect.Value {
+		v := reflect.ValueOf(k)
+		switch {
+		case !v.IsValid():
+			return reflect.Value{}
+		case v.Type().AssignableTo(keyType):
+		case v.Kind() == reflect.String && keyType.Kind() == reflect.String,
+			v.Kind() == reflect.Int && keyType.Kind() >= reflect.Int && keyType.Kind() <= reflect.Uint64:
+			v = v.Convert(keyType)
+		default:
+			return reflect.Value{}
+		}
+		return m.MapIndex(v)
+	}
+	if v := try(key); v.IsValid() {
+		return v
+	}
+	if i, ok := seqIndex(key); ok {
+		if v := try(i); v.IsValid() {
+			return v
+		}
+		return try(strconv.Itoa(i))
+	}
+	return reflect.Value{}
 }
 
 // seqIndex converts a key to a sequence index as PHP converts array keys:
@@ -1216,6 +1251,8 @@ func (ctx *RenderContext) itemExists(container, index interface{}) bool {
 	if v := reflect.ValueOf(container); v.Kind() == reflect.Slice || v.Kind() == reflect.Array {
 		i, ok := seqIndex(index)
 		return ok && i >= 0 && i < v.Len()
+	} else if v.Kind() == reflect.Map {
+		return mapIndex(v, index).IsValid()
 	}
 	value, err := ctx.getItem(container, index)
 	return err == nil && value != nil
@@ -1270,30 +1307,7 @@ func (ctx *RenderContext) getItem(container, index interface{}) (interface{}, er
 			return v.Index(intIndex).Interface(), nil
 
 		case reflect.Map:
-			// Try to find the key
-			var mapKey reflect.Value
-
-			// Convert the index to the map's key type if possible
-			keyType := v.Type().Key()
-			indexValue := reflect.ValueOf(index)
-			if !indexValue.IsValid() {
-				return nil, nil // A null key is in no map
-			}
-
-			if indexValue.Type().ConvertibleTo(keyType) {
-				mapKey = indexValue.Convert(keyType)
-			} else {
-				// Try string conversion for the key
-				strKey := ctx.ToString(index)
-				if reflect.TypeOf(strKey).ConvertibleTo(keyType) {
-					mapKey = reflect.ValueOf(strKey).Convert(keyType)
-				} else {
-					return nil, nil // Key type mismatch
-				}
-			}
-
-			mapValue := v.MapIndex(mapKey)
-			if mapValue.IsValid() {
+			if mapValue := mapIndex(v, index); mapValue.IsValid() {
 				return mapValue.Interface(), nil
 			}
 
@@ -1345,11 +1359,10 @@ func (ctx *RenderContext) getAttribute(obj interface{}, attr string) (interface{
 	switch objValue.Kind() {
 	case reflect.Map:
 		// Maps of any type: attr is a key
+		if v := mapIndex(objValue, attr); v.IsValid() {
+			return v.Interface(), nil
+		}
 		if objValue.Type().Key().Kind() == reflect.String {
-			v := objValue.MapIndex(reflect.ValueOf(attr).Convert(objValue.Type().Key()))
-			if v.IsValid() {
-				return v.Interface(), nil
-			}
 			return nil, nil
 		}
 	case reflect.Slice, reflect.Array:
