@@ -43,8 +43,8 @@ func BenchmarkRenderContextCloning(b *testing.B) {
 	// Add some blocks
 	header := &TextNode{content: "Header Content", line: 1}
 	footer := &TextNode{content: "Footer Content", line: 2}
-	parent.blocks["header"] = []Node{header}
-	parent.blocks["footer"] = []Node{footer}
+	parent.blocks["header"] = blockDef{body: []Node{header}}
+	parent.blocks["footer"] = blockDef{body: []Node{footer}}
 
 	// Add a simple macro
 	macroNode := &MacroNode{

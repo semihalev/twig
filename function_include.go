@@ -70,7 +70,11 @@ func (ctx *RenderContext) callBlockFunction(args []interface{}) (interface{}, er
 	name := ctx.ToString(args[0])
 
 	template := ctx.lastLoadedTemplate
-	content, ok := ctx.blocks[name]
+	def, ok := ctx.blocks[name]
+	content := def.body
+	if ok && def.template != nil {
+		template = def.template
+	}
 	inChain := ok // The block of this render: parent() in it works
 	if len(args) > 1 && args[1] != nil {
 		if ctx.engine == nil {

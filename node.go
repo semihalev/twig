@@ -128,6 +128,23 @@ type RootNode struct {
 	// The blocks defined anywhere in the template, collected on first render
 	blocksOnce sync.Once
 	blocks     map[string][]Node
+
+	// Its top-level macros, collected on first use of _self
+	macrosOnce sync.Once
+	macros     map[string]Node
+}
+
+// templateMacros returns the macros defined at the top level of the template
+func (n *RootNode) templateMacros() map[string]Node {
+	n.macrosOnce.Do(func() {
+		n.macros = make(map[string]Node)
+		for _, child := range n.children {
+			if m, ok := child.(*MacroNode); ok {
+				n.macros[m.name] = m
+			}
+		}
+	})
+	return n.macros
 }
 
 // templateBlocks returns the blocks defined in the template. The tree does
@@ -536,17 +553,23 @@ func (n *BlockNode) Release() {
 // Render renders the block node
 func (n *BlockNode) Render(w io.Writer, ctx *RenderContext) error {
 	// The most derived definition, even an empty one, else this one
-	content, ok := ctx.blocks[n.name]
+	def, ok := ctx.blocks[n.name]
 	if !ok {
-		content = n.body
+		def.body = n.body
 	}
 
-	// parent() in it renders parentBlocks[n.name][0]
-	previousBlock, previousLevel := ctx.currentBlock, ctx.blockLevel
+	// parent() in it renders parentBlocks[n.name][0]; _self and relative
+	// paths in it are those of the template that defines it
+	previousBlock, previousLevel, previousTemplate := ctx.currentBlock, ctx.blockLevel, ctx.lastLoadedTemplate
 	ctx.currentBlock, ctx.blockLevel = n.name, 0
-	defer func() { ctx.currentBlock, ctx.blockLevel = previousBlock, previousLevel }()
+	if def.template != nil {
+		ctx.lastLoadedTemplate = def.template
+	}
+	defer func() {
+		ctx.currentBlock, ctx.blockLevel, ctx.lastLoadedTemplate = previousBlock, previousLevel, previousTemplate
+	}()
 
-	for _, node := range content {
+	for _, node := range def.body {
 		if err := node.Render(w, ctx); err != nil {
 			return err
 		}
@@ -623,8 +646,12 @@ func (n *ExtendsNode) Render(w io.Writer, ctx *RenderContext) error {
 
 	// Finally, copy all block definitions from the child context
 	// These are the blocks that will actually be rendered
-	for name, nodes := range ctx.blocks {
-		parentCtx.blocks[name] = nodes
+	for name, def := range ctx.blocks {
+		parentCtx.blocks[name] = def
+	}
+	// And the macros the child defines or imports with from
+	for name, macro := range ctx.macros {
+		parentCtx.macros[name] = macro
 	}
 
 	// Render the parent template with the updated context
@@ -1094,6 +1121,16 @@ func (n *ImportNode) Render(w io.Writer, ctx *RenderContext) error {
 	return nil
 }
 
+// selfMacros returns the top-level macros of the template being rendered
+func (ctx *RenderContext) selfMacros() map[string]Node {
+	if t := ctx.lastLoadedTemplate; t != nil {
+		if root, ok := t.nodes.(*RootNode); ok {
+			return root.templateMacros()
+		}
+	}
+	return nil
+}
+
 // importedMacros returns the macros of the template an import names, and
 // its name. _self is the current template.
 func importedMacros(ctx *RenderContext, templateNode Node) (map[string]Node, string, error) {
@@ -1102,14 +1139,8 @@ func importedMacros(ctx *RenderContext, templateNode Node) (map[string]Node, str
 	// _self: the macros defined at the top level of the current template.
 	// Rendering it to collect them would run its own import again.
 	if v, ok := templateNode.(*VariableNode); ok && v.name == "_self" {
-		if t := ctx.lastLoadedTemplate; t != nil {
-			if root, ok := t.nodes.(*RootNode); ok {
-				for _, child := range root.children {
-					if m, ok := child.(*MacroNode); ok {
-						macros[m.name] = m
-					}
-				}
-			}
+		for name, m := range ctx.selfMacros() {
+			macros[name] = m
 		}
 		return macros, "_self", nil
 	}
@@ -1389,10 +1420,11 @@ func (n *RootNode) Render(w io.Writer, ctx *RenderContext) error {
 	// replaced: this definition goes after the child's ones, for parent().
 	// Rendered on its own, its blocks start a new chain.
 	for blockName, blockBody := range n.templateBlocks() {
+		def := blockDef{blockBody, ctx.lastLoadedTemplate}
 		if _, defined := ctx.blocks[blockName]; ctx.extending && defined {
-			ctx.parentBlocks[blockName] = append(ctx.parentBlocks[blockName], blockBody)
+			ctx.parentBlocks[blockName] = append(ctx.parentBlocks[blockName], def)
 		} else {
-			ctx.blocks[blockName] = blockBody
+			ctx.blocks[blockName] = def
 			delete(ctx.parentBlocks, blockName)
 		}
 	}
@@ -1407,6 +1439,18 @@ func (n *RootNode) Render(w io.Writer, ctx *RenderContext) error {
 
 	// If this template extends another, handle that first
 	if extendsNode != nil {
+		// Its top-level tags (import, from, set, macro) run first, as in
+		// Twig: its blocks see them. It prints nothing outside blocks.
+		for _, child := range n.children {
+			switch child.(type) {
+			case *ExtendsNode, *BlockNode, *TextNode, *PrintNode:
+				continue
+			}
+			if err := child.Render(io.Discard, ctx); err != nil {
+				return err
+			}
+		}
+
 		// Let the extends node handle the rendering, passing along
 		// all our blocks so they're available to the parent template
 		return extendsNode.Render(w, ctx)

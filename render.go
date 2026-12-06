@@ -19,8 +19,8 @@ type RenderContext struct {
 	env                *Environment
 	data               map[string]interface{} // Caller's variables, read only (never written to)
 	context            map[string]interface{} // Variables set while rendering; shadow data
-	blocks             map[string][]Node
-	parentBlocks       map[string][][]Node // The definitions a block's rendered one overrides, nearest first
+	blocks             map[string]blockDef
+	parentBlocks       map[string][]blockDef // The definitions a block's rendered one overrides, nearest first
 	macros             map[string]Node
 	parent             *RenderContext
 	engine             *Engine   // Reference to engine for loading templates
@@ -32,14 +32,21 @@ type RenderContext struct {
 	lastLoadedTemplate *Template // The template that created this context (for resolving relative paths)
 }
 
+// blockDef is a block's definition and the template that defines it, which
+// its _self and relative paths refer to
+type blockDef struct {
+	body     []Node
+	template *Template
+}
+
 // renderContextPool is a sync.Pool for RenderContext objects. A pooled
 // context keeps its (cleared) maps, so reusing it allocates nothing.
 var renderContextPool = sync.Pool{
 	New: func() interface{} {
 		return &RenderContext{
 			context:      make(map[string]interface{}, 8),
-			blocks:       make(map[string][]Node, 8),
-			parentBlocks: make(map[string][][]Node, 8),
+			blocks:       make(map[string]blockDef, 8),
+			parentBlocks: make(map[string][]blockDef, 8),
 			macros:       make(map[string]Node, 8),
 		}
 	},
@@ -225,8 +232,8 @@ func (ctx *RenderContext) Clone() *RenderContext {
 	newCtx.lastLoadedTemplate = ctx.lastLoadedTemplate
 
 	// Copy blocks by reference (no need to deep copy)
-	for name, nodes := range ctx.blocks {
-		newCtx.blocks[name] = nodes
+	for name, def := range ctx.blocks {
+		newCtx.blocks[name] = def
 	}
 	for name, defs := range ctx.parentBlocks {
 		newCtx.parentBlocks[name] = defs
@@ -366,9 +373,13 @@ func (ctx *RenderContext) renderParentBlock() (interface{}, error) {
 
 	buf := GetBuffer()
 	defer buf.Release()
+	def, template := defs[level], ctx.lastLoadedTemplate
 	ctx.blockLevel = level + 1
-	defer func() { ctx.blockLevel = level }()
-	for _, node := range defs[level] {
+	if def.template != nil {
+		ctx.lastLoadedTemplate = def.template
+	}
+	defer func() { ctx.blockLevel, ctx.lastLoadedTemplate = level, template }()
+	for _, node := range def.body {
 		if err := node.Render(buf, ctx); err != nil {
 			return nil, err
 		}
@@ -734,6 +745,21 @@ func (ctx *RenderContext) EvaluateExpression(node Node) (interface{}, error) {
 		if n.moduleExpr != nil {
 			if IsDebugEnabled() && debugger.level >= DebugVerbose {
 				LogVerbose("Handling module.function() call with module expression")
+			}
+
+			// _self.name(): a macro of the current template
+			if v, ok := n.moduleExpr.(*VariableNode); ok && v.name == "_self" {
+				if macro, ok := ctx.selfMacros()[n.name]; ok {
+					args := make([]interface{}, len(n.args))
+					for i, arg := range n.args {
+						val, err := ctx.EvaluateExpression(arg)
+						if err != nil {
+							return nil, err
+						}
+						args[i] = val
+					}
+					return ctx.renderMacro(macro, n.name, args)
+				}
 			}
 
 			// Evaluate the module expression first

@@ -206,6 +206,50 @@ func TestImportSelf(t *testing.T) {
 	}
 }
 
+// A child template's top-level tags run before its parent renders, and its
+// blocks render as part of it: _self and relative paths are the child's
+func TestChildTemplateTopLevel(t *testing.T) {
+	engine := New()
+	templates := map[string]string{
+		"base":           `[{% block b %}{% endblock %}]{% macro m(v) %}base{{ v }}{% endmacro %}`,
+		"macros":         `{% macro m(v) %}<{{ v }}>{% endmacro %}`,
+		"pages/part":     `pages/part`,
+		"part":           `part`,
+		"pages/import":   `{% extends 'base' %}{% import 'macros' as f %}{% block b %}{{ f.m(1) }}{% endblock %}`,
+		"pages/from":     `{% extends 'base' %}{% from 'macros' import m as g %}{% block b %}{{ g(2) }}{% endblock %}`,
+		"pages/set":      `{% extends 'base' %}{% set x = 3 %}{% block b %}{{ x }}{% endblock %}`,
+		"pages/self":     `{% extends 'base' %}{% block b %}{% import _self as f %}{{ f.m(4) }}{% endblock %}{% macro m(v) %}<{{ v }}>{% endmacro %}`,
+		"pages/selfcall": `{% extends 'base' %}{% block b %}{{ _self.n(5) }}{% endblock %}{% macro n(v) %}<{{ v }}>{% endmacro %}`,
+		"pages/include":  `{% extends '../base' %}{% block b %}{% include './part' %}{% endblock %}`,
+		"pages/parent":   `{% extends 'pages/mid' %}{% block b %}{{ parent() }}{% endblock %}`,
+		"pages/mid":      `{% extends 'base' %}{% block b %}{% import _self as f %}{{ f.m(6) }}{% include './part' %}{% endblock %}{% macro m(v) %}mid{{ v }}{% endmacro %}`,
+		"base2":          `{% macro m(v) %}base{{ v }}{% endmacro %}[{% block b %}{% endblock %}]{{ _self.m(0) }}`,
+		"pages/clash":    `{% extends 'base2' %}{% block b %}{{ _self.m(7) }}{% endblock %}{% macro m(v) %}<{{ v }}>{% endmacro %}`,
+	}
+	for name, src := range templates {
+		if err := engine.RegisterString(name, src); err != nil {
+			t.Fatal(name, err)
+		}
+	}
+	for name, want := range map[string]string{
+		"pages/import":   "[<1>]",
+		"pages/from":     "[<2>]",
+		"pages/set":      "[3]",
+		"pages/self":     "[<4>]",
+		"pages/selfcall": "[<5>]",
+		"pages/include":  "[pages/part]",
+		"pages/parent":   "[mid6pages/part]",
+		"pages/clash":    "[<7>]base0",
+	} {
+		got, err := engine.Render(name, nil)
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+		} else if got != want {
+			t.Errorf("%s: got %q, want %q", name, got, want)
+		}
+	}
+}
+
 // A macro call is a value, its output, not a func pointer
 func TestMacroCallAsValue(t *testing.T) {
 	macro := `{% macro m(v) %}<{{ v }}>{% endmacro %}`
