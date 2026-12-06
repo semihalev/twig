@@ -41,6 +41,10 @@ func TestStrictVariables(t *testing.T) {
 		`{{ nope|upper|default('d') }}`: `variable "nope" does not exist`,
 		`{{ attribute(v, 'missing') }}`: `key "missing" for sequence/mapping with keys "a" does not exist`,
 		`{{ attribute(u, 'a') }}`:       `impossible to access an attribute ("a") on a null variable`,
+		`{{ v[nope] ?? 'd' }}`:          `variable "nope" does not exist`,
+		`{{ v.(nope)|default('d') }}`:   `variable "nope" does not exist`,
+		`{{ v[nope].a is defined }}`:    `variable "nope" does not exist`,
+		`{{ v[seq[9]] is defined }}`:    `key "9" for sequence/mapping`,
 	}
 	ok := map[string]string{
 		`{{ nope ?? 'd' }}|{{ v.x.y ?? 'd' }}|{{ u.a ?? 'd' }}|{{ seq[5] ?? 'd' }}`:                            "d|d|d|d",

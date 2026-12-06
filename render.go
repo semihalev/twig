@@ -46,6 +46,25 @@ func (ctx *RenderContext) strict() bool {
 	return ctx.env != nil && ctx.env.strictVars && ctx.lenient == 0
 }
 
+// evaluateKey evaluates the key of an attribute or item, which ?? and
+// default do not make lenient, as in Twig: v[nope] ?? 'd' fails
+func (ctx *RenderContext) evaluateKey(node Node) (interface{}, error) {
+	lenient := ctx.lenient
+	ctx.lenient = 0
+	value, err := ctx.EvaluateExpression(node)
+	ctx.lenient = lenient
+	return value, err
+}
+
+// evaluateLenient evaluates node as the operand of ??: a missing variable,
+// attribute or item is null even with strict variables
+func (ctx *RenderContext) evaluateLenient(node Node) (interface{}, error) {
+	ctx.lenient++
+	value, err := ctx.EvaluateExpression(node)
+	ctx.lenient--
+	return value, err
+}
+
 // isVariableChain reports whether node is a variable or an attribute or item
 // of one: Twig's ?? and default do not fail on it with strict variables
 func isVariableChain(node Node) bool {
@@ -654,7 +673,7 @@ func (ctx *RenderContext) EvaluateExpression(node Node) (interface{}, error) {
 			return nil, err
 		}
 
-		attrName, err := ctx.EvaluateExpression(n.attribute)
+		attrName, err := ctx.evaluateKey(n.attribute)
 		if err != nil {
 			return nil, err
 		}
@@ -682,7 +701,7 @@ func (ctx *RenderContext) EvaluateExpression(node Node) (interface{}, error) {
 		}
 
 		// Evaluate the item index/key
-		index, err := ctx.EvaluateExpression(n.item)
+		index, err := ctx.evaluateKey(n.item)
 		if err != nil {
 			return nil, err
 		}
@@ -949,10 +968,11 @@ func (ctx *RenderContext) EvaluateExpression(node Node) (interface{}, error) {
 					return exists, nil
 				}
 
-				// Evaluate the object
-				obj, err := ctx.EvaluateExpression(getAttrNode.node)
+				// Evaluate the object: a missing variable or attribute in it is
+				// not defined, a missing key variable is an error
+				obj, err := ctx.evaluateLenient(getAttrNode.node)
 				if err != nil {
-					return false, nil // If can't evaluate the object, it's not defined
+					return false, err
 				}
 
 				// If obj is nil, attribute not defined
@@ -961,9 +981,9 @@ func (ctx *RenderContext) EvaluateExpression(node Node) (interface{}, error) {
 				}
 
 				// Evaluate the attribute name
-				attrNameNode, err := ctx.EvaluateExpression(getAttrNode.attribute)
+				attrNameNode, err := ctx.evaluateKey(getAttrNode.attribute)
 				if err != nil {
-					return false, nil
+					return false, err
 				}
 
 				return ctx.attrDefined(obj, ctx.ToString(attrNameNode)), nil
@@ -971,13 +991,13 @@ func (ctx *RenderContext) EvaluateExpression(node Node) (interface{}, error) {
 
 			// An item that exists is defined even when its value is null
 			if getItemNode, ok := n.node.(*GetItemNode); ok {
-				obj, err := ctx.EvaluateExpression(getItemNode.node)
+				obj, err := ctx.evaluateLenient(getItemNode.node)
 				if err != nil {
-					return false, nil
+					return false, err
 				}
-				key, err := ctx.EvaluateExpression(getItemNode.item)
+				key, err := ctx.evaluateKey(getItemNode.item)
 				if err != nil {
-					return false, nil
+					return false, err
 				}
 				return ctx.itemExists(obj, key), nil
 			}
