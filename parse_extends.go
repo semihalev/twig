@@ -56,14 +56,17 @@ func checkChildBody(nodes []Node) error {
 	return checkBlockNesting(nodes, "", 0)
 }
 
+// ctypeSpace is the blank of Twig's TextNode::isBlank, PHP's ctype_space
+const ctypeSpace = " \t\n\r\v\f"
+
 // emptyOutput reports whether a node outputs nothing or only blank text
 func emptyOutput(n Node) bool {
 	switch n := n.(type) {
 	case *TextNode:
 		// A file saved with a UTF-8 BOM may have it before {% extends %}
-		return strings.Trim(strings.TrimPrefix(n.content, "\xEF\xBB\xBF"), " \t\n\r\x00\x0B") == ""
+		return strings.Trim(strings.TrimPrefix(n.content, "\xEF\xBB\xBF"), ctypeSpace) == ""
 	case *VerbatimNode:
-		return strings.Trim(n.content, " \t\n\r\x00\x0B") == ""
+		return strings.Trim(n.content, ctypeSpace) == ""
 	case *PrintNode, *IncludeNode, *EmbedNode, *ApplyNode, *SpacelessNode:
 		return false
 	case *IfNode:
