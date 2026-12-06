@@ -133,9 +133,11 @@ type RootNode struct {
 	blocks     map[string][]Node
 	uses       []*UseNode // Its top-level use tags, collected with the blocks
 
-	// Its top-level macros, collected on first use of _self
+	// Its top-level macros, collected on first use of _self, and its
+	// top-level import and from tags, which its macros see
 	macrosOnce sync.Once
 	macros     map[string]Node
+	imports    []Node
 }
 
 // templateMacros returns the macros defined at the top level of the template
@@ -143,8 +145,11 @@ func (n *RootNode) templateMacros() map[string]Node {
 	n.macrosOnce.Do(func() {
 		n.macros = make(map[string]Node)
 		for _, child := range n.children {
-			if m, ok := child.(*MacroNode); ok {
-				n.macros[m.name] = m
+			switch c := child.(type) {
+			case *MacroNode:
+				n.macros[c.name] = c
+			case *ImportNode, *FromImportNode:
+				n.imports = append(n.imports, c)
 			}
 		}
 	})
@@ -840,9 +845,9 @@ func (n *MacroNode) Render(w io.Writer, ctx *RenderContext) error {
 
 // CallMacro calls the macro with the provided arguments
 func (n *MacroNode) CallMacro(w io.Writer, ctx *RenderContext, args ...interface{}) error {
-	// Create a new context for the macro
+	// A new context for the macro: as in Twig, it sees its arguments, the
+	// globals and the imports of its template, not the caller's variables
 	macroCtx := NewRenderContext(ctx.env, nil, ctx.engine)
-	macroCtx.parent = ctx
 	// Its _self is the template that defines it. A macro of the current
 	// template, used through _self before its definition, is not set yet.
 	macroCtx.lastLoadedTemplate = n.template.Load()
@@ -852,6 +857,17 @@ func (n *MacroNode) CallMacro(w io.Writer, ctx *RenderContext, args ...interface
 
 	// Ensure context is released even in error paths
 	defer macroCtx.Release()
+
+	if t := macroCtx.lastLoadedTemplate; t != nil {
+		if root, ok := t.nodes.(*RootNode); ok {
+			root.templateMacros() // Collects root.imports
+			for _, imp := range root.imports {
+				if err := imp.Render(w, macroCtx); err != nil {
+					return err
+				}
+			}
+		}
+	}
 
 	// Positional arguments bind in order, the named ones that follow them
 	// by name

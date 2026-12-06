@@ -373,7 +373,8 @@ func TestMixedImportApproaches(t *testing.T) {
 	}
 }
 
-// TestMacrosWithContext tests macros with context variables
+// TestMacrosWithContext tests that macros do not see the template's
+// variables, as in Twig: only their arguments and the globals
 func TestMacrosWithContext(t *testing.T) {
 	engine := New()
 
@@ -397,7 +398,7 @@ func TestMacrosWithContext(t *testing.T) {
 		t.Fatalf("Error parsing/rendering template: %v", err)
 	}
 
-	expected := `Hello John from Acme Inc!`
+	expected := `Hello John!`
 	if !strings.Contains(result, expected) {
 		t.Errorf("Expected %q in result, but got: %s", expected, result)
 	}

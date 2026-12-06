@@ -227,6 +227,11 @@ func (ctx *RenderContext) GetMacro(name string) (interface{}, bool) {
 		return ctx.parent.GetMacro(name)
 	}
 
+	// The macros of the current template (in a macro, the one defining it)
+	if macro, ok := ctx.selfMacros()[name]; ok {
+		return macro, true
+	}
+
 	return nil, false
 }
 

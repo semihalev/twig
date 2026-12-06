@@ -356,3 +356,31 @@ func TestImportDoesNotRender(t *testing.T) {
 		}
 	}
 }
+
+// A macro sees its arguments, the globals and the imports of its template,
+// not the variables of the template that calls it, as in Twig
+func TestMacroScope(t *testing.T) {
+	engine := New()
+	engine.AddGlobal("site", "S")
+	engine.RegisterLoader(NewArrayLoader(map[string]string{
+		"forms": `{% macro input(n) %}<{{ n }}>{% endmacro %}`,
+		"lib": `{% import 'forms' as forms %}{% from 'forms' import input as inp %}` +
+			`{% macro wrap(n) %}{{ forms.input(n) }}{{ inp(n) }}{{ g ?? 'none' }}{% endmacro %}`,
+		"vars":   `{% set g = 1 %}{% macro m(a) %}{{ a }}|{{ g ?? 'undef' }}|{{ site }}|{{ v ?? 'undef' }}{% endmacro %}{{ _self.m(2) }}`,
+		"import": `{% import 'forms' as forms %}{% macro m() %}{{ forms.input('x') }}{% endmacro %}{{ _self.m() }}`,
+		"from":   `{% from 'forms' import input %}{% macro m() %}{{ input('y') }}{% endmacro %}{{ _self.m() }}`,
+		"other":  `{% import 'lib' as lib %}{% set g = 'caller' %}{{ lib.wrap('z') }}`,
+		"set":    `{% macro m(a) %}{% set a = a ~ '!' %}{{ a }}{% endmacro %}{% set a = 'outer' %}{{ _self.m('in') }}{{ a }}`,
+	}))
+	for name, want := range map[string]string{
+		"vars":   "2|undef|S|undef",
+		"import": "<x>",
+		"from":   "<y>",
+		"other":  "<z><z>none",
+		"set":    "in!outer",
+	} {
+		if got, err := engine.Render(name, map[string]interface{}{"v": "V"}); err != nil || got != want {
+			t.Errorf("%s: got %q, %v, want %q", name, got, err, want)
+		}
+	}
+}
