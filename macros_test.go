@@ -486,3 +486,24 @@ func TestNestedMacros(t *testing.T) {
 		}
 	}
 }
+
+// An unknown macro is an error naming the template, as Twig
+func TestUnknownMacro(t *testing.T) {
+	cases := []struct{ src, want string }{
+		{`{% import _self as m %}{{ m.unknown() }}`, `macro "unknown" is not defined in template "index.twig"`},
+		{`{% import _self as m %}{% set n = 'x' %}{{ m.(n)() }}`, `macro "x" is not defined in template "index.twig"`},
+		{`{% import _self as m %}{{ m.(none)() }}`, `macro "" is not defined in template "index.twig"`},
+		{`{{ _self.unknown() }}`, `macro "unknown" is not defined in template "index.twig"`},
+		{`{% import 'foo.twig' as m %}{% for i in [1] %}{{ m.foo() }}{% endfor %}`, `macro "foo" is not defined in template "foo.twig"`},
+		{`{% from 'foo.twig' import foo %}{{ foo() }}`, `macro "foo" is not defined in template "foo.twig"`},
+		{`{% from _self import bar %}{{ bar() }}`, `macro "bar" is not defined in template "index.twig"`},
+	}
+	for _, c := range cases {
+		engine := New()
+		engine.RegisterLoader(NewArrayLoader(map[string]string{"index.twig": c.src, "foo.twig": "foo"}))
+		_, err := engine.Render("index.twig", nil)
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: got error %v, want %q", c.src, err, c.want)
+		}
+	}
+}

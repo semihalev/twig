@@ -23,19 +23,55 @@ type RenderContext struct {
 	parentBlocks       map[string][]blockDef // The definitions a block's rendered one overrides, nearest first
 	macros             map[string]Node
 	parent             *RenderContext
-	engine             *Engine    // Reference to engine for loading templates
-	extending          bool       // Whether this template extends another
-	currentBlock       string     // Name of the block being rendered, "" outside blocks (for parent())
-	blockLevel         int        // parentBlocks[currentBlock] index parent() renders
-	sandboxed          bool       // Flag indicating if this context is sandboxed
-	autoescape         string     // Escaping strategy for printed values, "" for none
-	lastLoadedTemplate *Template  // The template that created this context (for resolving relative paths)
-	loopDepth          int        // The for loops being rendered
-	loopSet            []string   // Variables first set inside them, removed when their loop ends
-	blockSaved         []savedVar // Variables as they were before a block set them, restored when it ends
-	blockMark          int        // blockSaved index where the block being rendered starts
-	blockDepth         int        // The blocks being rendered
-	imports            []Node     // A macro's template's top-level imports, not resolved yet
+	engine             *Engine           // Reference to engine for loading templates
+	extending          bool              // Whether this template extends another
+	currentBlock       string            // Name of the block being rendered, "" outside blocks (for parent())
+	blockLevel         int               // parentBlocks[currentBlock] index parent() renders
+	sandboxed          bool              // Flag indicating if this context is sandboxed
+	autoescape         string            // Escaping strategy for printed values, "" for none
+	lastLoadedTemplate *Template         // The template that created this context (for resolving relative paths)
+	loopDepth          int               // The for loops being rendered
+	loopSet            []string          // Variables first set inside them, removed when their loop ends
+	blockSaved         []savedVar        // Variables as they were before a block set them, restored when it ends
+	blockMark          int               // blockSaved index where the block being rendered starts
+	blockDepth         int               // The blocks being rendered
+	imports            []Node            // A macro's template's top-level imports, not resolved yet
+	modules            map[string]string // The variables import set: the template each names
+}
+
+// templateName is the name of the template being rendered
+func (ctx *RenderContext) templateName() string {
+	if ctx.lastLoadedTemplate != nil {
+		return ctx.lastLoadedTemplate.name
+	}
+	return "_self"
+}
+
+// macroModule reports the template whose macros an imported variable holds,
+// if v is still that import's
+func (ctx *RenderContext) macroModule(module Node, v interface{}) (string, bool) {
+	name, ok := module.(*VariableNode)
+	if !ok {
+		return "", false
+	}
+	if name.name == "_self" {
+		return ctx.templateName(), true
+	}
+	m, ok := v.(map[string]interface{})
+	if !ok {
+		return "", false
+	}
+	for _, macro := range m {
+		if _, ok := macro.(*MacroNode); !ok {
+			return "", false
+		}
+	}
+	for c := ctx; c != nil; c = c.parent {
+		if t, ok := c.modules[name.name]; ok {
+			return t, true
+		}
+	}
+	return "", false
 }
 
 // resolveImports runs the top-level import and from tags of a macro's
@@ -674,6 +710,9 @@ func (ctx *RenderContext) EvaluateExpression(node Node) (interface{}, error) {
 						return ctx.renderMacro(macroNode, n.name, args)
 					}
 				}
+			}
+			if t, ok := ctx.macroModule(n.moduleExpr, moduleObj); ok {
+				return nil, fmt.Errorf("macro %q is not defined in template %q", n.name, t)
 			}
 
 			// A method of a Go value: obj.method(args)

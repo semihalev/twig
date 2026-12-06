@@ -1016,7 +1016,7 @@ func (n *ImportNode) Release() {
 
 // Implement Node interface for ImportNode
 func (n *ImportNode) Render(w io.Writer, ctx *RenderContext) error {
-	imported, _, err := importedMacros(ctx, n.template)
+	imported, templateName, err := importedMacros(ctx, n.template)
 	if err != nil {
 		return err
 	}
@@ -1028,6 +1028,10 @@ func (n *ImportNode) Render(w io.Writer, ctx *RenderContext) error {
 
 	// Set the module variable in the current context
 	ctx.SetVariable(n.module, macros)
+	if ctx.modules == nil {
+		ctx.modules = make(map[string]string)
+	}
+	ctx.modules[n.module] = templateName
 
 	return nil
 }
@@ -1053,7 +1057,7 @@ func importedMacros(ctx *RenderContext, templateNode Node) (map[string]Node, str
 		for name, m := range ctx.selfMacros() {
 			macros[name] = m
 		}
-		return macros, "_self", nil
+		return macros, ctx.templateName(), nil
 	}
 
 	// Get the template name
@@ -1130,7 +1134,7 @@ func (n *FromImportNode) Render(w io.Writer, ctx *RenderContext) error {
 		// Get the macro from the import context
 		macro, ok := imported[macroName]
 		if !ok {
-			return fmt.Errorf("macro '%s' not found in template '%s'", macroName, templateName)
+			return fmt.Errorf("macro %q is not defined in template %q", macroName, templateName)
 		}
 
 		// Set the macro in the current context
