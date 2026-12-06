@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -538,19 +540,19 @@ func (e *Engine) AddGlobal(name string, value interface{}) {
 func (e *Engine) AddExtension(extension Extension) {
 	e.environment.extensions = append(e.environment.extensions, extension)
 
-	// Register all filters from the extension
-	for name, filter := range extension.GetFilters() {
-		e.AddFilter(name, filter)
+	// Register all filters, functions and tests from the extension, in name
+	// order: when two dynamic names match a name, the same one wins each run
+	filters := extension.GetFilters()
+	for _, name := range slices.Sorted(maps.Keys(filters)) {
+		e.AddFilter(name, filters[name])
 	}
-
-	// Register all functions from the extension
-	for name, function := range extension.GetFunctions() {
-		e.AddFunction(name, function)
+	functions := extension.GetFunctions()
+	for _, name := range slices.Sorted(maps.Keys(functions)) {
+		e.AddFunction(name, functions[name])
 	}
-
-	// Register all tests from the extension
-	for name, test := range extension.GetTests() {
-		e.AddTest(name, test)
+	tests := extension.GetTests()
+	for _, name := range slices.Sorted(maps.Keys(tests)) {
+		e.AddTest(name, tests[name])
 	}
 
 	// Register all operators from the extension

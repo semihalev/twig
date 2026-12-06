@@ -1226,4 +1226,20 @@ func TestDynamicCallables(t *testing.T) {
 			t.Errorf("%s: got %q, %v, want %q", src, got, err, want)
 		}
 	}
+
+	// An extension adds its names in sorted order: *_path before a_*, on
+	// every run
+	for i := 0; i < 20; i++ {
+		e := New()
+		e.AddExtension(&CustomExtension{Name: "dyn", Filters: map[string]FilterFunc{
+			"a_*":    func(v interface{}, args ...interface{}) (interface{}, error) { return "a_*", nil },
+			"*_path": func(v interface{}, args ...interface{}) (interface{}, error) { return "*_path", nil },
+		}})
+		if err := e.RegisterString("t", `{{ 1|a_path }}`); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := e.Render("t", nil); got != "*_path" || err != nil {
+			t.Fatalf("got %q, %v, want *_path", got, err)
+		}
+	}
 }
