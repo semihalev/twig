@@ -472,94 +472,17 @@ func (e *CoreExtension) filterSplit(value interface{}, args ...interface{}) (int
 }
 
 func (e *CoreExtension) filterDate(value interface{}, args ...interface{}) (interface{}, error) {
-	// Get the datetime value
-	var dt time.Time
-
-	// Special handling for nil/empty values
-	if value == nil {
-		// For nil, return current time
-		dt = time.Now()
-	} else {
-		switch v := value.(type) {
-		case time.Time:
-			dt = v
-			// Check if it's a zero time value (0001-01-01 00:00:00)
-			if dt.Year() == 1 && dt.Month() == 1 && dt.Day() == 1 && dt.Hour() == 0 && dt.Minute() == 0 && dt.Second() == 0 {
-				// Use current time instead of zero time
-				dt = time.Now()
-			}
-		case string:
-			// Handle empty strings and "now"
-			if v == "" || v == "0" {
-				dt = time.Now()
-			} else if v == "now" {
-				dt = time.Now()
-			} else {
-				// Try to parse as integer timestamp first
-				if timestamp, err := strconv.ParseInt(v, 10, 64); err == nil {
-					dt = time.Unix(timestamp, 0)
-				} else {
-					// Try to parse as string using common formats
-					var err error
-					formats := []string{
-						time.RFC3339,
-						time.RFC3339Nano,
-						time.RFC1123,
-						time.RFC1123Z,
-						time.RFC822,
-						time.RFC822Z,
-						time.ANSIC,
-						"2006-01-02",
-						"2006-01-02 15:04:05",
-						"01/02/2006",
-						"01/02/2006 15:04:05",
-					}
-
-					// Try each format until one works
-					parsed := false
-					for _, format := range formats {
-						dt, err = time.Parse(format, v)
-						if err == nil {
-							parsed = true
-							break
-						}
-					}
-
-					if !parsed {
-						// If nothing worked, fallback to current time
-						dt = time.Now()
-					}
-				}
-			}
-		case int64:
-			// Handle 0 timestamp
-			if v == 0 {
-				dt = time.Now()
-			} else {
-				dt = time.Unix(v, 0)
-			}
-		case int:
-			// Handle 0 timestamp
-			if v == 0 {
-				dt = time.Now()
-			} else {
-				dt = time.Unix(int64(v), 0)
-			}
-		case float64:
-			// Handle 0 timestamp
-			if v == 0 {
-				dt = time.Now()
-			} else {
-				dt = time.Unix(int64(v), 0)
-			}
-		default:
-			// For unknown types, use current time
-			dt = time.Now()
-		}
+	var timezone interface{}
+	if len(args) > 1 {
+		timezone = args[1]
+	}
+	dt, err := toDateTime(value, timezone)
+	if err != nil {
+		return nil, err
 	}
 
-	// Check for format string (PHP date() syntax)
-	format := "Y-m-d H:i:s"
+	// Format string in PHP date() syntax; Twig's default format
+	format := "F j, Y H:i"
 	if len(args) > 0 {
 		if f, ok := args[0].(string); ok {
 			format = f
@@ -567,6 +490,92 @@ func (e *CoreExtension) filterDate(value interface{}, args ...interface{}) (inte
 	}
 
 	return formatPHPDate(dt, format), nil
+}
+
+// dateLayouts are the date strings the date filter and function parse
+var dateLayouts = []string{
+	time.RFC3339,
+	time.RFC1123,
+	time.RFC1123Z,
+	time.RFC822,
+	time.RFC822Z,
+	time.ANSIC,
+	"2006-01-02 15:04:05",
+	"2006-01-02T15:04:05",
+	"2006-01-02 15:04",
+	"2006-01-02T15:04",
+	"2006-01-02",
+	"01/02/2006 15:04:05",
+	"01/02/2006",
+}
+
+// toDateTime converts a value to a time as Twig's date converter does:
+// null, "" and "now" are the current time, an integer or an integer string a
+// Unix timestamp, another string is parsed. The result is in timezone, a
+// name, or in the local timezone when it is null; false keeps the date's
+// own. A Go time keeps its location unless a timezone is given.
+func toDateTime(value, timezone interface{}) (time.Time, error) {
+	loc := time.Local
+	convert := true
+	switch tz := timezone.(type) {
+	case nil:
+	case bool:
+		convert = tz
+	case string:
+		l, err := time.LoadLocation(tz)
+		if err != nil {
+			return time.Time{}, fmt.Errorf("unknown timezone %q", tz)
+		}
+		loc = l
+	case *time.Location:
+		loc = tz
+	default:
+		return time.Time{}, fmt.Errorf("invalid timezone %v", tz)
+	}
+
+	var dt time.Time
+	switch v := value.(type) {
+	case nil:
+		dt = time.Now()
+	case time.Time:
+		dt = v
+		if dt.IsZero() {
+			dt = time.Now()
+		}
+		if timezone == nil {
+			return dt, nil
+		}
+	case string:
+		if v == "" || v == "now" {
+			dt = time.Now()
+		} else if timestamp, err := strconv.ParseInt(v, 10, 64); err == nil {
+			dt = time.Unix(timestamp, 0)
+		} else {
+			parsed := false
+			for _, layout := range dateLayouts {
+				if dt, err = time.ParseInLocation(layout, v, loc); err == nil {
+					parsed = true
+					break
+				}
+			}
+			if !parsed {
+				return time.Time{}, fmt.Errorf("failed to parse date %q", v)
+			}
+		}
+	case float64:
+		dt = time.Unix(int64(v), 0)
+	default:
+		timestamp, ok := integerOperand(value)
+		if !ok {
+			return time.Time{}, fmt.Errorf("cannot convert %T to a date", value)
+		}
+		dt = time.Unix(int64(timestamp), 0)
+	}
+
+	if convert {
+		dt = dt.In(loc)
+	}
+	return dt, nil
 }
 
 func (e *CoreExtension) filterUrlEncode(value interface{}, args ...interface{}) (interface{}, error) {
@@ -707,69 +716,17 @@ func abs(n int) int {
 }
 
 func (e *CoreExtension) functionDate(args ...interface{}) (interface{}, error) {
-	// Default to current time
-	dt := time.Now()
-
-	// Check if a timestamp or date string was provided
-	if len(args) > 0 && args[0] != nil {
-		switch v := args[0].(type) {
-		case time.Time:
-			dt = v
-		case string:
-			if v == "now" {
-				// "now" is current time
-				dt = time.Now()
-			} else {
-				// Try to parse string
-				var err error
-				dt, err = time.Parse(time.RFC3339, v)
-				if err != nil {
-					// Try common formats
-					formats := []string{
-						time.RFC3339,
-						time.RFC3339Nano,
-						time.RFC1123,
-						time.RFC1123Z,
-						time.RFC822,
-						time.RFC822Z,
-						time.ANSIC,
-						"2006-01-02",
-						"2006-01-02 15:04:05",
-						"01/02/2006",
-						"01/02/2006 15:04:05",
-					}
-
-					for _, format := range formats {
-						dt, err = time.Parse(format, v)
-						if err == nil {
-							break
-						}
-					}
-
-					if err != nil {
-						return nil, fmt.Errorf("cannot parse date from string: %s", v)
-					}
-				}
-			}
-		case int64:
-			dt = time.Unix(v, 0)
-		case int:
-			dt = time.Unix(int64(v), 0)
-		case float64:
-			dt = time.Unix(int64(v), 0)
-		}
+	var value, timezone interface{}
+	if len(args) > 0 {
+		value = args[0]
 	}
-
-	// If a timezone is specified as second argument
 	if len(args) > 1 {
-		if tzName, ok := args[1].(string); ok {
-			loc, err := time.LoadLocation(tzName)
-			if err == nil {
-				dt = dt.In(loc)
-			}
-		}
+		timezone = args[1]
 	}
-
+	dt, err := toDateTime(value, timezone)
+	if err != nil {
+		return nil, err
+	}
 	return dt, nil
 }
 

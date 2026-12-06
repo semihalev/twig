@@ -393,7 +393,7 @@ func TestDateFilters(t *testing.T) {
 		},
 		{
 			name:     "Date filter with empty value",
-			source:   "{{ empty|date('Y-m-d')|date }}",
+			source:   "{{ empty|date('Y-m-d')|date('Y-m-d') }}",
 			context:  map[string]interface{}{"empty": ""},
 			expected: time.Now().Format("2006-01-02"),
 		},

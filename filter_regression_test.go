@@ -3,6 +3,7 @@ package twig
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 // Filters and functions whose output did not match Twig's
@@ -83,6 +84,40 @@ func TestFilterRegressions(t *testing.T) {
 		}
 		if got != c.want {
 			t.Errorf("%s: got %q, want %q", c.src, got, c.want)
+		}
+	}
+}
+
+// date converts its value as Twig: timestamps, more string formats, a
+// timezone argument, the default format, and an error for a bad date
+func TestDateConversion(t *testing.T) {
+	ctx := map[string]interface{}{
+		"t":  time.Date(2020, 3, 4, 10, 0, 0, 0, time.UTC),
+		"ts": int64(86400),
+	}
+	for src, want := range map[string]string{
+		`{{ '2020-03-04 10:00'|date('Y-m-d H:i') }}`:              "2020-03-04 10:00",
+		`{{ '2020-03-04T10:00:30'|date('H:i:s') }}`:               "10:00:30",
+		`{{ '2020-03-04 10:00:30.5'|date('s') }}`:                 "30",
+		`{{ '2020-03-04 10:00'|date }}`:                           "March 4, 2020 10:00",
+		`{{ 0|date('Y-m-d', 'UTC') }} {{ '0'|date('Y', 'UTC') }}`: "1970-01-01 1970",
+		`{{ ts|date('Y-m-d H:i', 'Asia/Tokyo') }}`:                "1970-01-02 09:00",
+		`{{ '2020-03-04T10:00:00Z'|date('H:i', 'Asia/Tokyo') }}`:  "19:00",
+		`{{ '2020-03-04T10:00:00+02:00'|date('H:i', false) }}`:    "10:00",
+		`{{ t|date('H:i') }} {{ t|date('H:i', 'Asia/Tokyo') }}`:   "10:00 19:00",
+		`{{ date('2020-03-04 10:00', 'UTC')|date('Y H:i') }}`:     "2020 10:00",
+		`{{ date(0, 'UTC')|date('Y') }}`:                          "1970",
+		`{{ date()|date('Y') == 'now'|date('Y') ? 'y' : 'n' }}`:   "y",
+	} {
+		if got := renderString(t, src, ctx); got != want {
+			t.Errorf("%s: got %q, want %q", src, got, want)
+		}
+	}
+	for _, src := range []string{`{{ 'nope'|date }}`, `{{ date('nope') }}`, `{{ 0|date('Y', 'No/Where') }}`, `{{ [1]|date }}`} {
+		engine := New()
+		engine.RegisterString("t", src)
+		if _, err := engine.Render("t", nil); err == nil {
+			t.Errorf("%s: want an error", src)
 		}
 	}
 }

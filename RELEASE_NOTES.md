@@ -15,6 +15,7 @@ Templates written for Twig now render the same output here:
 - `split` with a multi-character delimiter splits on the whole delimiter (`'a, b'|split(', ')`), not on each of its characters.
 - `default` and the `empty` test no longer treat `0` as empty.
 - `join` without an argument joins with an empty string (was a space).
+- `date` without a format uses Twig's default `F j, Y H:i` (was `Y-m-d H:i:s`). A date string it cannot parse is an error (it printed the current time); `0` is the Unix epoch, not the current time. Date strings and timestamps are in the local timezone (strings were parsed as UTC).
 
 ## Bug Fixes
 
@@ -24,7 +25,7 @@ Templates written for Twig now render the same output here:
 - In a sandboxed include, every filter of a chain is checked against the policy, not only the last one.
 - Templates registered with `RegisterString` are kept when the cache is disabled (development mode).
 - `CompiledLoader.LoadAll` found no files (it compared the `.twig.compiled` extension with `filepath.Ext`).
-- `date` formats with PHP `date()` codes correctly (`D, d M Y` printed garbage); supports `S`, `N`, `t`, `L`, `U`, escaped characters and more.
+- `date` formats with PHP `date()` codes correctly (`D, d M Y` printed garbage); supports `S`, `N`, `t`, `L`, `U`, escaped characters and more. The `date` filter honors its timezone argument (a name, or `false` to keep the date's own), as the `date()` function does, and both parse `2020-03-04 10:00` and `2020-03-04T10:00:00`.
 - `trim` side argument, `join` last delimiter, `split('', n)`, `slice` without a length, numeric `sort`, `replace({...})`, `range(3, 1)` and `range('a', 'e')`, `max([...])`/`min([...])`, `merge` of different element types (panicked), and `escape` strategies `url`, `js`, `css`, `html_attr`.
 - `length`, `first`, `last`, `slice` and `reverse` count characters, not bytes.
 - Attributes of Go values work the Twig way: `user.name` reads the field `Name` or the methods `Name()`, `GetName()`, `IsName()`, `HasName()`; embedded fields, typed maps (`map[string]string`), `items.0`, `obj['attr']` and method calls with arguments (`obj.method(1, 'a')`) are supported.
