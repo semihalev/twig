@@ -365,6 +365,8 @@ func TestConstantErrors(t *testing.T) {
 		// A charset convert_encoding does not know is an error, not ''
 		`{{ '€'|convert_encoding('Windows-1252', 'UTF-8') }}`:  `convert_encoding: unsupported charset "Windows-1252"`,
 		`{{ 'a'|convert_encoding('UTF-8', 'ASCII//IGNORE') }}`: `convert_encoding: unsupported charset "ASCII//IGNORE"`,
+		// Twig has a true test but no false one
+		`{{ 1 is false }}`: `test 'false' not found`,
 	} {
 		engine := New()
 		if err := engine.RegisterString("t", src); err != nil {

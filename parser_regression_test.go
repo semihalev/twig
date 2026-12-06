@@ -252,8 +252,11 @@ func TestSequenceMappingTrueFalseTests(t *testing.T) {
 		// order is a sequence, not a mapping
 		`{{ {} is sequence ? 'y':'n' }}{{ {0: 1, 1: 2} is sequence ? 'y':'n' }}{{ {1: 1} is sequence ? 'y':'n' }}{{ {} is mapping ? 'y':'n' }}{{ {0: 1} is mapping ? 'y':'n' }}{{ {1: 1} is mapping ? 'y':'n' }}`: "yynnny",
 		`{{ empty is sequence ? 'y':'n' }}{{ empty is mapping ? 'y':'n' }}{{ [1, 2]|filter(v => v > 1) is sequence ? 'y':'n' }}`:                                                                                  "ynn",
-		`{{ t is true }}{{ 1 is true }}{{ f is true }}{{ f is false }}{{ zero is false }}{{ n is false }}`:                                                                                                        "11",
-		`{{ t is not true ? 'y' : 'n' }}{{ (1 == 1) is true ? 'y' : 'n' }}{% guard test mapping %}g{% endguard %}`:                                                                                                "nyg",
+		// as Twig's TrueTest: true in a condition; Twig has no false test
+		`{{ t is true ? 'y':'n' }}{{ 1 is true ? 'y':'n' }}{{ s is true ? 'y':'n' }}{{ f is true ? 'y':'n' }}{{ zero is true ? 'y':'n' }}{{ '0' is true ? 'y':'n' }}{{ n is true ? 'y':'n' }}`: "yyynnnn",
+		// PHP's truthiness in arrow functions and bool arguments too
+		`{{ ['0', 'a', 0, '']|filter(v => v)|join(',') }}|{{ [1, 2]|reverse('0')|keys|join }}`:                     "a|01",
+		`{{ t is not true ? 'y' : 'n' }}{{ (1 == 1) is true ? 'y' : 'n' }}{% guard test mapping %}g{% endguard %}`: "nyg",
 	} {
 		if got := renderString(t, src, ctx); got != want {
 			t.Errorf("%s: got %q, want %q", src, got, want)

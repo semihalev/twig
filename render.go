@@ -2289,49 +2289,7 @@ func (ctx *RenderContext) toNumber(val interface{}) (float64, bool) {
 
 // toBool converts a value to a boolean
 func (ctx *RenderContext) toBool(val interface{}) bool {
-	if val == nil {
-		return false
-	}
-
-	switch v := val.(type) {
-	case bool:
-		return v
-	case int:
-		return v != 0
-	case float64:
-		return v != 0
-	case string:
-		// As in Twig (PHP), "0" is false too
-		return v != "" && v != "0"
-	case []interface{}:
-		return len(v) > 0
-	case map[string]interface{}:
-		return len(v) > 0
-	case *Hash:
-		return v.Len() > 0
-	}
-
-	// Try reflection for other types
-	rv := reflect.ValueOf(val)
-	switch rv.Kind() {
-	case reflect.Bool:
-		return rv.Bool()
-	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-		return rv.Int() != 0
-	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-		return rv.Uint() != 0
-	case reflect.Float32, reflect.Float64:
-		return rv.Float() != 0
-	case reflect.String:
-		return rv.String() != "" && rv.String() != "0"
-	case reflect.Array, reflect.Slice, reflect.Map:
-		return rv.Len() > 0
-	case reflect.Pointer, reflect.Interface:
-		return !rv.IsNil()
-	}
-
-	// Default to true for other non-nil values
-	return true
+	return toBool(val)
 }
 
 // formatFloat prints a float as PHP does, with 14 significant digits:

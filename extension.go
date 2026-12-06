@@ -224,7 +224,6 @@ func (e *CoreExtension) GetTests() map[string]TestFunc {
 		"sequence":     e.testSequence,
 		"mapping":      e.testMapping,
 		"true":         e.testTrue,
-		"false":        e.testFalse,
 	}
 }
 
@@ -1527,12 +1526,9 @@ func phpArrayKind(value interface{}) (array, list bool) {
 	return false, false
 }
 
+// testTrue is Twig's true test: whether the value is true in a condition
 func (e *CoreExtension) testTrue(value interface{}, args ...interface{}) (bool, error) {
-	return value == true, nil
-}
-
-func (e *CoreExtension) testFalse(value interface{}, args ...interface{}) (bool, error) {
-	return value == false, nil
+	return toBool(value), nil
 }
 
 func (e *CoreExtension) testSameAs(value interface{}, args ...interface{}) (bool, error) {
@@ -1721,7 +1717,7 @@ func (e *CoreExtension) operatorIsNot(left, right interface{}) (interface{}, err
 	return !(equal.(bool)), nil
 }
 
-// Helper for bool conversion
+// toBool converts a value to a boolean as PHP does: "0" is false too
 func toBool(value interface{}) bool {
 	if value == nil {
 		return false
@@ -1730,14 +1726,12 @@ func toBool(value interface{}) bool {
 	switch v := value.(type) {
 	case bool:
 		return v
-	case int, int8, int16, int32, int64:
+	case int:
 		return v != 0
-	case uint, uint8, uint16, uint32, uint64:
-		return v != 0
-	case float32, float64:
+	case float64:
 		return v != 0
 	case string:
-		return v != ""
+		return v != "" && v != "0"
 	case []interface{}:
 		return len(v) > 0
 	case map[string]interface{}:
@@ -1746,7 +1740,26 @@ func toBool(value interface{}) bool {
 		return v.Len() > 0
 	}
 
-	// Default to true for non-nil values
+	// Try reflection for other types
+	rv := reflect.ValueOf(value)
+	switch rv.Kind() {
+	case reflect.Bool:
+		return rv.Bool()
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		return rv.Int() != 0
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		return rv.Uint() != 0
+	case reflect.Float32, reflect.Float64:
+		return rv.Float() != 0
+	case reflect.String:
+		return rv.String() != "" && rv.String() != "0"
+	case reflect.Array, reflect.Slice, reflect.Map:
+		return rv.Len() > 0
+	case reflect.Pointer, reflect.Interface:
+		return !rv.IsNil()
+	}
+
+	// Default to true for other non-nil values
 	return true
 }
 
