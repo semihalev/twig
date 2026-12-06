@@ -3059,14 +3059,8 @@ func escapeHTML(s string) string {
 
 // filterFormat implements the format filter similar to fmt.Sprintf
 func (e *CoreExtension) filterFormat(value interface{}, args ...interface{}) (interface{}, error) {
-	formatString := toString(value)
-
-	// If no args, just return the string
-	if len(args) == 0 {
-		return formatString, nil
-	}
-
-	return phpSprintf(formatString, args)
+	// As Twig, sprintf runs even without arguments: '%%' is '%'
+	return phpSprintf(toString(value), args)
 }
 
 // phpSprintf formats as PHP's sprintf, which Twig's format filter uses: each

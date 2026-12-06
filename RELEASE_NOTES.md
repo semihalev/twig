@@ -45,7 +45,7 @@ Templates written for Twig now render the same output here:
 ## Bug Fixes
 
 - `range` and `..` with a fraction give floats, as PHP: `range(1, 2, 0.5)` is `1, 1.5, 2` (the step was truncated to 0, an error).
-- `format`: `%e` writes the exponent as PHP (`1.2e+3`, was `1.2e+03`), and `%x`, `%o`, `%b` and `%u` print negative numbers as unsigned 64-bit, as PHP's `sprintf`. `%g` has PHP's precision of 6 and exponent (`1.23457e+6`, `1.0e+25`; was `1.234567e+06`, `1e+25`). Numeric directives take a string's leading number (`'%d'|format(' 7')` is `7`, `'12.7abc'` is `12`; both were `0`).
+- `format`: `%e` writes the exponent as PHP (`1.2e+3`, was `1.2e+03`), and `%x`, `%o`, `%b` and `%u` print negative numbers as unsigned 64-bit, as PHP's `sprintf`. `%g` has PHP's precision of 6 and exponent (`1.23457e+6`, `1.0e+25`; was `1.234567e+06`, `1e+25`). Numeric directives take a string's leading number (`'%d'|format(' 7')` is `7`, `'12.7abc'` is `12`; both were `0`). Without arguments `format` still formats, as Twig: `'100%%'|format` is `100%` and `'%s'|format` is an error (both were returned unchanged).
 - `upper`, `lower` and `capitalize` case as PHP's `mb_strtoupper` and `mb_strtolower`: `'straße'|upper` is `STRASSE` and `'ﬁ'|upper` is `FI` (they were kept), `'İ'|lower` is `i̇`, and a `Σ` ending a word lowers to `ς` (`'ΟΔΟΣ'|lower` is `οδος`, was `οδοσ`).
 - A missing item of a sequence is null, as in Twig: `items[10]` and `items[-1]` were an error, even in `items[10] ?? 'x'` and `items[10] is defined`, and `items['a']` was `items[0]`.
 - `items[0] is defined` is true when the item exists with a null value, as in Twig; it was false.

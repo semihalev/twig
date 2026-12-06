@@ -202,6 +202,7 @@ func TestFormatAndAttribute(t *testing.T) {
 		{`{{ "%s-%s"|format(1, 2) }}`, "1-2"},
 		{`{{ "%05.1f|%d"|format(3.14159, "7") }}`, "003.1|7"},
 		{`{{ "100%% %s"|format("sure") }}`, "100% sure"},
+		{`{{ "a %%"|format }}|{{ "plain"|format }}`, "a %|plain"},
 		{`{{ "%x %c %-3s|"|format(255, 65, "a") }}`, "ff A a  |"},
 		{`{{ "%2$s %1$s %2$s"|format("a", "b") }}`, "b a b"},
 		{`{{ "%'*5d|%-'.4s|"|format(42, "x") }}`, "***42|x...|"},
@@ -232,6 +233,12 @@ func TestFormatAndAttribute(t *testing.T) {
 	}
 
 	engine := New()
+	if err := engine.RegisterString("t", `{{ "%s"|format }}`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := engine.Render("t", nil); err == nil {
+		t.Error("want an error for a format without arguments")
+	}
 	if err := engine.RegisterString("t", `{{ "%s %s"|format(1) }}`); err != nil {
 		t.Fatal(err)
 	}
