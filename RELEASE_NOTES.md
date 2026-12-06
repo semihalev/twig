@@ -47,6 +47,7 @@ Templates written for Twig now render the same output here:
 - Tests may have two-word names, as in Twig: a name after the test name is its second word when that two-word test exists (`'a' is multi word`), and the name is the two words with a space, so `same_as` and `divisible_by` are now registered as `same as` and `divisible by`, and `AddTest("multi word", ...)` adds a test used as `is multi word`.
 - A method call on a value that does not have the method (`user.missing()`, `null.m()`, `hash.m()`) is null, as in Twig; it called a function of that name (`x.range(1, 3)` was `range(1, 3)`) or failed with `function 'm' not found`.
 - A Go method that takes arguments, read as an attribute without them (`user.greet` for `Greet(s string)`), is the error `method expects 1 arguments, got 0`, as Twig's `ArgumentCountError`; it was null. `user.greet is defined` is true, and `is defined` no longer calls the method, as in Twig.
+- A hash literal's key is a name, a quoted string, a number or an expression in parentheses, as in Twig: `{1 + 1: 2}`, `{'a' ~ 'b': 1}` and `{-1: 2}` are syntax errors (they were accepted); write `{(1 + 1): 2}`.
 
 ## Bug Fixes
 

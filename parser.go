@@ -1318,8 +1318,17 @@ func (p *Parser) parseMapExpression() (Node, error) {
 			key = NewLiteralNode(p.tokens[p.tokenIndex].Value, p.tokens[p.tokenIndex].Line)
 			p.tokenIndex++
 		} else {
+			// As Twig, a key is a name, a string, a number or an expression
+			// in parentheses: {1 + 1: 2} is an error
 			var err error
-			key, err = p.parseExpression()
+			switch tok := p.tokens[p.tokenIndex]; {
+			case tok.Type == TOKEN_STRING || tok.Type == TOKEN_NUMBER:
+				key, err = p.parsePrimary()
+			case p.isPunct("("):
+				key, err = p.parseExpression()
+			default:
+				err = fmt.Errorf("a hash key must be a quoted string, a number, a name, or an expression enclosed in parentheses at line %d, found %s", tok.Line, p.describeToken())
+			}
 			if err != nil {
 				return nil, err
 			}

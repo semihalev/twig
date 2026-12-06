@@ -452,6 +452,33 @@ func TestHashShorthand(t *testing.T) {
 	}
 }
 
+// A hash key is a name, a string, a number or an expression in parentheses,
+// as in Twig
+func TestHashKeys(t *testing.T) {
+	for src, want := range map[string]string{
+		`{{ {'a': 1, "b": 2, 3: 4, c: 5, null: 6}|json_encode|raw }}`: `{"a":1,"b":2,"3":4,"c":5,"null":6}`,
+		`{{ {(1 + 1): 2, ('a' ~ 'b'): 3}|json_encode|raw }}`:          `{"2":2,"ab":3}`,
+		`{{ {(1) + 1: 2}|json_encode|raw }}`:                          `{"2":2}`,
+	} {
+		e := New()
+		if err := e.RegisterString("t", src); err != nil {
+			t.Errorf("%s: %v", src, err)
+			continue
+		}
+		if got, err := e.Render("t", nil); got != want || err != nil {
+			t.Errorf("%s: got %q, %v, want %q", src, got, err, want)
+		}
+	}
+	for _, src := range []string{
+		`{{ {1 + 1: 2} }}`, `{{ {'a' ~ 'b': 1} }}`, `{{ {'a'|upper: 1} }}`,
+		`{{ {-1: 2} }}`, `{{ {a.b: 1} }}`, `{{ {[1]: 1} }}`, `{{ {f(): 1} }}`,
+	} {
+		if _, err := New().ParseTemplate(src); err == nil {
+			t.Errorf("%s: no error", src)
+		}
+	}
+}
+
 // A block defined twice and a misplaced extends are parse errors, as in Twig
 func TestInheritanceParseErrors(t *testing.T) {
 	for src, want := range map[string]string{
