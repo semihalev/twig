@@ -124,7 +124,6 @@ func (e *CoreExtension) GetFunctions() map[string]FunctionFunc {
 		"dump":        e.functionDump,
 		"constant":    e.functionConstant,
 		"cycle":       e.functionCycle,
-		"include":     e.functionInclude,
 		"json_encode": e.functionJsonEncode,
 		"length":      e.functionLength,
 		"merge":       e.functionMerge,
@@ -2279,11 +2278,6 @@ func (e *CoreExtension) functionCycle(args ...interface{}) (interface{}, error) 
 	}
 
 	return values[index], nil
-}
-
-func (e *CoreExtension) functionInclude(args ...interface{}) (interface{}, error) {
-	// This should be handled by the template engine, not directly as a function
-	return nil, errors.New("include function should be used as a tag: {% include 'template.twig' %}")
 }
 
 func (e *CoreExtension) functionJsonEncode(args ...interface{}) (interface{}, error) {

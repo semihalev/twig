@@ -39,6 +39,8 @@ Templates written for Twig now render the same output here:
 ## New Features
 
 - `attribute(object, name[, arguments])` function reads an attribute or calls a method by a dynamic name.
+- `include(template, variables, with_context, ignore_missing, sandboxed)` and `block(name[, template])` functions, as in Twig (`include()` used to report an error).
+- `join` of a hash joins its values, in key order.
 
 # Twig v1.0.3 Release Notes
 

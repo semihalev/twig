@@ -319,6 +319,10 @@ func (ctx *RenderContext) CallFunction(name string, args []interface{}) (interfa
 		return ctx.callMaxFunction(args)
 	case "min":
 		return ctx.callMinFunction(args)
+	case "include":
+		return ctx.callIncludeFunction(args)
+	case "block":
+		return ctx.callBlockFunction(args)
 	}
 
 	// Check if it's a macro

@@ -1,0 +1,75 @@
+package twig
+
+import (
+	"strings"
+	"testing"
+)
+
+// include() and block() work as functions, as in Twig
+func TestIncludeAndBlockFunctions(t *testing.T) {
+	templates := map[string]string{
+		"hello":    `Hello {{ name }}!`,
+		"inc":      `[{{ include("hello") }}]`,
+		"incvars":  `{{ include("hello", {name: "Ali"}) }}`,
+		"noctx":    `{{ include("hello", {}, false) }}`,
+		"missing":  `[{{ include("nope", {}, true, true) }}]`,
+		"inexpr":   `{{ include("hello")|upper }}`,
+		"leak":     `{{ include("setter") }}{{ x is defined ? "leak" : "ok" }}`,
+		"setter":   `{% set x = 1 %}`,
+		"blk":      `{% block title %}T{{ name }}{% endblock %}|{{ block("title") }}`,
+		"base":     `<title>{% block title %}base{% endblock %}</title>{{ block("title") }}`,
+		"child":    `{% extends "base" %}{% block title %}child{% endblock %}`,
+		"other":    `{{ block("title", "blk") }}`,
+		"noblock":  `{{ block("nope") }}`,
+		"nofile":   `{{ include("nope") }}`,
+		"autoesc":  `{{ include("tag") }}`,
+		"tag":      `<b>`,
+		"sandbox":  `{{ include("hello", {}, true, false, true) }}`,
+		"sandbox2": `{{ include("json", {}, true, false, true) }}`,
+		"json":     `{{ {a: 1}|json_encode }}`,
+	}
+	engine := New()
+	engine.RegisterLoader(NewArrayLoader(templates))
+
+	cases := []struct{ name, want string }{
+		{"inc", "[Hello Bob!]"},
+		{"incvars", "Hello Ali!"},
+		{"noctx", "Hello !"},
+		{"missing", "[]"},
+		{"inexpr", "HELLO BOB!"},
+		{"leak", "ok"},
+		{"blk", "TBob|TBob"},
+		{"child", "<title>child</title>child"},
+		{"other", "TBob"},
+		{"autoesc", "<b>"},
+	}
+	for _, c := range cases {
+		got, err := engine.Render(c.name, map[string]interface{}{"name": "Bob"})
+		if err != nil {
+			t.Errorf("%s: %v", c.name, err)
+			continue
+		}
+		if got != c.want {
+			t.Errorf("%s: got %q, want %q", c.name, got, c.want)
+		}
+	}
+
+	for _, name := range []string{"noblock", "nofile"} {
+		if _, err := engine.Render(name, nil); err == nil {
+			t.Errorf("%s: want an error", name)
+		}
+	}
+
+	// A sandboxed include needs a policy, and the policy then applies
+	if _, err := engine.Render("sandbox", nil); err == nil {
+		t.Error("sandbox: want an error without a security policy")
+	}
+	engine.EnableSandbox(NewDefaultSecurityPolicy())
+	engine.DisableSandbox()
+	if got, err := engine.Render("sandbox", map[string]interface{}{"name": "Bob"}); err != nil || got != "Hello Bob!" {
+		t.Errorf("sandbox: got %q, %v", got, err)
+	}
+	if _, err := engine.Render("sandbox2", nil); err == nil || !strings.Contains(err.Error(), "json_encode") {
+		t.Errorf("sandbox2: want a json_encode violation, got %v", err)
+	}
+}
