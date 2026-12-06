@@ -1168,8 +1168,15 @@ func mapIndex(m reflect.Value, key interface{}) reflect.Value {
 		case !v.IsValid():
 			return reflect.Value{}
 		case v.Type().AssignableTo(keyType):
-		case v.Kind() == reflect.String && keyType.Kind() == reflect.String,
-			v.Kind() == reflect.Int && keyType.Kind() >= reflect.Int && keyType.Kind() <= reflect.Uint64:
+		case v.Kind() == reflect.String && keyType.Kind() == reflect.String:
+			v = v.Convert(keyType)
+		case v.Kind() == reflect.Int && keyType.Kind() >= reflect.Int && keyType.Kind() <= reflect.Uint64:
+			// An int that does not fit the key type is no key: it would wrap
+			zero, n := reflect.Zero(keyType), v.Int()
+			if keyType.Kind() <= reflect.Int64 && zero.OverflowInt(n) ||
+				keyType.Kind() >= reflect.Uint && (n < 0 || zero.OverflowUint(uint64(n))) {
+				return reflect.Value{}
+			}
 			v = v.Convert(keyType)
 		default:
 			return reflect.Value{}

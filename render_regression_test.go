@@ -35,6 +35,8 @@ func TestRenderGoValues(t *testing.T) {
 		"strMap":   map[string]string{"key": "value"},
 		"intMap":   map[int]string{1: "one"},
 		"anyMap":   map[interface{}]interface{}{"a": 1, 2: "two", "n": nil},
+		"u8Map":    map[uint8]string{255: "U", 0: "Z"},
+		"i8Map":    map[int8]string{0: "Z"},
 		"goMap":    map[string]interface{}{"b": 2, "a": 1, "c": 3},
 		"list":     renderTestList{1, 2},
 		"maps":     big,
@@ -61,6 +63,8 @@ func TestRenderGoValues(t *testing.T) {
 		// '1' and 1 are one key, as in PHP, whatever the map's key type
 		{"int map key as string", "{{ intMap.1 }}|{{ intMap['1'] }}|{{ intMap[1.0] }}", "one|one|one"},
 		{"interface map", "{{ anyMap.a }}|{{ anyMap['2'] }}|{{ anyMap.2 }}|{{ anyMap.n is defined ? 1 : 0 }}{{ anyMap['n'] is defined ? 1 : 0 }}{{ anyMap.z is defined ? 1 : 0 }}", "1|two|two|110"},
+		// An int that does not fit the key type is no key (it would wrap)
+		{"small int map", "[{{ u8Map[-1] }}{{ u8Map[256] }}{{ i8Map[256] }}]{{ u8Map[255] }}{{ i8Map[0] }}", "[]UZ"},
 		{"in over many maps", "{{ 5 in maps ? 'y' : 'n' }}", "n"},
 		{"in looks at a Go map's values", "{{ 2 in goMap ? 'y' : 'n' }}{{ 'a' in goMap ? 'y' : 'n' }}{{ 'value' in strMap ? 'y' : 'n' }}{{ 'key' in strMap ? 'y' : 'n' }}", "ynyn"},
 		{"defined item of a sequence by attribute", "{% set items = ['a', 'b'] %}{{ items.3 is defined ? 'y' : 'n' }}{{ items.1 is defined ? 'y' : 'n' }}{{ ['a'].1 is defined ? 'y' : 'n' }}", "nyn"},
