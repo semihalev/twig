@@ -1,9 +1,6 @@
 package twig
 
-import (
-	"fmt"
-	"strings"
-)
+import "fmt"
 
 func (p *Parser) parseInclude(parser *Parser) (Node, error) {
 	// Get the line number of the include token
@@ -16,7 +13,7 @@ func (p *Parser) parseInclude(parser *Parser) (Node, error) {
 	}
 
 	// Check for optional parameters
-	var variables map[string]Node
+	var variables Node
 	var ignoreMissing bool
 	var onlyContext bool
 	var sandboxed bool
@@ -30,109 +27,9 @@ func (p *Parser) parseInclude(parser *Parser) (Node, error) {
 
 		switch keyword {
 		case "with":
-			// Parse variables as a hash
-			if variables == nil {
-				variables = make(map[string]Node)
-			}
-
-			// Check for opening brace
-			if parser.tokenIndex < len(parser.tokens) &&
-				parser.tokens[parser.tokenIndex].Type == TOKEN_PUNCTUATION &&
-				parser.tokens[parser.tokenIndex].Value == "{" {
-				parser.tokenIndex++ // Skip opening brace
-
-				// Parse key-value pairs
-				for {
-					// If we see a closing brace, we're done
-					if parser.tokenIndex < len(parser.tokens) &&
-						parser.tokens[parser.tokenIndex].Type == TOKEN_PUNCTUATION &&
-						parser.tokens[parser.tokenIndex].Value == "}" {
-						parser.tokenIndex++ // Skip closing brace
-						break
-					}
-
-					// Get the variable name - can be string literal or name token
-					var varName string
-					if parser.tokenIndex < len(parser.tokens) && parser.tokens[parser.tokenIndex].Type == TOKEN_STRING {
-						// It's a quoted string key
-						varName = parser.tokens[parser.tokenIndex].Value
-						parser.tokenIndex++
-					} else if parser.tokenIndex < len(parser.tokens) && parser.tokens[parser.tokenIndex].Type == TOKEN_NAME {
-						// It's an unquoted key
-						varName = parser.tokens[parser.tokenIndex].Value
-						parser.tokenIndex++
-					} else {
-						return nil, fmt.Errorf("expected variable name or string at line %d", includeLine)
-					}
-
-					// Expect colon or equals
-					if parser.tokenIndex >= len(parser.tokens) ||
-						((parser.tokens[parser.tokenIndex].Type != TOKEN_PUNCTUATION &&
-							parser.tokens[parser.tokenIndex].Value != ":") &&
-							(parser.tokens[parser.tokenIndex].Type != TOKEN_OPERATOR &&
-								parser.tokens[parser.tokenIndex].Value != "=")) {
-						return nil, fmt.Errorf("expected ':' or '=' after variable name at line %d", includeLine)
-					}
-					parser.tokenIndex++ // Skip : or =
-
-					// Parse the value expression
-					varExpr, err := parser.parseExpression()
-					if err != nil {
-						return nil, err
-					}
-
-					// Add to variables map
-					variables[varName] = varExpr
-
-					// If there's a comma, skip it
-					if parser.tokenIndex < len(parser.tokens) &&
-						parser.tokens[parser.tokenIndex].Type == TOKEN_PUNCTUATION &&
-						parser.tokens[parser.tokenIndex].Value == "," {
-						parser.tokenIndex++
-					}
-
-					// If we see whitespace, skip it
-					for parser.tokenIndex < len(parser.tokens) &&
-						parser.tokens[parser.tokenIndex].Type == TOKEN_TEXT &&
-						strings.TrimSpace(parser.tokens[parser.tokenIndex].Value) == "" {
-						parser.tokenIndex++
-					}
-				}
-			} else {
-				// If there's no opening brace, expect name-value pairs in the old format
-				for parser.tokenIndex < len(parser.tokens) &&
-					parser.tokens[parser.tokenIndex].Type == TOKEN_NAME {
-
-					// Get the variable name
-					varName := parser.tokens[parser.tokenIndex].Value
-					parser.tokenIndex++
-
-					// Expect '='
-					if parser.tokenIndex >= len(parser.tokens) ||
-						parser.tokens[parser.tokenIndex].Type != TOKEN_OPERATOR ||
-						parser.tokens[parser.tokenIndex].Value != "=" {
-						return nil, fmt.Errorf("expected '=' after variable name at line %d", includeLine)
-					}
-					parser.tokenIndex++
-
-					// Parse the value expression
-					varExpr, err := parser.parseExpression()
-					if err != nil {
-						return nil, err
-					}
-
-					// Add to variables map
-					variables[varName] = varExpr
-
-					// If there's a comma, skip it
-					if parser.tokenIndex < len(parser.tokens) &&
-						parser.tokens[parser.tokenIndex].Type == TOKEN_PUNCTUATION &&
-						parser.tokens[parser.tokenIndex].Value == "," {
-						parser.tokenIndex++
-					} else {
-						break
-					}
-				}
+			// The variables: any expression, as Twig
+			if variables, err = parser.parseExpression(); err != nil {
+				return nil, err
 			}
 
 		case "ignore":

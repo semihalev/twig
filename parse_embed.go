@@ -60,15 +60,8 @@ func (n *EmbedNode) Render(w io.Writer, ctx *RenderContext) error {
 		embedCtx.parent = nil
 	}
 
-	if vars != nil {
-		isMap, err := eachItem(vars, func(key, val interface{}) (bool, error) {
-			embedCtx.SetVariable(fmt.Sprint(key), val)
-			return true, nil
-		})
-		if err == nil && !isMap {
-			err = fmt.Errorf("variables passed to embed must be a mapping at line %d", n.line)
-		}
-		if err != nil {
+	if n.vars != nil {
+		if err := setVariables(embedCtx, vars, "embed", n.line); err != nil {
 			return err
 		}
 	}

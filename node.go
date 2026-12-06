@@ -63,7 +63,7 @@ func NewExtendsNode(parent Node, line int) *ExtendsNode {
 }
 
 // NewIncludeNode creates a new include node
-func NewIncludeNode(template Node, variables map[string]Node, ignoreMissing, only, sandboxed bool, line int) *IncludeNode {
+func NewIncludeNode(template Node, variables Node, ignoreMissing, only, sandboxed bool, line int) *IncludeNode {
 	return GetIncludeNode(template, variables, ignoreMissing, only, sandboxed, line)
 }
 
@@ -619,7 +619,7 @@ func (n *ExtendsNode) Render(w io.Writer, ctx *RenderContext) error {
 // IncludeNode represents an include directive
 type IncludeNode struct {
 	template      Node
-	variables     map[string]Node
+	variables     Node // with: a sequence or mapping, or nil
 	ignoreMissing bool
 	only          bool
 	sandboxed     bool
@@ -666,7 +666,7 @@ func (n *IncludeNode) Render(w io.Writer, ctx *RenderContext) error {
 	// Create optimized context handling for includes
 
 	// Fast path: if no special handling needed and not sandboxed, render with current context
-	if !n.only && !n.sandboxed && len(n.variables) == 0 {
+	if !n.only && !n.sandboxed && n.variables == nil {
 		// Clone the context but with the new lastLoadedTemplate
 		includeCtx := ctx.Clone()
 		includeCtx.lastLoadedTemplate = template
@@ -711,14 +711,13 @@ func (n *IncludeNode) Render(w io.Writer, ctx *RenderContext) error {
 		defer includeCtx.Release()
 	}
 
-	// Pre-evaluate all variables before setting them
-	if len(n.variables) > 0 {
-		for name, valueNode := range n.variables {
-			value, err := ctx.EvaluateExpression(valueNode)
-			if err != nil {
-				return err
-			}
-			includeCtx.SetVariable(name, value)
+	if n.variables != nil {
+		vars, err := ctx.EvaluateExpression(n.variables)
+		if err != nil {
+			return err
+		}
+		if err := setVariables(includeCtx, vars, "include", n.line); err != nil {
+			return err
 		}
 	}
 

@@ -1035,6 +1035,38 @@ func TestFormatAsPHP(t *testing.T) {
 	}
 }
 
+// include, with and embed take their variables as any expression giving a
+// sequence or a mapping, as Twig
+func TestWithVariablesExpression(t *testing.T) {
+	e := New()
+	e.RegisterString("inc", `{{ x ?? '-' }}{{ y ?? '-' }}{{ z ?? '-' }}`)
+	data := map[string]interface{}{"vars": map[string]interface{}{"z": 3}, "k": "x", "y": "Y"}
+	for src, want := range map[string]string{
+		`{% include 'inc' with vars %}`:                      "-Y3",
+		`{% include 'inc' with {x: 1}|merge(vars) only %}`:   "1-3",
+		`{% include 'inc' with {(k): 1} %}`:                  "1Y-",
+		`{% include 'inc' ignore missing with ['a'] only %}`: "---",
+		`{% with [] %}{{ y }}{% endwith %}`:                  "Y",
+		`{% embed 'inc' with vars only %}{% endembed %}`:     "--3",
+	} {
+		e.RegisterString("t", src)
+		if got, err := e.Render("t", data); err != nil || got != want {
+			t.Errorf("%s: got %q, %v, want %q", src, got, err, want)
+		}
+	}
+	for _, src := range []string{
+		`{% include 'inc' with 'a' %}`,
+		`{% include 'inc' with nothing %}`,
+		`{% with null %}{% endwith %}`,
+		`{% embed 'inc' with 1 %}{% endembed %}`,
+	} {
+		e.RegisterString("t", src)
+		if _, err := e.Render("t", data); err == nil || !strings.Contains(err.Error(), "must be a mapping") {
+			t.Errorf("%s: got %v", src, err)
+		}
+	}
+}
+
 // A literal's name cannot be assigned, as Twig
 func TestAssignLiteralName(t *testing.T) {
 	for _, src := range []string{

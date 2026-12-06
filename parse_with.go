@@ -38,15 +38,8 @@ func (n *WithNode) Render(w io.Writer, ctx *RenderContext) error {
 		child.parent = nil
 	}
 
-	if vars != nil {
-		isMap, err := eachItem(vars, func(key, val interface{}) (bool, error) {
-			child.SetVariable(fmt.Sprint(key), val)
-			return true, nil
-		})
-		if err == nil && !isMap {
-			err = fmt.Errorf("variables passed to the with tag must be a mapping at line %d", n.line)
-		}
-		if err != nil {
+	if n.vars != nil {
+		if err := setVariables(child, vars, "the with tag", n.line); err != nil {
 			return err
 		}
 	}
@@ -55,6 +48,19 @@ func (n *WithNode) Render(w io.Writer, ctx *RenderContext) error {
 		if err := node.Render(w, child); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// setVariables sets the keys and values of the variables of a with, include
+// or embed tag in ctx. As Twig, a sequence or a mapping will do.
+func setVariables(ctx *RenderContext, vars interface{}, tag string, line int) error {
+	_, err := eachItem(vars, func(key, val interface{}) (bool, error) {
+		ctx.SetVariable(fmt.Sprint(key), val)
+		return true, nil
+	})
+	if err != nil || vars == nil {
+		return fmt.Errorf("variables passed to %s must be a mapping at line %d", tag, line)
 	}
 	return nil
 }

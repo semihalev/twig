@@ -65,7 +65,7 @@ var IncludeNodePool = sync.Pool{
 }
 
 // GetIncludeNode gets an IncludeNode from the pool and initializes it
-func GetIncludeNode(template Node, variables map[string]Node, ignoreMissing, only, sandboxed bool, line int) *IncludeNode {
+func GetIncludeNode(template Node, variables Node, ignoreMissing, only, sandboxed bool, line int) *IncludeNode {
 	node := IncludeNodePool.Get().(*IncludeNode)
 	node.template = template
 	node.variables = variables
