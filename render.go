@@ -937,7 +937,6 @@ func seqIndex(key interface{}) (int, bool) {
 	return int(f), err == nil
 }
 
-// getItem gets an item from a container (array, slice, map) by index or key
 // itemExists reports whether container has the item index, as PHP's
 // array_key_exists: an item whose value is null exists.
 func (ctx *RenderContext) itemExists(container, index interface{}) bool {
@@ -953,6 +952,7 @@ func (ctx *RenderContext) itemExists(container, index interface{}) bool {
 	return err == nil && value != nil
 }
 
+// getItem gets an item from a container (array, slice, map) by index or key
 func (ctx *RenderContext) getItem(container, index interface{}) (interface{}, error) {
 	if container == nil {
 		return nil, nil
