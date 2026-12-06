@@ -374,11 +374,11 @@ func TestHashShorthand(t *testing.T) {
 	for src, want := range map[string]string{
 		`{{ {a, b}|json_encode|raw }}`:                         `{"a":1,"b":"x"}`,
 		`{{ {a}|json_encode|raw }}`:                            `{"a":1}`,
-		`{{ {a, c: 3, b,}|json_encode|raw }}`:                  `{"a":1,"b":"x","c":3}`,
+		`{{ {a, c: 3, b,}|json_encode|raw }}`:                  `{"a":1,"c":3,"b":"x"}`,
 		`{{ {a, ...{b}}|json_encode|raw }}`:                    `{"a":1,"b":"x"}`,
 		`{% set h = {a, b} %}{{ h.b }}`:                        "x",
 		`{{ {missing}.missing ?? 'n' }}`:                       "n",
-		`{% for k, v in {b, a} %}{{ k }}={{ v }};{% endfor %}`: "a=1;b=x;",
+		`{% for k, v in {b, a} %}{{ k }}={{ v }};{% endfor %}`: "b=x;a=1;",
 	} {
 		e := New()
 		if err := e.RegisterString("t", src); err != nil {

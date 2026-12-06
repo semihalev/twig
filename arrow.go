@@ -125,6 +125,14 @@ func eachItem(value interface{}, fn func(key, val interface{}) (bool, error)) (b
 			}
 		}
 		return false, nil
+	case *Hash:
+		var err error
+		v.Each(func(k string, item interface{}) bool {
+			var more bool
+			more, err = fn(k, item)
+			return err == nil && more
+		})
+		return true, err
 	case map[string]interface{}:
 		keys := make([]string, 0, len(v))
 		for k := range v {

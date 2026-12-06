@@ -40,11 +40,11 @@ func TestFilterRegressions(t *testing.T) {
 		{`{{ [1,2,3]|join(", ", " and ") }}`, "1, 2 and 3"},
 		{`{{ [1]|join(", ", " and ") }}`, "1"},
 		{`{{ [1,2,3]|join }}`, "123"},
-		// join of a hash joins its values, in key order
-		{`{{ {b: 2, a: 1}|join(",") }}`, "1,2"},
+		// join of a hash joins its values, in its order
+		{`{{ {b: 2, a: 1}|join(",") }}`, "2,1"},
 		{`{{ {a: 1, b: 2}|map(v => v * 10)|join(",") }}`, "10,20"},
 		{`{{ [1, "x", 2.5]|join("-") }}`, "1-x-2.5"},
-		{`{{ {c: 3, a: 1, b: 2}|join(", ", " and ") }}`, "1, 2 and 3"},
+		{`{{ {c: 3, a: 1, b: 2}|join(", ", " and ") }}`, "3, 1 and 2"},
 		// split with an empty delimiter makes chunks
 		{`{{ "aabbcc"|split("", 2)|join("|") }}`, "aa|bb|cc"},
 		{`{{ "héllo"|split("")|join("|") }}`, "h|é|l|l|o"},
@@ -57,10 +57,12 @@ func TestFilterRegressions(t *testing.T) {
 		{`{{ [1,2,3,4,5]|slice(1, -1)|join(",") }}`, "2,3,4"},
 		{`{{ "abcdef"|slice(-3, 2) }}`, "de"},
 		{`{{ "héllo wörld"|slice(1, 4) }}|{{ "héllo wörld"|slice(-5) }}|{{ "héllo"|slice(9) }}`, "éllo|wörld|"},
-		// first, last and slice of a hash go in key order, as a for loop
-		{`{{ {b: 2, a: 1}|first }}{{ {b: 2, a: 1}|last }}{{ {}|first }}`, "12"},
-		{`{% for k, v in {b: 2, a: 1, c: 3}|slice(1, 1) %}{{ k }}={{ v }}{% endfor %}`, "b=2"},
-		{`{{ {b: 2, a: 1, c: 3}|slice(-2)|join(",") }}`, "2,3"},
+		// first, last and slice of a hash go in its order, as a for loop
+		{`{{ {b: 2, a: 1}|first }}{{ {b: 2, a: 1}|last }}{{ {}|first }}`, "21"},
+		{`{% for k, v in {b: 2, a: 1, c: 3}|slice(1, 1) %}{{ k }}={{ v }}{% endfor %}`, "a=1"},
+		{`{{ {b: 2, a: 1, c: 3}|slice(-2)|join(",") }}`, "1,3"},
+		// a Go map goes in key order
+		{`{{ goMap|first }}{{ goMap|last }}|{% for k, v in goMap|slice(1, 1) %}{{ k }}={{ v }}{% endfor %}`, "13|b=2"},
 		// numbers sort numerically
 		{`{{ [10,9,1]|sort|join(",") }}`, "1,9,10"},
 		// replace takes a map
@@ -99,7 +101,7 @@ func TestFilterRegressions(t *testing.T) {
 			t.Errorf("%s: %v", c.src, err)
 			continue
 		}
-		got, err := engine.Render("t", nil)
+		got, err := engine.Render("t", map[string]interface{}{"goMap": map[string]interface{}{"b": 2, "a": 1, "c": 3}})
 		if err != nil {
 			t.Errorf("%s: %v", c.src, err)
 			continue

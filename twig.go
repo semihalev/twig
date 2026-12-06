@@ -511,6 +511,13 @@ func matchDynamic(names []dynamicName, name string) (string, []interface{}) {
 // part of a name, as Twig: the filter *_path used as foo_path gets the
 // value, "foo" and then its arguments.
 func (e *Engine) AddFilter(name string, filter FilterFunc) {
+	// Go code gets a hash as a map
+	e.addFilter(name, func(value interface{}, args ...interface{}) (interface{}, error) {
+		return filter(goValue(value), goArgs(args)...)
+	})
+}
+
+func (e *Engine) addFilter(name string, filter FilterFunc) {
 	e.environment.filters[name] = filter
 	e.environment.dynamicFilters = addDynamic(e.environment.dynamicFilters, name)
 }
@@ -519,6 +526,13 @@ func (e *Engine) AddFilter(name string, filter FilterFunc) {
 // of a name, as Twig: the function *_path used as foo_path gets "foo" and
 // then its arguments.
 func (e *Engine) AddFunction(name string, function FunctionFunc) {
+	// Go code gets a hash as a map
+	e.addFunction(name, func(args ...interface{}) (interface{}, error) {
+		return function(goArgs(args)...)
+	})
+}
+
+func (e *Engine) addFunction(name string, function FunctionFunc) {
 	e.environment.functions[name] = function
 	e.environment.dynamicFunctions = addDynamic(e.environment.dynamicFunctions, name)
 }
@@ -527,6 +541,13 @@ func (e *Engine) AddFunction(name string, function FunctionFunc) {
 // of a name, as Twig: the test *_ok used as foo_ok gets the value, "foo"
 // and then its arguments.
 func (e *Engine) AddTest(name string, test TestFunc) {
+	// Go code gets a hash as a map
+	e.addTest(name, func(value interface{}, args ...interface{}) (bool, error) {
+		return test(goValue(value), goArgs(args)...)
+	})
+}
+
+func (e *Engine) addTest(name string, test TestFunc) {
 	e.environment.tests[name] = test
 	e.environment.dynamicTests = addDynamic(e.environment.dynamicTests, name)
 }
@@ -542,17 +563,22 @@ func (e *Engine) AddExtension(extension Extension) {
 
 	// Register all filters, functions and tests from the extension, in name
 	// order: when two dynamic names match a name, the same one wins each run
+	// The core ones read hashes; any other is Go code that gets a hash as a map
+	addFilter, addFunction, addTest := e.AddFilter, e.AddFunction, e.AddTest
+	if _, core := extension.(*CoreExtension); core {
+		addFilter, addFunction, addTest = e.addFilter, e.addFunction, e.addTest
+	}
 	filters := extension.GetFilters()
 	for _, name := range slices.Sorted(maps.Keys(filters)) {
-		e.AddFilter(name, filters[name])
+		addFilter(name, filters[name])
 	}
 	functions := extension.GetFunctions()
 	for _, name := range slices.Sorted(maps.Keys(functions)) {
-		e.AddFunction(name, functions[name])
+		addFunction(name, functions[name])
 	}
 	tests := extension.GetTests()
 	for _, name := range slices.Sorted(maps.Keys(tests)) {
-		e.AddTest(name, tests[name])
+		addTest(name, tests[name])
 	}
 
 	// Register all operators from the extension

@@ -140,3 +140,60 @@ func (h *Hash) MarshalJSON() ([]byte, error) {
 	buf.WriteByte('}')
 	return buf.Bytes(), nil
 }
+
+// isMapping reports whether v is a Twig hash or a Go map of strings
+func isMapping(v interface{}) bool {
+	switch v.(type) {
+	case *Hash, map[string]interface{}:
+		return true
+	}
+	return false
+}
+
+// goValue gives Go code a template value as it knew them before hashes kept
+// their order: a hash, also inside a sequence or another hash, is a map
+func goValue(v interface{}) interface{} {
+	g, _ := goConvert(v)
+	return g
+}
+
+// goConvert is goValue, and whether it changed v
+func goConvert(v interface{}) (interface{}, bool) {
+	switch v := v.(type) {
+	case *Hash:
+		m := make(map[string]interface{}, v.Len())
+		v.Each(func(k string, item interface{}) bool {
+			m[k] = goValue(item)
+			return true
+		})
+		return m, true
+	case []interface{}:
+		if out, changed := goArgsChanged(v); changed {
+			return out, true
+		}
+	}
+	return v, false
+}
+
+// goArgs is goValue on every argument, copying args only when one changes
+func goArgs(args []interface{}) []interface{} {
+	out, _ := goArgsChanged(args)
+	return out
+}
+
+func goArgsChanged(args []interface{}) ([]interface{}, bool) {
+	var out []interface{}
+	for i, arg := range args {
+		g, changed := goConvert(arg)
+		if out == nil && changed {
+			out = append(make([]interface{}, 0, len(args)), args[:i]...)
+		}
+		if out != nil {
+			out = append(out, g)
+		}
+	}
+	if out != nil {
+		return out, true
+	}
+	return args, false
+}

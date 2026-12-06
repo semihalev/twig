@@ -897,8 +897,7 @@ var weekdays = map[string]time.Weekday{
 func (e *CoreExtension) filterUrlEncode(value interface{}, args ...interface{}) (interface{}, error) {
 	// A sequence or mapping becomes a query string, as Twig's url_encode
 	// does with PHP's http_build_query
-	switch reflect.ValueOf(value).Kind() {
-	case reflect.Slice, reflect.Array, reflect.Map:
+	if isArray(value) {
 		var pairs []string
 		if err := buildQuery(&pairs, "", value); err != nil {
 			return nil, err
@@ -917,10 +916,11 @@ func buildQuery(pairs *[]string, prefix string, value interface{}) error {
 		if prefix != "" {
 			key = prefix + "[" + key + "]"
 		}
+		if isArray(v) {
+			return true, buildQuery(pairs, key, v)
+		}
 		switch rv := reflect.ValueOf(v); rv.Kind() {
 		case reflect.Invalid:
-		case reflect.Slice, reflect.Array, reflect.Map:
-			return true, buildQuery(pairs, key, v)
 		case reflect.Bool:
 			s := "0"
 			if rv.Bool() {
@@ -1313,6 +1313,10 @@ func identical(a, b interface{}) bool {
 	case reflect.Slice, reflect.Map, reflect.Array, reflect.Struct:
 		return reflect.DeepEqual(a, b)
 	}
+	if _, ok := a.(*Hash); ok {
+		// The same entries in the same order, as PHP's === on arrays
+		return reflect.DeepEqual(a, b)
+	}
 	return t.Comparable() && a == b
 }
 
@@ -1486,6 +1490,8 @@ func toBool(value interface{}) bool {
 		return len(v) > 0
 	case map[string]interface{}:
 		return len(v) > 0
+	case *Hash:
+		return v.Len() > 0
 	}
 
 	// Default to true for non-nil values
@@ -1553,6 +1559,8 @@ func isEmptyValue(v interface{}) bool {
 		return len(value) == 0
 	case map[string]interface{}:
 		return len(value) == 0
+	case *Hash:
+		return value.Len() == 0
 	}
 
 	// Use reflection for other types
@@ -1577,7 +1585,7 @@ func isIterable(v interface{}) bool {
 	}
 
 	switch v.(type) {
-	case string, []interface{}, map[string]interface{}:
+	case string, []interface{}, map[string]interface{}, *Hash:
 		return true
 	}
 
@@ -1603,6 +1611,8 @@ func length(v interface{}) (int, error) {
 		return len(value), nil
 	case map[string]interface{}:
 		return len(value), nil
+	case *Hash:
+		return value.Len(), nil
 	}
 
 	// Use reflection for other types
@@ -1693,6 +1703,9 @@ func contains(container, item interface{}) (bool, error) {
 				return true, nil
 			}
 		}
+	case *Hash:
+		_, ok := c.Get(itemStr)
+		return ok, nil
 	default:
 		// Try reflection for other types
 		rv := reflect.ValueOf(container)
@@ -1752,6 +1765,9 @@ func toString(v interface{}) string {
 // isArray reports whether v is a sequence or a hash, which PHP converts to
 // the string "Array"
 func isArray(v interface{}) bool {
+	if _, ok := v.(*Hash); ok {
+		return true
+	}
 	switch reflect.ValueOf(v).Kind() {
 	case reflect.Slice, reflect.Array, reflect.Map:
 		return true
@@ -2120,6 +2136,11 @@ func (e *CoreExtension) filterFirst(value interface{}, args ...interface{}) (int
 			return v[0], nil
 		}
 		return nil, nil
+	case *Hash:
+		if v.Len() > 0 {
+			return v.entries[0].value, nil
+		}
+		return nil, nil
 	}
 
 	// Try reflection for other types
@@ -2161,6 +2182,11 @@ func (e *CoreExtension) filterLast(value interface{}, args ...interface{}) (inte
 	case []interface{}:
 		if len(v) > 0 {
 			return v[len(v)-1], nil
+		}
+		return nil, nil
+	case *Hash:
+		if v.Len() > 0 {
+			return v.entries[v.Len()-1].value, nil
 		}
 		return nil, nil
 	}
@@ -2308,6 +2334,13 @@ func (e *CoreExtension) filterSlice(value interface{}, args ...interface{}) (int
 		from, to := bounds(len(v))
 		// Copy, so the result never shares the caller's backing array
 		return append([]interface{}(nil), v[from:to]...), nil
+	case *Hash:
+		from, to := bounds(v.Len())
+		result := NewHash(to - from)
+		for _, e := range v.entries[from:to] {
+			result.Set(e.key, e.value)
+		}
+		return result, nil
 	}
 
 	// Try reflection for other types
@@ -2348,6 +2381,8 @@ func (e *CoreExtension) filterKeys(value interface{}, args ...interface{}) (inte
 	}
 
 	switch v := value.(type) {
+	case *Hash:
+		return v.Keys(), nil
 	case map[string]interface{}:
 		keys := make([]string, 0, len(v))
 		for k := range v {
@@ -2533,6 +2568,9 @@ func (e *CoreExtension) filterColumn(value interface{}, args ...interface{}) (in
 func (e *CoreExtension) filterMerge(value interface{}, args ...interface{}) (interface{}, error) {
 	// Merging typed values through reflection panicked when the element
 	// types differed ([]string|merge([1])), so merge into generic values
+	if h, ok := value.(*Hash); ok {
+		value = h.Map() // TODO(ordered hash part 2): keep the order
+	}
 	switch reflect.ValueOf(value).Kind() {
 	case reflect.Slice, reflect.Array, reflect.Map:
 		if len(args) == 0 {
@@ -2549,6 +2587,9 @@ func (e *CoreExtension) filterReplace(value interface{}, args ...interface{}) (i
 
 	// Twig form: replace({"search": "replacement", ...})
 	if len(args) == 1 {
+		if h, ok := args[0].(*Hash); ok {
+			args[0] = h.Map() // the order does not matter: longest first
+		}
 		pairs, ok := args[0].(map[string]interface{})
 		if !ok {
 			return s, errors.New("replace filter expects a map of replacements or search and replace values")
@@ -2979,6 +3020,11 @@ func (e *CoreExtension) functionMerge(args ...interface{}) (interface{}, error) 
 	if len(args) < 2 {
 		return nil, errors.New("merge function requires at least two arguments to merge")
 	}
+	for i, arg := range args {
+		if h, ok := arg.(*Hash); ok {
+			args[i] = h.Map() // TODO(ordered hash part 2): keep the order
+		}
+	}
 	for i, arg := range args[1:] {
 		switch reflect.ValueOf(arg).Kind() {
 		case reflect.Slice, reflect.Array, reflect.Map:
@@ -3408,6 +3454,13 @@ func jsonFloats(value interface{}) interface{} {
 		for k, item := range v {
 			out[k] = jsonFloats(item)
 		}
+		return out
+	case *Hash:
+		out := NewHash(v.Len())
+		v.Each(func(k string, item interface{}) bool {
+			out.Set(k, jsonFloats(item))
+			return true
+		})
 		return out
 	}
 	return value

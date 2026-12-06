@@ -311,9 +311,12 @@ func (n *ForNode) Render(w io.Writer, ctx *RenderContext) error {
 // renderForLoop handles the actual for loop iteration after sequence is determined
 func (n *ForNode) renderForLoop(w io.Writer, ctx *RenderContext, seq interface{}) error {
 	val := reflect.ValueOf(seq)
+	hash, _ := seq.(*Hash)
 
 	length := 0
 	switch val.Kind() {
+	case reflect.Pointer:
+		length = hash.Len()
 	case reflect.Slice, reflect.Array, reflect.Map:
 		length = val.Len()
 	case reflect.String:
@@ -377,6 +380,14 @@ func (n *ForNode) renderForLoop(w io.Writer, ctx *RenderContext, seq interface{}
 	}
 
 	switch val.Kind() {
+	case reflect.Pointer:
+		// A hash, in its order
+		for i, e := range hash.entries {
+			if err := iterate(i, e.key, e.value); err != nil {
+				return err
+			}
+		}
+
 	case reflect.Slice, reflect.Array:
 		if items, ok := seq.([]interface{}); ok {
 			for i, item := range items {
@@ -972,12 +983,12 @@ func (n *MacroNode) CallMacro(w io.Writer, ctx *RenderContext, args ...interface
 		if len(extraNamed) == 0 {
 			macroCtx.SetVariable(n.variadic, extra)
 		} else {
-			bucket := make(map[string]interface{}, len(extra)+len(extraNamed))
+			bucket := NewHash(len(extra) + len(extraNamed))
 			for i, v := range extra {
-				bucket[strconv.Itoa(i)] = v
+				bucket.Set(strconv.Itoa(i), v)
 			}
 			for _, named := range extraNamed {
-				bucket[named.name] = named.value
+				bucket.Set(named.name, named.value)
 			}
 			macroCtx.SetVariable(n.variadic, bucket)
 		}

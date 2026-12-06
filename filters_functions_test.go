@@ -758,7 +758,7 @@ func TestOrganizedCoreFunctions(t *testing.T) {
 			name:     "JSON encode function",
 			source:   "{{ {'name': 'John', 'age': 30}|json_encode()|raw }}",
 			context:  nil,
-			expected: `{"age":30,"name":"John"}`, // Adjusted based on Go's map key ordering
+			expected: `{"name":"John","age":30}`, // A hash keeps its order, as Twig
 		},
 		{
 			name:     "Length function",

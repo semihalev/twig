@@ -1093,7 +1093,7 @@ func (p *Parser) parseMapExpression() (Node, error) {
 	p.tokenIndex++ // Skip "{"
 
 	var spread Node // The items before the last ...value, joined
-	items := make(map[Node]Node)
+	var items []hashItem
 	for !p.isPunct("}") {
 		if p.isOperatorToken("...") {
 			p.tokenIndex++
@@ -1102,7 +1102,7 @@ func (p *Parser) parseMapExpression() (Node, error) {
 				return nil, err
 			}
 			spread = joinSpread(spread, NewHashNode(items, line), len(items) > 0, value, line)
-			items = make(map[Node]Node)
+			items = nil
 			if !p.isPunct(",") {
 				break
 			}
@@ -1116,7 +1116,7 @@ func (p *Parser) parseMapExpression() (Node, error) {
 			p.tokens[p.tokenIndex+1].Type == TOKEN_PUNCTUATION &&
 			(p.tokens[p.tokenIndex+1].Value == "," || p.tokens[p.tokenIndex+1].Value == "}") {
 			name := p.tokens[p.tokenIndex]
-			items[NewLiteralNode(name.Value, name.Line)] = NewVariableNode(name.Value, name.Line)
+			items = append(items, hashItem{NewLiteralNode(name.Value, name.Line), NewVariableNode(name.Value, name.Line)})
 			p.tokenIndex++
 			if !p.isPunct(",") {
 				break
@@ -1148,7 +1148,7 @@ func (p *Parser) parseMapExpression() (Node, error) {
 		if err != nil {
 			return nil, err
 		}
-		items[key] = value
+		items = append(items, hashItem{key, value})
 
 		if !p.isPunct(",") {
 			break

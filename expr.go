@@ -118,7 +118,12 @@ type ArrayNode struct {
 // HashNode represents a hash/map literal
 type HashNode struct {
 	ExpressionNode
-	items map[Node]Node
+	items []hashItem // in the order written
+}
+
+// hashItem is a key and its value in a hash literal
+type hashItem struct {
+	key, value Node
 }
 
 // ConditionalNode represents ternary operator (condition ? true : false)
@@ -451,7 +456,7 @@ func NewArrayNode(items []Node, line int) *ArrayNode {
 }
 
 // NewHashNode creates a new hash node
-func NewHashNode(items map[Node]Node, line int) *HashNode {
+func NewHashNode(items []hashItem, line int) *HashNode {
 	return GetHashNode(items, line)
 }
 

@@ -237,7 +237,7 @@ var HashNodePool = sync.Pool{
 }
 
 // GetHashNode gets a HashNode from the pool and initializes it
-func GetHashNode(items map[Node]Node, line int) *HashNode {
+func GetHashNode(items []hashItem, line int) *HashNode {
 	node := HashNodePool.Get().(*HashNode)
 	node.ExpressionNode.exprType = ExprHash
 	node.ExpressionNode.line = line

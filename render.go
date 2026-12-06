@@ -660,28 +660,18 @@ func (ctx *RenderContext) EvaluateExpression(node Node) (interface{}, error) {
 		return items, nil
 
 	case *HashNode:
-		// Evaluate each key-value pair in the hash using a new map
-		// We can't use pooling with defer here because the map is returned directly
-		result := make(map[string]interface{}, len(n.items))
-
-		for k, v := range n.items {
-			// Evaluate the key
-			keyVal, err := ctx.EvaluateExpression(k)
+		// A hash keeps its keys in the order written, as in Twig
+		result := NewHash(len(n.items))
+		for _, item := range n.items {
+			keyVal, err := ctx.EvaluateExpression(item.key)
 			if err != nil {
 				return nil, err
 			}
-
-			// Convert key to string
-			key := ctx.ToString(keyVal)
-
-			// Evaluate the value
-			val, err := ctx.EvaluateExpression(v)
+			val, err := ctx.EvaluateExpression(item.value)
 			if err != nil {
 				return nil, err
 			}
-
-			// Store in the map
-			result[key] = val
+			result.Set(ctx.ToString(keyVal), val)
 		}
 		return result, nil
 
@@ -741,7 +731,7 @@ func (ctx *RenderContext) EvaluateExpression(node Node) (interface{}, error) {
 			}
 
 			// A method of a Go value: obj.method(args)
-			if _, isMap := moduleObj.(map[string]interface{}); !isMap {
+			if !isMapping(moduleObj) {
 				if err := noNamed(n.name, args); err != nil {
 					return nil, err
 				}
@@ -853,6 +843,10 @@ func (ctx *RenderContext) EvaluateExpression(node Node) (interface{}, error) {
 				// For maps, directly check if the key exists
 				if objMap, ok := obj.(map[string]interface{}); ok {
 					_, exists := objMap[attrName]
+					return exists, nil
+				}
+				if h, ok := obj.(*Hash); ok {
+					_, exists := h.Get(attrName)
 					return exists, nil
 				}
 
@@ -1027,6 +1021,10 @@ func (ctx *RenderContext) itemExists(container, index interface{}) bool {
 		_, exists := m[ctx.ToString(index)]
 		return exists
 	}
+	if h, ok := container.(*Hash); ok {
+		_, exists := h.Get(ctx.ToString(index))
+		return exists
+	}
 	if v := reflect.ValueOf(container); v.Kind() == reflect.Slice || v.Kind() == reflect.Array {
 		i, ok := seqIndex(index)
 		return ok && i >= 0 && i < v.Len()
@@ -1051,6 +1049,10 @@ func (ctx *RenderContext) getItem(container, index interface{}) (interface{}, er
 			return nil, nil
 		}
 		return c[intIndex], nil
+
+	case *Hash:
+		value, _ := c.Get(ctx.ToString(index))
+		return value, nil
 
 	case map[string]interface{}:
 		// Try string key
@@ -1124,6 +1126,11 @@ func (ctx *RenderContext) getAttribute(obj interface{}, attr string) (interface{
 	if obj == nil {
 		// Instead of returning an error for nil objects, return nil value
 		return nil, nil
+	}
+
+	if h, ok := obj.(*Hash); ok {
+		value, _ := h.Get(attr)
+		return value, nil
 	}
 
 	// Fast path for maps
@@ -1208,6 +1215,7 @@ func callMethod(method reflect.Value, args []interface{}) (interface{}, error) {
 		return nil, fmt.Errorf("method expects %d arguments, got %d", mt.NumIn(), len(args))
 	}
 
+	args = goArgs(args) // Go code gets a hash as a map
 	in := make([]reflect.Value, len(args))
 	for i, arg := range args {
 		want := mt.In(i)
@@ -1403,6 +1411,12 @@ func (ctx *RenderContext) evaluateBinaryOp(operator string, left, right interfac
 		case map[string]interface{}:
 			_, err := eachItem(right, func(key, val interface{}) (bool, error) {
 				into[ctx.ToString(key)] = val
+				return true, nil
+			})
+			return into, err
+		case *Hash:
+			_, err := eachItem(right, func(key, val interface{}) (bool, error) {
+				into.Set(ctx.ToString(key), val)
 				return true, nil
 			})
 			return into, err
@@ -1634,6 +1648,14 @@ func (ctx *RenderContext) contains(container, item interface{}) (bool, error) {
 		itemStr := ctx.ToString(item)
 		_, exists := c[itemStr]
 		return exists, nil
+	case *Hash:
+		// The values, as Twig's in_array
+		found := false
+		c.Each(func(_ string, v interface{}) bool {
+			found = ctx.equals(v, item)
+			return !found
+		})
+		return found, nil
 	}
 
 	// Handle other types via reflection
@@ -1987,6 +2009,8 @@ func (ctx *RenderContext) toBool(val interface{}) bool {
 		return len(v) > 0
 	case map[string]interface{}:
 		return len(v) > 0
+	case *Hash:
+		return v.Len() > 0
 	}
 
 	// Try reflection for other types

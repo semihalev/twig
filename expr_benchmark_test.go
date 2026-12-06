@@ -65,11 +65,11 @@ func BenchmarkExpressionEvaluation(b *testing.B) {
 		{
 			name: "HashNode",
 			node: func() *HashNode {
-				items := make(map[Node]Node)
-				items[NewLiteralNode("key1", 1)] = NewVariableNode("a", 1)
-				items[NewLiteralNode("key2", 1)] = NewVariableNode("b", 1)
-				items[NewLiteralNode("key3", 1)] = NewLiteralNode("value", 1)
-				return NewHashNode(items, 1)
+				return NewHashNode([]hashItem{
+					{NewLiteralNode("key1", 1), NewVariableNode("a", 1)},
+					{NewLiteralNode("key2", 1), NewVariableNode("b", 1)},
+					{NewLiteralNode("key3", 1), NewLiteralNode("value", 1)},
+				}, 1)
 			}(),
 		},
 		{
