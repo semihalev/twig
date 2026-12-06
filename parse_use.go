@@ -1,0 +1,115 @@
+package twig
+
+import (
+	"fmt"
+	"io"
+)
+
+// UseNode is {% use 'x' [with a as b, ...] %}: the blocks of template x are
+// this template's too, under their own names or the aliases, unless it
+// defines them itself; then parent() in its own block renders x's
+// (horizontal reuse, as Twig's use)
+type UseNode struct {
+	template Node
+	aliases  map[string]string // A block's name in x → its name here
+	line     int
+}
+
+func (n *UseNode) Type() NodeType {
+	return NodeUse
+}
+
+func (n *UseNode) Line() int {
+	return n.line
+}
+
+// Render prints nothing: the root registers the used blocks
+func (n *UseNode) Render(w io.Writer, ctx *RenderContext) error {
+	return nil
+}
+
+// maxUseDepth bounds templates using templates, so one using itself fails
+const maxUseDepth = 16
+
+// usedBlocks adds to blocks those of the templates n, the root of template
+// from, uses: each its definitions, nearest first, for parent(). A later
+// use replaces an earlier one's blocks.
+func (n *RootNode) usedBlocks(ctx *RenderContext, from *Template, blocks map[string][]blockDef, depth int) error {
+	n.templateBlocks() // Collects n.uses
+	for _, use := range n.uses {
+		if depth >= maxUseDepth {
+			return fmt.Errorf("use is nested too deeply at line %d", use.line)
+		}
+		name, err := ctx.EvaluateExpression(use.template)
+		if err != nil {
+			return err
+		}
+		if ctx.engine == nil {
+			return fmt.Errorf("no template engine available to load used template: %v", name)
+		}
+		template, err := ctx.engine.loadRelative(from, ctx.ToString(name))
+		if err != nil {
+			return err
+		}
+		root, ok := template.nodes.(*RootNode)
+		if !ok {
+			continue
+		}
+
+		// Its own blocks come before those it uses
+		used := make(map[string][]blockDef)
+		if err := root.usedBlocks(ctx, template, used, depth+1); err != nil {
+			return err
+		}
+		for block, body := range root.templateBlocks() {
+			used[block] = append([]blockDef{{body, template}}, used[block]...)
+		}
+
+		for block, alias := range use.aliases {
+			def, ok := used[block]
+			if !ok {
+				return fmt.Errorf("block %q is not defined in used template %q at line %d", block, ctx.ToString(name), use.line)
+			}
+			delete(used, block)
+			used[alias] = def
+		}
+		for block, def := range used {
+			blocks[block] = def
+		}
+	}
+	return nil
+}
+
+func (p *Parser) parseUse(parser *Parser) (Node, error) {
+	line := parser.tokens[parser.tokenIndex-2].Line
+
+	template, err := parser.parseExpression()
+	if err != nil {
+		return nil, err
+	}
+	node := &UseNode{template: template, line: line}
+
+	if parser.isName("with") {
+		parser.tokenIndex++
+		node.aliases = make(map[string]string)
+		for {
+			if parser.tokenIndex+2 >= len(parser.tokens) ||
+				parser.tokens[parser.tokenIndex].Type != TOKEN_NAME ||
+				!(parser.tokens[parser.tokenIndex+1].Type == TOKEN_NAME && parser.tokens[parser.tokenIndex+1].Value == "as") ||
+				parser.tokens[parser.tokenIndex+2].Type != TOKEN_NAME {
+				return nil, fmt.Errorf("expected 'block as alias' in use at line %d, found %s", line, parser.describeToken())
+			}
+			node.aliases[parser.tokens[parser.tokenIndex].Value] = parser.tokens[parser.tokenIndex+2].Value
+			parser.tokenIndex += 3
+			if !parser.isPunct(",") {
+				break
+			}
+			parser.tokenIndex++
+		}
+	}
+
+	if err := parser.expectBlockEnd("use", line); err != nil {
+		return nil, err
+	}
+	return node, nil
+}

@@ -120,6 +120,7 @@ const (
 	NodeWith
 	NodeAutoescape
 	NodeEmbed
+	NodeUse
 )
 
 // RootNode represents the root of a template
@@ -130,6 +131,7 @@ type RootNode struct {
 	// The blocks defined anywhere in the template, collected on first render
 	blocksOnce sync.Once
 	blocks     map[string][]Node
+	uses       []*UseNode // Its top-level use tags, collected with the blocks
 
 	// Its top-level macros, collected on first use of _self
 	macrosOnce sync.Once
@@ -155,6 +157,11 @@ func (n *RootNode) templateBlocks() map[string][]Node {
 	n.blocksOnce.Do(func() {
 		n.blocks = make(map[string][]Node)
 		collectBlocks(n, n.blocks)
+		for _, child := range n.children {
+			if use, ok := child.(*UseNode); ok {
+				n.uses = append(n.uses, use)
+			}
+		}
 	})
 	return n.blocks
 }
@@ -1228,14 +1235,28 @@ func (n *RootNode) Render(w io.Writer, ctx *RenderContext) error {
 	// Register this template's blocks before processing extends. Rendered
 	// as a parent (ctx.extending), a block a child already defines is not
 	// replaced: this definition goes after the child's ones, for parent().
-	// Rendered on its own, its blocks start a new chain.
-	for blockName, blockBody := range n.templateBlocks() {
-		def := blockDef{blockBody, ctx.lastLoadedTemplate}
-		if _, defined := ctx.blocks[blockName]; ctx.extending && defined {
-			ctx.parentBlocks[blockName] = append(ctx.parentBlocks[blockName], def)
-		} else {
-			ctx.blocks[blockName] = def
-			delete(ctx.parentBlocks, blockName)
+	// Rendered on its own, its blocks start a new chain. The blocks of the
+	// templates it uses come after its own ones.
+	blocks := n.templateBlocks()
+	var used map[string][]blockDef
+	if len(n.uses) > 0 {
+		used = make(map[string][]blockDef)
+		if err := n.usedBlocks(ctx, ctx.lastLoadedTemplate, used, 0); err != nil {
+			return err
+		}
+	}
+	for blockName, blockBody := range blocks {
+		ctx.registerBlock(blockName, blockDef{blockBody, ctx.lastLoadedTemplate})
+		if defs := used[blockName]; len(defs) > 0 {
+			ctx.parentBlocks[blockName] = append(ctx.parentBlocks[blockName], defs...)
+		}
+	}
+	for blockName, defs := range used {
+		if _, own := blocks[blockName]; !own {
+			ctx.registerBlock(blockName, defs[0])
+			if len(defs) > 1 {
+				ctx.parentBlocks[blockName] = append(ctx.parentBlocks[blockName], defs[1:]...)
+			}
 		}
 	}
 
@@ -1275,6 +1296,18 @@ func (n *RootNode) Render(w io.Writer, ctx *RenderContext) error {
 		}
 	}
 	return nil
+}
+
+// registerBlock registers a template's definition of a block. Rendered as a
+// parent, a block a child already defines is not replaced: the definition
+// goes after the child's ones, for parent().
+func (ctx *RenderContext) registerBlock(name string, def blockDef) {
+	if _, defined := ctx.blocks[name]; ctx.extending && defined {
+		ctx.parentBlocks[name] = append(ctx.parentBlocks[name], def)
+	} else {
+		ctx.blocks[name] = def
+		delete(ctx.parentBlocks, name)
+	}
 }
 
 // Release returns a RootNode to the pool

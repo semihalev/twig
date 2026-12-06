@@ -97,6 +97,7 @@ func init() {
 		"autoescape": (*Parser).parseAutoescape,
 		"embed":      (*Parser).parseEmbed,
 		"guard":      (*Parser).parseGuard,
+		"use":        (*Parser).parseUse,
 		// Tags with no effect here: output is not buffered per tag,
 		// deprecations are not reported, types are for static analysis
 		"flush":      (*Parser).parseIgnored,
