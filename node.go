@@ -860,12 +860,8 @@ func (n *MacroNode) CallMacro(w io.Writer, ctx *RenderContext, args ...interface
 
 	if t := macroCtx.lastLoadedTemplate; t != nil {
 		if root, ok := t.nodes.(*RootNode); ok {
-			root.templateMacros() // Collects root.imports
-			for _, imp := range root.imports {
-				if err := imp.Render(w, macroCtx); err != nil {
-					return err
-				}
-			}
+			root.templateMacros()           // Collects root.imports
+			macroCtx.imports = root.imports // Resolved on the first name not found
 		}
 	}
 

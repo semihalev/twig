@@ -32,6 +32,28 @@ type RenderContext struct {
 	lastLoadedTemplate *Template // The template that created this context (for resolving relative paths)
 	loopDepth          int       // The for loops being rendered
 	loopSet            []string  // Variables first set inside them, removed when their loop ends
+	imports            []Node    // A macro's template's top-level imports, not resolved yet
+}
+
+// resolveImports runs the top-level import and from tags of a macro's
+// template in its context, once: on the first name the macro does not find,
+// so a macro that does not use them does not load them. It reports whether
+// there were any.
+func (ctx *RenderContext) resolveImports() bool {
+	if len(ctx.imports) == 0 {
+		return false
+	}
+	imports := ctx.imports
+	ctx.imports = nil
+	// Not variables of a loop that may be running: they stay after it
+	loopDepth := ctx.loopDepth
+	ctx.loopDepth = 0
+	for _, imp := range imports {
+		// An import that fails leaves its name undefined
+		_ = imp.Render(io.Discard, ctx)
+	}
+	ctx.loopDepth = loopDepth
+	return true
 }
 
 // blockDef is a block's definition and the template that defines it, which
@@ -92,6 +114,11 @@ func (ctx *RenderContext) lookup(name string) (interface{}, bool) {
 		}
 		if value, ok := c.data[name]; ok {
 			return value, true
+		}
+		if c.imports != nil && c.resolveImports() {
+			if value, ok := c.context[name]; ok {
+				return value, true
+			}
 		}
 	}
 	if ctx.env != nil {
@@ -304,6 +331,14 @@ func (ctx *RenderContext) CallFunction(name string, args []interface{}) (interfa
 	// Check if it's a macro
 	if macro, ok := ctx.GetMacro(name); ok {
 		return ctx.renderMacro(macro, name, args)
+	}
+	// In a macro, one its template imports with from
+	for c := ctx; c != nil; c = c.parent {
+		if c.imports != nil && c.resolveImports() {
+			if macro, ok := ctx.GetMacro(name); ok {
+				return ctx.renderMacro(macro, name, args)
+			}
+		}
 	}
 
 	return nil, fmt.Errorf("function '%s' not found", name)

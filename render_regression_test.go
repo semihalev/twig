@@ -371,6 +371,8 @@ func TestMacroScope(t *testing.T) {
 		"from":   `{% from 'forms' import input %}{% macro m() %}{{ input('y') }}{% endmacro %}{{ _self.m() }}`,
 		"other":  `{% import 'lib' as lib %}{% set g = 'caller' %}{{ lib.wrap('z') }}`,
 		"set":    `{% macro m(a) %}{% set a = a ~ '!' %}{{ a }}{% endmacro %}{% set a = 'outer' %}{{ _self.m('in') }}{{ a }}`,
+		"loop": `{% import 'forms' as forms %}{% from 'forms' import input %}` +
+			`{% macro m() %}{% for i in 1..2 %}{{ forms.input(i) }}{% endfor %}{{ forms.input('e') }}{{ input('f') }}{% endmacro %}{{ _self.m() }}`,
 	}))
 	for name, want := range map[string]string{
 		"vars":   "2|undef|S|undef",
@@ -378,6 +380,7 @@ func TestMacroScope(t *testing.T) {
 		"from":   "<y>",
 		"other":  "<z><z>none",
 		"set":    "in!outer",
+		"loop":   "<1><2><e><f>",
 	} {
 		if got, err := engine.Render(name, map[string]interface{}{"v": "V"}); err != nil || got != want {
 			t.Errorf("%s: got %q, %v, want %q", name, got, err, want)
