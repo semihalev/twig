@@ -1019,3 +1019,25 @@ func TestFormatAsPHP(t *testing.T) {
 		}
 	}
 }
+
+// from takes its template as an expression, as Twig
+func TestFromExpression(t *testing.T) {
+	e := New()
+	e.RegisterString("mac", `{% macro m() %}M{% endmacro %}{% macro n() %}N{% endmacro %}`)
+	for src, want := range map[string]string{
+		`{% from tpl import m %}{{ m() }}`:                         "M",
+		`{% from 'm' ~ 'ac' import m, n as k %}{{ m() }}{{ k() }}`: "MN",
+	} {
+		if err := e.RegisterString("t", src); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := e.Render("t", map[string]interface{}{"tpl": "mac"}); got != want || err != nil {
+			t.Errorf("%s: got %q, %v, want %q", src, got, err, want)
+		}
+	}
+	for _, src := range []string{`{% from "mac" import %}`, `{% from "mac" m %}`, `{% from "mac" import m as %}`} {
+		if err := e.RegisterString("t", src); err == nil {
+			t.Errorf("%s: want a syntax error", src)
+		}
+	}
+}

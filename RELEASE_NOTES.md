@@ -12,6 +12,7 @@ Templates written for Twig now render the same output here:
 - Sequences and hashes compare as in PHP 8 (`==`, `<`, `<=>`, `in`, `sort`): equal with the same keys and equal items, the one with fewer items is smaller, else item by item, and an array is greater than a scalar.
 - `0.0`, `"0"` and zero values of every integer type are false in conditions.
 - `for` loops restore the loop variable, the key variable and `loop` afterwards (they leaked into the template); maps are iterated in key order. A variable first set inside a loop is undefined after it, as in Twig; one set before the loop keeps the value the loop gave it.
+- The template of `from` is an expression, as in Twig: `{% from tpl import m %}` loads the template the variable `tpl` names (it loaded a template named `tpl`), and `{% from 'a' ~ b import m %}` works.
 - `include ... with {...}` no longer leaks its variables into the including template.
 - `capitalize` upper cases only the first character of the string and lower cases the rest (`'hello WORLD'|capitalize` is `Hello world`, was `Hello World`); use `title` for every word. `title` keeps the original whitespace and, as PHP's `mb_convert_case`, starts a word after any character that is not a letter, except an apostrophe, period or colon (`mc-donald o'neil a1b` is `Mc-Donald O'neil A1B`), with its full case mapping (`ßig ﬁne ΟΔΟΣ` is `Ssig Fine Οδος`).
 - `nl2br` inserts `<br />` before each newline and keeps the newline (was: replaced it with `<br>`).
@@ -94,7 +95,7 @@ Templates written for Twig now render the same output here:
 - `_context` (the current variables and globals as a hash: `{{ include('x', _context) }}`, `_context[name]`) and `_charset` (`UTF-8`), as in Twig.
 - Inline comments in expressions: `#` to the end of the line (`{{ 1 # one⏎ + 2 }}`), as in Twig 3.15.
 - `source(name, ignore_missing = false)` returns a template's source unescaped, as in Twig.
-- `template_from_string(template, name = null)` parses a template from a string, for `include`, `extends` and `embed`, as Twig's StringLoaderExtension.
+- `template_from_string(template, name = null)` parses a template from a string, for `include`, `extends`, `embed`, `import`, `from` and `block()`, as Twig's StringLoaderExtension.
 - `{{ _self }}` is the name of the current template, as in Twig.
 - Filters `shuffle` and `invoke` (`f|invoke(1, 2)` calls an arrow function), as in Twig; `keys` of a sequence gives its indexes.
 - `loop.parent` in a for loop is the context the loop started in: `{{ loop.parent.loop.index }}` in a nested loop, as in Twig.

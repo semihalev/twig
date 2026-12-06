@@ -1043,10 +1043,11 @@ func importedMacros(ctx *RenderContext, templateNode Node) (map[string]Node, str
 	}
 
 	// Load the template, resolving relative paths against this one
-	template, err := ctx.loadRelative(ctx.lastLoadedTemplate, templateName)
+	template, err := ctx.loadTemplate(templateExpr)
 	if err != nil {
 		return nil, "", err
 	}
+	templateName = template.name
 
 	// Its top-level macros, as Twig: the template is not rendered
 	root, ok := template.nodes.(*RootNode)

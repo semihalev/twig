@@ -91,6 +91,9 @@ func TestTemplateFromString(t *testing.T) {
 		`{% extends template_from_string('<{% block b %}{% endblock %}>') %}{% block b %}{{ name }}{% endblock %}`:    "<W&lt;>",
 		`{% embed template_from_string('({% block b %}{% endblock %})') %}{% block b %}e{% endblock %}{% endembed %}`: "(e)",
 		`{{ include(template_from_string('{% extends "base" %}{% block b %}k{% endblock %}')) }}`:                     "[k]",
+		`{% import template_from_string('{% macro m(x) %}<{{ x }}>{% endmacro %}') as f %}{{ f.m(1) }}`:               "<1>",
+		`{% from template_from_string('{% macro m() %}m{% endmacro %}') import m %}{{ m() }}`:                         "m",
+		`{{ block('b', template_from_string('{% block b %}B{% endblock %}')) }}`:                                      "B",
 	} {
 		engine.RegisterString("t", src)
 		if got, err := engine.Render("t", map[string]interface{}{"name": "W<"}); err != nil || got != want {

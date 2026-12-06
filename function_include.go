@@ -146,7 +146,7 @@ func (ctx *RenderContext) findBlock(args []interface{}) (name string, content []
 		if ctx.engine == nil {
 			return name, nil, nil, false, false, errors.New("no template engine available to load a template")
 		}
-		template, err = ctx.loadRelative(ctx.lastLoadedTemplate, ctx.ToString(args[1]))
+		template, err = ctx.loadTemplate(args[1])
 		if err != nil {
 			return name, nil, nil, false, false, err
 		}
