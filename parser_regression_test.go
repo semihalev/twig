@@ -832,6 +832,31 @@ func TestConcurrentParse(t *testing.T) {
 	wg.Wait()
 }
 
+func TestRandomAsTwig(t *testing.T) {
+	for src, want := range map[string]string{
+		`{{ random([5]) }}|{{ random('x') }}|{{ random({a: 7}) }}|{{ random('') }}|{{ random(true) }}`:                                          "5|x|7||1",
+		`{{ random(0) }}|{{ random(3, 3) }}|{{ random(null, 0) }}|{{ random(-1) <= 0 }}`:                                                        "0|3|0|1",
+		`{% for i in 1..50 %}{{ random(2) <= 2 and random(-2) >= -2 and random(1, 2) >= 1 and random('ab') in 'ab' ? '' : 'bad' }}{% endfor %}`: "",
+	} {
+		e := New()
+		if err := e.RegisterString("t", src); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := e.Render("t", nil); got != want || err != nil {
+			t.Errorf("%q: got %q, %v, want %q", src, got, err, want)
+		}
+	}
+	for _, src := range []string{`{{ random([]) }}`, `{{ random(3, 2) }}`} {
+		e := New()
+		if err := e.RegisterString("t", src); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := e.Render("t", nil); err == nil {
+			t.Errorf("%q: want an error", src)
+		}
+	}
+}
+
 func TestTitleAsPHP(t *testing.T) {
 	src := `{{ "mc-donald o'neil hello123world a.b ǆemal éCOLE"|title }}`
 	e := New()

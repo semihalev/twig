@@ -987,43 +987,66 @@ func (e *CoreExtension) functionDate(args ...interface{}) (interface{}, error) {
 	return dt, nil
 }
 
+// functionRandom works as Twig's random(values, max): with no values a
+// number from 0 through max, or 2147483647; with a number n one from 0
+// through n (n through 0 when n < 0), or from n through max; else a random
+// character of a string or item of a sequence or mapping
 func (e *CoreExtension) functionRandom(args ...interface{}) (interface{}, error) {
-	// No args - return a random number between 0 and 2147483647 (PHP's RAND_MAX)
-	if len(args) == 0 {
-		return rand.Int31(), nil
+	var values, maxArg interface{}
+	if len(args) > 0 {
+		values = args[0]
+	}
+	if len(args) > 1 {
+		maxArg = args[1]
 	}
 
-	// One argument - return 0 through max-1
-	if len(args) == 1 {
-		max, err := toInt(args[0])
-		if err != nil {
-			return nil, err
+	between := func(min int) (interface{}, error) {
+		max := 0
+		if maxArg != nil {
+			var err error
+			if max, err = toInt(maxArg); err != nil {
+				return nil, err
+			}
+		} else if min > 0 {
+			min, max = 0, min
 		}
-
-		if max <= 0 {
-			return nil, errors.New("max must be greater than 0")
+		if max < min {
+			return nil, errors.New("random: max must be greater than or equal to min")
 		}
-
-		return rand.Intn(max), nil
+		return min + rand.Intn(max-min+1), nil
 	}
 
-	// Two arguments - min and max
-	min, err := toInt(args[0])
-	if err != nil {
-		return nil, err
+	if values == nil {
+		if maxArg == nil {
+			return int(rand.Int31()), nil
+		}
+		return between(0)
 	}
 
-	max, err := toInt(args[1])
-	if err != nil {
-		return nil, err
+	if n, ok := phpNumber(values); ok {
+		min, _ := toInt(n)
+		return between(min)
 	}
 
-	if max <= min {
-		return nil, errors.New("max must be greater than min")
+	if s, ok := values.(string); ok {
+		if s == "" {
+			return "", nil
+		}
+		chars := []rune(s)
+		return string(chars[rand.Intn(len(chars))]), nil
 	}
 
-	// Generate a random number in the range [min, max]
-	return min + rand.Intn(max-min+1), nil
+	var items []interface{}
+	if _, err := eachItem(values, func(_, v interface{}) (bool, error) {
+		items = append(items, v)
+		return true, nil
+	}); err != nil {
+		return values, nil
+	}
+	if len(items) == 0 {
+		return nil, errors.New("the random function cannot pick from an empty sequence/mapping")
+	}
+	return items[rand.Intn(len(items))], nil
 }
 
 func (e *CoreExtension) functionMax(args ...interface{}) (interface{}, error) {
