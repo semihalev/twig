@@ -43,6 +43,11 @@ Templates written for Twig now render the same output here:
 - `attribute(object, name[, arguments])` function reads an attribute or calls a method by a dynamic name.
 - `include(template, variables, with_context, ignore_missing, sandboxed)` and `block(name[, template])` functions, as in Twig (`include()` used to report an error).
 - `join` of a hash joins its values, in key order.
+- Tags: `{% embed %}`, `{% with %}`, `{% set %}` with several names (`set a, b = 1, 2`) and the block form (`{% set x %}...{% endset %}`); `{% flush %}`, `{% deprecated %}` and `{% types %}` are accepted and render nothing.
+- String interpolation: `"Hello #{name}!"`.
+- Arrow functions with the `map`, `filter`, `reduce` and `find` filters, `sort` with a comparator (`sort((a, b) => b <=> a)`), and `has some` / `has every` (`users has some u => u.admin`).
+- Operators `xor`, `<=>`, `b-and`, `b-or`, `b-xor`, and the spread operator in arrays and hashes (`[1, ...items]`, `{...defaults, a: 1}`).
+- `arr.1` and slices `x[1:2]`, `x[:2]`; number literals `1e3`, `1_000`.
 
 # Twig v1.0.3 Release Notes
 

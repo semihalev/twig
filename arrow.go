@@ -59,6 +59,57 @@ func arrowArg(filter string, args []interface{}) (func(args ...interface{}) (int
 	return nil, fmt.Errorf("the %s filter expects an arrow function", filter)
 }
 
+// sortWithArrow is sort((a, b) => ...): the items of value, ordered by the
+// arrow function, which compares two of them as <=> does
+func sortWithArrow(value interface{}, args []interface{}) (interface{}, error) {
+	fn, err := arrowArg("sort", args)
+	if err != nil {
+		return nil, err
+	}
+	var items []interface{}
+	if _, err := eachItem(value, func(_, val interface{}) (bool, error) {
+		items = append(items, val)
+		return true, nil
+	}); err != nil {
+		return nil, err
+	}
+	sort.SliceStable(items, func(i, j int) bool {
+		if err != nil {
+			return false
+		}
+		var cmp interface{}
+		cmp, err = fn(items[i], items[j])
+		n, _ := toFloat64(cmp)
+		return n < 0
+	})
+	if err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+// hasItems is "has some" (every false) and "has every": whether the arrow
+// function holds for some or every item of value
+func hasItems(every bool, value, arrow interface{}) (bool, error) {
+	fn, ok := arrow.(func(args ...interface{}) (interface{}, error))
+	if !ok {
+		return false, fmt.Errorf("the right side of 'has' must be an arrow function")
+	}
+	result := every
+	_, err := eachItem(value, func(key, val interface{}) (bool, error) {
+		holds, err := fn(val, key)
+		if err != nil {
+			return false, err
+		}
+		if toBool(holds) != every {
+			result = !every
+			return false, nil
+		}
+		return true, nil
+	})
+	return result, err
+}
+
 // eachItem calls fn with every key and value of a sequence or mapping, in
 // order; mappings are walked in key order. It reports whether value is a
 // mapping.

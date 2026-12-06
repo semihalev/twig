@@ -1183,6 +1183,44 @@ func (ctx *RenderContext) evaluateBinaryOp(operator string, left, right interfac
 			}
 		}
 
+	case "<=>":
+		if lNum, lok := ctx.toNumber(left); lok {
+			if rNum, rok := ctx.toNumber(right); rok {
+				switch {
+				case lNum < rNum:
+					return -1, nil
+				case lNum > rNum:
+					return 1, nil
+				}
+				return 0, nil
+			}
+		}
+		return strings.Compare(ctx.ToString(left), ctx.ToString(right)), nil
+
+	case "...":
+		// From a spread in an array or hash literal: left is a fresh list
+		// or hash, so the items are added to it in place
+		switch into := left.(type) {
+		case []interface{}:
+			_, err := eachItem(right, func(_, val interface{}) (bool, error) {
+				into = append(into, val)
+				return true, nil
+			})
+			return into, err
+		case map[string]interface{}:
+			_, err := eachItem(right, func(key, val interface{}) (bool, error) {
+				into[ctx.ToString(key)] = val
+				return true, nil
+			})
+			return into, err
+		}
+
+	case "xor":
+		return ctx.toBool(left) != ctx.toBool(right), nil
+
+	case "has some", "has every":
+		return hasItems(operator == "has every", left, right)
+
 	case "and", "&&":
 		// Note: Short-circuit evaluation is already handled in EvaluateExpression
 		// This is just the final boolean combination

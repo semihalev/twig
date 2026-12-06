@@ -1996,6 +1996,9 @@ func (e *CoreExtension) filterSort(value interface{}, args ...interface{}) (inte
 	if value == nil {
 		return nil, nil
 	}
+	if len(args) > 0 {
+		return sortWithArrow(value, args)
+	}
 
 	// Special handling for string slices - convert to []interface{} for consistent handling in for loops
 	switch v := value.(type) {

@@ -96,6 +96,11 @@ func init() {
 		"with":       (*Parser).parseWith,
 		"autoescape": (*Parser).parseAutoescape,
 		"embed":      (*Parser).parseEmbed,
+		// Tags with no effect here: output is not buffered per tag,
+		// deprecations are not reported, types are for static analysis
+		"flush":      (*Parser).parseIgnored,
+		"deprecated": (*Parser).parseIgnored,
+		"types":      (*Parser).parseIgnored,
 	}
 }
 
@@ -269,11 +274,12 @@ func (p *Parser) expectPunct(value, context string, line int) error {
 const (
 	PREC_LOWEST   = 0
 	PREC_OR       = 10  // or, ||
+	PREC_XOR      = 12  // xor
 	PREC_AND      = 15  // and, &&
 	PREC_BOR      = 16  // b-or
 	PREC_BXOR     = 17  // b-xor
 	PREC_BAND     = 18  // b-and
-	PREC_COMPARE  = 20  // ==, !=, <, >, <=, >=, in, not in, matches, starts with, ends with
+	PREC_COMPARE  = 20  // ==, !=, <, >, <=, >=, <=>, in, not in, matches, starts with, ends with, has some, has every
 	PREC_RANGE    = 25  // ..
 	PREC_SUM      = 30  // +, -
 	PREC_CONCAT   = 40  // ~
@@ -291,6 +297,8 @@ func getOperatorPrecedence(operator string) int {
 	switch operator {
 	case "or", "||":
 		return PREC_OR
+	case "xor":
+		return PREC_XOR
 	case "and", "&&":
 		return PREC_AND
 	case "b-or":
@@ -299,7 +307,8 @@ func getOperatorPrecedence(operator string) int {
 		return PREC_BXOR
 	case "b-and":
 		return PREC_BAND
-	case "==", "!=", "<", ">", "<=", ">=", "in", "not in", "matches", "starts with", "ends with":
+	case "==", "!=", "<", ">", "<=", ">=", "<=>", "in", "not in", "matches", "starts with", "ends with",
+		"has some", "has every":
 		return PREC_COMPARE
 	case "..":
 		return PREC_RANGE
@@ -339,8 +348,15 @@ func (p *Parser) peekBinaryOperator() (string, int) {
 			next = p.tokens[p.tokenIndex+1].Value
 		}
 		switch tok.Value {
-		case "and", "or", "in", "matches":
+		case "and", "or", "xor", "in", "matches":
 			return tok.Value, 1
+		case "has":
+			switch next {
+			case "some":
+				return "has some", 2
+			case "every":
+				return "has every", 2
+			}
 		case "is":
 			if next == "not" {
 				return "is not", 2
@@ -575,12 +591,16 @@ func (p *Parser) parsePrimary() (Node, error) {
 
 	case TOKEN_NUMBER:
 		p.tokenIndex++
-		if strings.IndexByte(token.Value, '.') == -1 {
-			if val, err := strconv.Atoi(token.Value); err == nil {
+		number := token.Value
+		if strings.IndexByte(number, '_') >= 0 {
+			number = strings.ReplaceAll(number, "_", "")
+		}
+		if strings.IndexAny(number, ".eE") == -1 {
+			if val, err := strconv.Atoi(number); err == nil {
 				return NewLiteralNode(val, token.Line), nil
 			}
 		}
-		val, err := strconv.ParseFloat(token.Value, 64)
+		val, err := strconv.ParseFloat(number, 64)
 		if err != nil {
 			return nil, fmt.Errorf("invalid number %q at line %d", token.Value, token.Line)
 		}
@@ -798,11 +818,18 @@ func (p *Parser) parseArguments(what string, line int) ([]Node, error) {
 
 // Parse array expression [item1, item2, ...]
 func (p *Parser) parseArrayExpression() (Node, error) {
+	start := p.tokenIndex
 	line := p.tokens[p.tokenIndex].Line
 	p.tokenIndex++ // Skip "["
 
 	var items []Node
 	for !p.isPunct("]") {
+		if p.isOperatorToken("...") {
+			// Parsed again from the start, so that items does not escape
+			// here and its growth stays cheap
+			p.tokenIndex = start + 1
+			return p.parseArraySpread(line)
+		}
 		item, err := p.parseExpression()
 		if err != nil {
 			return nil, err
@@ -822,14 +849,94 @@ func (p *Parser) parseArrayExpression() (Node, error) {
 	return NewArrayNode(items, line), nil
 }
 
+// parseArraySpread parses the items of an array literal with a ...value
+func (p *Parser) parseArraySpread(line int) (Node, error) {
+	var spread Node // The items before the last ...value, joined
+	var items []Node
+	for !p.isPunct("]") {
+		if p.isOperatorToken("...") {
+			p.tokenIndex++
+			value, err := p.parseExpression()
+			if err != nil {
+				return nil, err
+			}
+			spread = joinSpread(spread, NewArrayNode(items, line), len(items) > 0, value, line)
+			items = nil
+		} else {
+			item, err := p.parseExpression()
+			if err != nil {
+				return nil, err
+			}
+			items = append(items, item)
+		}
+
+		if !p.isPunct(",") {
+			break
+		}
+		p.tokenIndex++
+	}
+
+	if err := p.expectPunct("]", "after array items", line); err != nil {
+		return nil, err
+	}
+
+	return joinSpread(spread, NewArrayNode(items, line), len(items) > 0, nil, line), nil
+}
+
+// parseIgnored parses a tag that renders nothing, skipping its arguments
+func (p *Parser) parseIgnored(parser *Parser) (Node, error) {
+	line := parser.tokens[parser.tokenIndex-2].Line
+	for parser.tokenIndex < len(parser.tokens) && !isBlockEndToken(parser.tokens[parser.tokenIndex].Type) {
+		parser.tokenIndex++
+	}
+	if parser.tokenIndex >= len(parser.tokens) {
+		return nil, fmt.Errorf("unclosed tag at line %d", line)
+	}
+	parser.tokenIndex++
+	return NewTextNode("", line), nil
+}
+
+// joinSpread joins the literal items before a ...value in an array or hash
+// literal, then value (when not nil), to what is joined so far (nil at the
+// start). The "..." binary operator, which templates cannot write, adds the
+// items of its right side to its left side, a fresh list or hash.
+func joinSpread(joined, literal Node, hasItems bool, value Node, line int) Node {
+	switch {
+	case joined == nil:
+		joined = literal
+	case hasItems:
+		joined = NewBinaryNode("...", joined, literal, line)
+	}
+	if value != nil {
+		joined = NewBinaryNode("...", joined, value, line)
+	}
+	return joined
+}
+
 // parseMapExpression parses a hash/map literal expression, like {'key': value}.
 // A bare name as key is a string, as in Twig: {key: value}.
 func (p *Parser) parseMapExpression() (Node, error) {
 	line := p.tokens[p.tokenIndex].Line
 	p.tokenIndex++ // Skip "{"
 
+	var spread Node // The items before the last ...value, joined
 	items := make(map[Node]Node)
 	for !p.isPunct("}") {
+		if p.isOperatorToken("...") {
+			p.tokenIndex++
+			value, err := p.parseExpression()
+			if err != nil {
+				return nil, err
+			}
+			spread = joinSpread(spread, NewHashNode(items, line), len(items) > 0, value, line)
+			items = make(map[Node]Node)
+			if !p.isPunct(",") {
+				break
+			}
+			p.tokenIndex++
+			continue
+		}
+
 		var key Node
 		if p.tokenIndex+1 < len(p.tokens) &&
 			p.tokens[p.tokenIndex].Type == TOKEN_NAME &&
@@ -865,6 +972,9 @@ func (p *Parser) parseMapExpression() (Node, error) {
 		return nil, err
 	}
 
+	if spread != nil {
+		return joinSpread(spread, NewHashNode(items, line), len(items) > 0, nil, line), nil
+	}
 	return NewHashNode(items, line), nil
 }
 

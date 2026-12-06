@@ -161,6 +161,15 @@ func isExprPunctuation(c byte) bool {
 	return false
 }
 
+// scanDigits returns the end of the digits starting at s[pos]; an underscore
+// between two digits separates them, as in 1_000
+func scanDigits(s string, pos int) int {
+	for pos < len(s) && (isDigit(s[pos]) || s[pos] == '_' && pos+1 < len(s) && isDigit(s[pos+1])) {
+		pos++
+	}
+	return pos
+}
+
 // twoCharOperator returns the operator made of a and b, or "" if there is none
 func twoCharOperator(a, b byte) string {
 	switch {
@@ -309,19 +318,31 @@ func (t *ZeroAllocTokenizer) TokenizeExpression(expr string) []Token {
 
 		case isDigit(c):
 			start := pos
-			for pos < len(expr) && isDigit(expr[pos]) {
-				pos++
-			}
+			pos = scanDigits(expr, pos)
 			// A fraction needs a digit after the dot, so 1..5 stays a range
 			if pos+1 < len(expr) && expr[pos] == '.' && isDigit(expr[pos+1]) {
-				pos++
-				for pos < len(expr) && isDigit(expr[pos]) {
-					pos++
+				pos = scanDigits(expr, pos+1)
+			}
+			// An exponent: 1e3, 2.5E-4
+			if pos+1 < len(expr) && (expr[pos] == 'e' || expr[pos] == 'E') {
+				exp := pos + 1
+				if exp+1 < len(expr) && (expr[exp] == '+' || expr[exp] == '-') {
+					exp++
+				}
+				if exp < len(expr) && isDigit(expr[exp]) {
+					pos = scanDigits(expr, exp)
 				}
 			}
 			t.AddToken(TOKEN_NUMBER, expr[start:pos], line)
 
 		default:
+			if pos+2 < len(expr) {
+				if op := expr[pos : pos+3]; op == "<=>" || op == "..." {
+					t.AddToken(TOKEN_OPERATOR, op, line)
+					pos += 3
+					continue
+				}
+			}
 			if pos+1 < len(expr) {
 				if op := twoCharOperator(c, expr[pos+1]); op != "" {
 					t.AddToken(TOKEN_OPERATOR, op, line)

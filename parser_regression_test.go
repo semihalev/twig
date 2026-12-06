@@ -100,6 +100,27 @@ func TestParserExpressions(t *testing.T) {
 		{`{{ [1, 5, 7]|find(v => v > 3) }}`, "5"},
 		{`{{ [1]|find(v => v > 3) }}|`, "|"},
 		{`{% set x = 1 %}{{ [5]|map(x => x)|first }}{{ x }}`, "51"},
+		// xor binds between or and and
+		{`{{ true xor false ? 'y' : 'n' }}{{ true xor true ? 'y' : 'n' }}`, "yn"},
+		{`{{ true or true xor true ? 'y' : 'n' }}`, "y"},
+		// <=>
+		{`{{ 1 <=> 2 }}{{ 2 <=> 2 }}{{ 'b' <=> 'a' }}`, "-101"},
+		{`{{ [3, 1, 2]|sort((a, b) => b <=> a)|join }}`, "321"},
+		// has some, has every
+		{`{{ ([1, 2] has some v => v > 1) ? 'y' : 'n' }}{{ ([1, 2] has every v => v > 1) ? 'y' : 'n' }}`, "yn"},
+		{`{{ ([] has some v => v) ? 'y' : 'n' }}{{ ([] has every v => v) ? 'y' : 'n' }}`, "ny"},
+		{`{{ ({a: 1, b: 2} has every (v, k) => k != 'c') ? 'y' : 'n' }}`, "y"},
+		// Spread
+		{`{{ [1, ...[2, 3], 4, ...arr]|join }}`, "123412"},
+		{`{{ [...arr]|join }}{{ [...[]]|length }}`, "120"},
+		{`{% set h = {a: 1, ...{b: 2, a: 3}} %}{{ h.a }}{{ h.b }}`, "32"},
+		{`{% set h = {...{a: 1, b: 2}, a: 3} %}{{ h.a }}{{ h.b }}`, "32"},
+		{`{{ {...arr}|keys|join }}`, "01"},
+		// Number literals
+		{`{{ 1e3 }} {{ 1_000 + 1 }} {{ 2.5E-1 }} {{ 1_0.5 }}`, "1000 1001 0.25 10.5"},
+		{`{{ (1..3)|join }}{{ arr.1 }}`, "1232"},
+		// Tags with no effect
+		{`a{% flush %}b{% deprecated 'gone' package 'x' version '1' %}c{% types {x: 'int', y?: 'string'} %}d`, "abcd"},
 	}
 	for _, c := range cases {
 		if got := renderString(t, c.tpl, ctx); got != c.want {
