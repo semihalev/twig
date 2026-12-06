@@ -3,6 +3,7 @@ package twig
 import (
 	"fmt"
 	"io"
+	"strings"
 )
 
 // NamedArgNode is a named argument of a call, name=value or name: value.
@@ -196,7 +197,7 @@ func bindNamed(kind, name string, args []Node, line int) ([]Node, error) {
 		named := arg.(*NamedArgNode)
 		pos := -1
 		for i, p := range params {
-			if p.name == named.name {
+			if argName(p.name) == argName(named.name) {
 				pos = i
 				break
 			}
@@ -223,6 +224,12 @@ func bindNamed(kind, name string, args []Node, line int) ([]Node, error) {
 		bound[i] = NewLiteralNode(params[i].def, line)
 	}
 	return bound, nil
+}
+
+// argName normalises an argument name as Twig does: case and underscores do
+// not count, so preserveKeys is preserve_keys
+func argName(name string) string {
+	return strings.ToLower(strings.ReplaceAll(name, "_", ""))
 }
 
 // noVarargs is the varargs of a macro call without extra arguments, boxed

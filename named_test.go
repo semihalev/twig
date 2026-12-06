@@ -24,6 +24,9 @@ func TestNamedArguments(t *testing.T) {
 		{`{{ 'abcdef'|slice(start=1, length=2) }}`, "bc"},
 		{`{{ ' x '|trim(side='left') }}`, "x "},
 		{`{{ '<b>'|escape(strategy='url') }}`, "%3Cb%3E"},
+		// Names as Twig normalises them: case and underscores do not count
+		{`{{ [1, 2]|reverse(preserveKeys=true)|json_encode|raw }}`, `{"1":2,"0":1}`},
+		{`{{ 1234.6|number_format(thousandSep=' ') }}`, "1 235"},
 		{`{{ [1,2]|map(arrow=v => v * 2)|join }}`, "24"},
 		{`{{ include('inc', variables={x: 'y'}, with_context=false) }}`, "y"},
 		{`{% macro m(a, b='B') %}{{ a }}{{ b }}{% endmacro %}{{ _self.m(b='x', a='y') }}`, "yx"},
@@ -64,6 +67,7 @@ func TestNamedArguments(t *testing.T) {
 		{`{{ [1]|join(nope=1) }}`, `unknown argument "nope"`},
 		{`{{ [1]|join(glue='a', ',') }}`, "a positional argument follows a named one"},
 		{`{{ [1]|join(',', glue='a') }}`, "given twice"},
+		{`{{ [1]|reverse(preserveKeys=true, preserve_keys=false) }}`, "given twice"},
 		{`{{ range(high=3) }}`, `missing argument "low"`},
 		{`{{ 'a'|upper(x=1) }}`, "does not take named arguments"},
 		{`{{ 6 is divisible by(num=3) }}`, "does not take named arguments"},
