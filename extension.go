@@ -1116,7 +1116,24 @@ func (e *CoreExtension) testSameAs(value interface{}, args ...interface{}) (bool
 	if len(args) == 0 {
 		return false, errors.New("same_as test requires an argument")
 	}
-	return value == args[0], nil
+	return identical(value, args[0]), nil
+}
+
+// identical is PHP's ===: the same type and value; sequences and mappings
+// are compared item by item, as == panics on them
+func identical(a, b interface{}) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	t := reflect.TypeOf(a)
+	if t != reflect.TypeOf(b) {
+		return false
+	}
+	switch t.Kind() {
+	case reflect.Slice, reflect.Map, reflect.Array, reflect.Struct:
+		return reflect.DeepEqual(a, b)
+	}
+	return t.Comparable() && a == b
 }
 
 func (e *CoreExtension) testDivisibleBy(value interface{}, args ...interface{}) (bool, error) {

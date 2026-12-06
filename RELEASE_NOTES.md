@@ -28,6 +28,7 @@ Templates written for Twig now render the same output here:
 
 ## Bug Fixes
 
+- `same as` panicked on sequences and mappings; it now compares them as PHP's `===`.
 - Cached templates rendered empty output from their second render on.
 - Concurrent renders raced on the engine's current template and on `FileSystemLoader`'s path cache.
 - `FileSystemLoader` rejects names that resolve outside its paths (`../secret`).

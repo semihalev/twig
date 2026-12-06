@@ -649,6 +649,23 @@ func TestSortMaxMinSplitLengthAsPHP(t *testing.T) {
 	}
 }
 
+func TestSameAsArrays(t *testing.T) {
+	for src, want := range map[string]string{
+		`{{ [1] is same as([1]) ? 1 : 0 }}{{ [1] is same as(['1']) ? 1 : 0 }}{{ [1] is same as [1, 2] ? 1 : 0 }}`: `100`,
+		`{{ {a: [1]} is same as({a: [1]}) ? 1 : 0 }}{{ {a: 1} is same as({a: 2}) ? 1 : 0 }}`:                      `10`,
+		`{{ [1] is same as({a: 1}) ? 1 : 0 }}{{ 1 is same as(1.0) ? 1 : 0 }}{{ none is same as(none) ? 1 : 0 }}`:  `001`,
+	} {
+		e := New()
+		if err := e.RegisterString("t", src); err != nil {
+			t.Errorf("%q: %v", src, err)
+			continue
+		}
+		if got, err := e.Render("t", nil); got != want || err != nil {
+			t.Errorf("%q: got %q, %v, want %q", src, got, err, want)
+		}
+	}
+}
+
 func TestUrlEncodeQueryAndReverseNumber(t *testing.T) {
 	for src, want := range map[string]string{
 		`{{ {a: 'x y', b: [1, 2], c: {d: true, e: false, f: none}}|url_encode|raw }}`: `a=x%20y&b%5B0%5D=1&b%5B1%5D=2&c%5Bd%5D=1&c%5Be%5D=0`,
