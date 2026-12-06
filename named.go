@@ -236,7 +236,7 @@ func bindNamed(kind, name string, args []Node, line int) ([]Node, error) {
 		}
 		bound[i] = NewLiteralNode(params[i].def, line)
 	}
-	return bound, nil
+	return bound, checkRequired(kind, name, bound, line)
 }
 
 // checkRequired reports a call of the core filter or function name whose
