@@ -37,6 +37,8 @@ func TestFilterRegressions(t *testing.T) {
 		{`{{ "xxaxx"|trim("x", "left") }}`, "axx"},
 		{`{{ "xxaxx"|trim("x", "right") }}`, "xxa"},
 		{`{{ "  a  "|trim }}`, "a"},
+		// PHP's trim set: \0 and \v go, \f and a no-break space stay
+		{"{{ \"\\x00\\x0B a\\f\"|trim|length }}|{{ \" a \"|trim|length }}", "2|3"},
 		// join with a last delimiter; Twig's default delimiter is empty
 		{`{{ [1,2,3]|join(", ", " and ") }}`, "1, 2 and 3"},
 		{`{{ [1]|join(", ", " and ") }}`, "1"},

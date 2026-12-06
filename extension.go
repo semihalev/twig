@@ -473,13 +473,11 @@ func finalSigma(s string, i int) bool {
 func (e *CoreExtension) filterTrim(value interface{}, args ...interface{}) (interface{}, error) {
 	s := toString(value)
 
-	// Basic trim with no args - just trim whitespace
-	if len(args) == 0 {
-		return strings.TrimSpace(s), nil
-	}
-
 	// Characters to trim (default: whitespace, as PHP's trim) and side
 	chars := " \t\n\r\x00\x0B"
+	if len(args) == 0 {
+		return strings.Trim(s, chars), nil
+	}
 	if args[0] != nil {
 		chars = toString(args[0])
 	}
