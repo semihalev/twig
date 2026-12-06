@@ -1288,13 +1288,15 @@ func (ctx *RenderContext) evaluateBinaryOp(operator string, left, right interfac
 		return phpCompare(left, right) < 0, nil
 
 	case ">":
-		return phpCompare(left, right) > 0, nil
+		// As PHP, a > b is b < a: arrays that cannot be compared are
+		// neither
+		return phpCompare(right, left) < 0, nil
 
 	case "<=":
 		return phpCompare(left, right) <= 0, nil
 
 	case ">=":
-		return phpCompare(left, right) >= 0, nil
+		return phpCompare(right, left) <= 0, nil
 
 	case "<=>":
 		return phpCompare(left, right), nil
@@ -1541,6 +1543,13 @@ func (ctx *RenderContext) equals(a, b interface{}) bool {
 		return ctx.toBool(a) == ctx.toBool(b)
 	}
 
+	// Arrays are equal with the same keys and equal items; an array never
+	// equals a scalar
+	if isArray(a) || isArray(b) {
+		c, ok := compareArrays(a, b)
+		return ok && c == 0
+	}
+
 	// Try numeric comparison
 	if aNum, aok := ctx.toNumber(a); aok {
 		if bNum, bok := ctx.toNumber(b); bok {
@@ -1550,6 +1559,51 @@ func (ctx *RenderContext) equals(a, b interface{}) bool {
 
 	// Try string comparison
 	return ctx.ToString(a) == ctx.ToString(b)
+}
+
+// compareArrays orders two values of which one is an array as PHP 8: an
+// array is greater than a scalar, the one with fewer items is smaller, and
+// else the items compare one by one. ok is false when they cannot be equal:
+// one is a scalar, or a key of a is missing from b.
+func compareArrays(a, b interface{}) (int, bool) {
+	if !isArray(a) {
+		return -1, false
+	}
+	if !isArray(b) {
+		return 1, false
+	}
+	keys, items := arrayEntries(a)
+	bKeys, bItems := arrayEntries(b)
+	if len(keys) != len(bKeys) {
+		if len(keys) < len(bKeys) {
+			return -1, true
+		}
+		return 1, true
+	}
+	var ctx *RenderContext
+	for _, k := range keys {
+		bItem, ok := bItems[k]
+		if !ok {
+			return 1, false
+		}
+		if !ctx.equals(items[k], bItem) {
+			return phpCompare(items[k], bItem), true
+		}
+	}
+	return 0, true
+}
+
+// arrayEntries lists an array's keys, as strings, in order, and its items
+func arrayEntries(v interface{}) ([]string, map[string]interface{}) {
+	var keys []string
+	items := map[string]interface{}{}
+	eachItem(v, func(key, item interface{}) (bool, error) {
+		k := toString(key)
+		keys = append(keys, k)
+		items[k] = item
+		return true, nil
+	})
+	return keys, items
 }
 
 // phpCompare orders two values as PHP 8's <=>: a boolean or null with a
@@ -1573,6 +1627,10 @@ func phpCompare(a, b interface{}) int {
 	}
 	if a == nil || b == nil {
 		return strings.Compare(ctx.ToString(a), ctx.ToString(b))
+	}
+	if isArray(a) || isArray(b) {
+		c, _ := compareArrays(a, b)
+		return c
 	}
 	if aNum, ok := ctx.toNumber(a); ok {
 		if bNum, ok := ctx.toNumber(b); ok {

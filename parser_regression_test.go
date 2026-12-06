@@ -939,6 +939,21 @@ func TestStringConversionAsPHP(t *testing.T) {
 	}
 }
 
+// Arrays compare as in PHP 8; the wants are PHP's
+func TestArrayCompareAsPHP(t *testing.T) {
+	src := `{% for c in [[1]==[2], {a:1}=={a:2}, [1]!=[2], [3] in [[1],[2]], [2] in [[1],[2]], [1]<[2], [1,2]<[3], ` +
+		`[3]>[1,2], {a:1}<{b:1}, {a:1}>{b:1}, {a:1}<={b:1}, [1]==1, [1]>5, 5<[1], [1]==['1'], {a:1,b:2}=={b:2,a:1}, ` +
+		`[]==null, [0]==true, [1,2]<=>[1,3], [[1]]==[[1]], [1]>=[1]] %}{{ c ? 'T' : 'F' }}{% endfor %}`
+	e := New()
+	if err := e.RegisterString("t", src); err != nil {
+		t.Fatal(err)
+	}
+	want := "FFTFTTFFFFFFTTTTTTTTT"
+	if got, err := e.Render("t", nil); got != want || err != nil {
+		t.Errorf("got %q, %v, want %q", got, err, want)
+	}
+}
+
 // number_format casts its value to float, as Twig
 func TestNumberFormatCast(t *testing.T) {
 	src := `{{ '1,234'|number_format }}|{{ ' 12.5abc'|number_format(1) }}|{{ 'abc'|number_format }}|{{ null|number_format }}|{{ '1e3'|number_format }}`
