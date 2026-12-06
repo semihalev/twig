@@ -680,11 +680,11 @@ func (ctx *RenderContext) EvaluateExpression(node Node) (interface{}, error) {
 
 		attrStr := ctx.ToString(attrName) // obj.(expr) may give a number
 
-		// Check if obj is a map containing macros (from import)
-		if moduleMap, ok := obj.(map[string]interface{}); ok {
-			if macro, ok := moduleMap[attrStr]; ok {
-				return macro, nil
-			}
+		// As Twig, alias.name and _self.name without parentheses call the macro
+		if _, ok := ctx.macroModule(n.node, obj); ok {
+			call := NewFunctionNode(attrStr, nil, n.line)
+			call.moduleExpr = n.node
+			return ctx.EvaluateExpression(call)
 		}
 
 		value, err := ctx.getAttribute(obj, attrStr)
