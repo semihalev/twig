@@ -192,3 +192,29 @@ func TestSandboxChecksWholeFilterChain(t *testing.T) {
 		t.Fatalf("want a sandbox violation for json_encode, got %v", err)
 	}
 }
+
+// A for loop's sequence is an expression like any other: its filters run
+// and are checked in a sandbox
+func TestForSequenceFilters(t *testing.T) {
+	for src, want := range map[string]string{
+		`{% for x in [3,1,2]|sort %}{{ x }}{% endfor %}`:           "123",
+		`{% for x in [3,1,2]|sort|reverse %}{{ x }}{% endfor %}`:   "321",
+		`{% for x in []|sort %}a{% else %}e{% endfor %}`:           "e",
+		`{% for x in 'a,b'|split(',') %}{{ x }}{% endfor %}`:       "ab",
+		`{{ count([1, 2]) }} {{ count('çö') }} {{ length('çö') }}`: "2 2 2",
+	} {
+		if got := renderString(t, src, nil); got != want {
+			t.Errorf("%s: got %q, want %q", src, got, want)
+		}
+	}
+
+	engine := New()
+	engine.EnableSandbox(NewDefaultSecurityPolicy())
+	engine.RegisterLoader(NewArrayLoader(map[string]string{
+		"page":    `{% include 'partial' sandboxed %}`,
+		"partial": `{% for x in [1]|json_encode|split(',') %}{{ x }}{% endfor %}`,
+	}))
+	if _, err := engine.Render("page", nil); err == nil || !strings.Contains(err.Error(), "json_encode") {
+		t.Fatalf("want a sandbox violation for json_encode, got %v", err)
+	}
+}

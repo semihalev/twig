@@ -126,6 +126,7 @@ func (e *CoreExtension) GetFunctions() map[string]FunctionFunc {
 		"cycle":       e.functionCycle,
 		"json_encode": e.functionJsonEncode,
 		"length":      e.functionLength,
+		"count":       e.functionLength, // alias for length
 		"merge":       e.functionMerge,
 		"attribute":   e.functionAttribute,
 	}

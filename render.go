@@ -135,49 +135,6 @@ func (ctx *RenderContext) GetVariable(name string) (interface{}, error) {
 		return value, nil
 	}
 
-	// Check if this looks like an array literal - this is a hack to handle
-	// the case where the array literal is parsed as a variable name
-	if len(name) >= 2 && name[0] == '[' && strings.Contains(name, "]") {
-		content := name[1:strings.LastIndex(name, "]")]
-		parts := strings.Split(content, ",")
-		result := make([]interface{}, 0, len(parts))
-		for _, part := range parts {
-			// Trim whitespace and quotes
-			element := strings.TrimSpace(part)
-			if len(element) >= 2 && (element[0] == '"' || element[0] == '\'') && element[0] == element[len(element)-1] {
-				element = element[1 : len(element)-1]
-			}
-			result = append(result, element)
-		}
-		return result, nil
-	}
-
-	// Fallback for ternary expressions the parser left as a variable name
-	if strings.Contains(name, "?") && strings.Contains(name, ":") {
-		parts := strings.SplitN(name, "?", 2)
-		condition := strings.TrimSpace(parts[0])
-		branches := strings.SplitN(parts[1], ":", 2)
-		if len(branches) != 2 {
-			return nil, fmt.Errorf("malformed ternary expression: %s", name)
-		}
-
-		var condValue bool
-		switch condition {
-		case "true":
-			condValue = true
-		case "false":
-			condValue = false
-		default:
-			condVar, _ := ctx.GetVariable(condition)
-			condValue = ctx.toBool(condVar)
-		}
-
-		if condValue {
-			return ctx.GetVariable(strings.TrimSpace(branches[0]))
-		}
-		return ctx.GetVariable(strings.TrimSpace(branches[1]))
-	}
-
 	// Twig treats undefined variables as null (empty when printed)
 	return nil, nil
 }
@@ -321,14 +278,6 @@ func (ctx *RenderContext) CallFunction(name string, args []interface{}) (interfa
 
 	// Check if it's a built-in function
 	switch name {
-	case "range":
-		return ctx.callRangeFunction(args)
-	case "length", "count":
-		return ctx.callLengthFunction(args)
-	case "max":
-		return ctx.callMaxFunction(args)
-	case "min":
-		return ctx.callMinFunction(args)
 	case "include":
 		return ctx.callIncludeFunction(args)
 	case "block":
@@ -385,178 +334,6 @@ func (ctx *RenderContext) renderParentBlock() (interface{}, error) {
 		}
 	}
 	return SafeString(buf.String()), nil
-}
-
-// callRangeFunction implements the range function
-func (ctx *RenderContext) callRangeFunction(args []interface{}) (interface{}, error) {
-	if len(args) < 2 {
-		return nil, fmt.Errorf("range function requires at least 2 arguments")
-	}
-
-	// Get the start and end values
-	start, ok1 := ctx.toNumber(args[0])
-	end, ok2 := ctx.toNumber(args[1])
-
-	if !ok1 || !ok2 {
-		return nil, fmt.Errorf("range arguments must be numbers")
-	}
-
-	// Get the step value (default is 1)
-	step := 1.0
-	if len(args) > 2 {
-		if s, ok := ctx.toNumber(args[2]); ok {
-			step = s
-		}
-	}
-
-	// Create the range
-	result := make([]interface{}, 0)
-
-	if step > 0 {
-		for i := start; i <= end; i += step {
-			result = append(result, int(i))
-		}
-	} else {
-		for i := start; i >= end; i += step {
-			result = append(result, int(i))
-		}
-	}
-
-	// Always return a non-nil slice for the for loop
-	if len(result) == 0 {
-		return []interface{}{}, nil
-	}
-
-	return result, nil
-}
-
-// callLengthFunction implements the length/count function
-func (ctx *RenderContext) callLengthFunction(args []interface{}) (interface{}, error) {
-	if len(args) != 1 {
-		return nil, fmt.Errorf("length/count function requires exactly 1 argument")
-	}
-
-	val := args[0]
-	v := reflect.ValueOf(val)
-
-	switch v.Kind() {
-	case reflect.String:
-		return len(v.String()), nil
-	case reflect.Slice, reflect.Array:
-		return v.Len(), nil
-	case reflect.Map:
-		return v.Len(), nil
-	default:
-		return 0, nil
-	}
-}
-
-// callMaxFunction implements the max function
-func (ctx *RenderContext) callMaxFunction(args []interface{}) (interface{}, error) {
-	if len(args) < 1 {
-		return nil, fmt.Errorf("max function requires at least 1 argument")
-	}
-
-	// If the argument is a slice or array, find the max value in it
-	if len(args) == 1 {
-		v := reflect.ValueOf(args[0])
-		if v.Kind() == reflect.Slice || v.Kind() == reflect.Array {
-			if v.Len() == 0 {
-				return nil, nil
-			}
-
-			max := v.Index(0).Interface()
-			maxNum, ok := ctx.toNumber(max)
-			if !ok {
-				return max, nil
-			}
-
-			for i := 1; i < v.Len(); i++ {
-				val := v.Index(i).Interface()
-				if valNum, ok := ctx.toNumber(val); ok {
-					if valNum > maxNum {
-						max = val
-						maxNum = valNum
-					}
-				}
-			}
-
-			return max, nil
-		}
-	}
-
-	// Find the max value in the arguments
-	max := args[0]
-	maxNum, ok := ctx.toNumber(max)
-	if !ok {
-		return max, nil
-	}
-
-	for i := 1; i < len(args); i++ {
-		val := args[i]
-		if valNum, ok := ctx.toNumber(val); ok {
-			if valNum > maxNum {
-				max = val
-				maxNum = valNum
-			}
-		}
-	}
-
-	return max, nil
-}
-
-// callMinFunction implements the min function
-func (ctx *RenderContext) callMinFunction(args []interface{}) (interface{}, error) {
-	if len(args) < 1 {
-		return nil, fmt.Errorf("min function requires at least 1 argument")
-	}
-
-	// If the argument is a slice or array, find the min value in it
-	if len(args) == 1 {
-		v := reflect.ValueOf(args[0])
-		if v.Kind() == reflect.Slice || v.Kind() == reflect.Array {
-			if v.Len() == 0 {
-				return nil, nil
-			}
-
-			min := v.Index(0).Interface()
-			minNum, ok := ctx.toNumber(min)
-			if !ok {
-				return min, nil
-			}
-
-			for i := 1; i < v.Len(); i++ {
-				val := v.Index(i).Interface()
-				if valNum, ok := ctx.toNumber(val); ok {
-					if valNum < minNum {
-						min = val
-						minNum = valNum
-					}
-				}
-			}
-
-			return min, nil
-		}
-	}
-
-	// Find the min value in the arguments
-	min := args[0]
-	minNum, ok := ctx.toNumber(min)
-	if !ok {
-		return min, nil
-	}
-
-	for i := 1; i < len(args); i++ {
-		val := args[i]
-		if valNum, ok := ctx.toNumber(val); ok {
-			if valNum < minNum {
-				min = val
-				minNum = valNum
-			}
-		}
-	}
-
-	return min, nil
 }
 
 // EvaluateExpression evaluates an expression node
@@ -1281,27 +1058,6 @@ func callObjectMethod(obj interface{}, name string, args []interface{}) (result 
 
 // evaluateBinaryOp evaluates a binary operation
 func (ctx *RenderContext) evaluateBinaryOp(operator string, left, right interface{}) (interface{}, error) {
-	// Check for the special case: 'not defined' test
-	if operator == "not" && (right == "defined" || right == string("defined")) {
-		// Special case for variable node check
-		if varNode, ok := left.(*VariableNode); ok {
-			// Get the variable name from the node
-			varName := varNode.name
-			// Check if the variable exists in the context
-			_, err := ctx.GetVariable(varName)
-			// Variable not defined = return true, otherwise false
-			return err != nil, nil
-		}
-		// Default to false for other cases
-		return false, nil
-	}
-
-	// For standard 'not' operator
-	if operator == "not" {
-		// Handle regular boolean negation
-		return !ctx.toBool(right), nil
-	}
-
 	switch operator {
 	case "+":
 		// Check if both values can be interpreted as numbers first for proper type handling
