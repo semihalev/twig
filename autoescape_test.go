@@ -31,7 +31,9 @@ func TestAutoescape(t *testing.T) {
 		{"trim of a literal is escaped", "{{ '<a>'|trim }}|{{ ('<a>'|trim) }}|{{ '<a>'|nl2br }}|{{ '<a>'|spaceless }}", "&lt;a&gt;|&lt;a&gt;|<a>|<a>"},
 		{"concatenation", "{{ '<p>' ~ user.name }}", "&lt;p&gt;&lt;script&gt;"},
 		{"SafeString value", "{{ safe }}", "<i>ok</i>"},
-		{"set keeps raw safe", "{% set s = user.name|raw %}{{ s }}", "<script>"},
+		// As Twig, raw and escape are safe only where printed
+		{"raw is safe only where printed", "{% set s = user.name|raw %}{{ s }}|{{ [user.name|raw]|first }}|{{ 1 ? user.name|raw }}|{{ ('<b>'|raw) ~ '' }}", "&lt;script&gt;|&lt;script&gt;|<script>|&lt;b&gt;"},
+		{"escape is safe only where printed", "{% set s = user.name|e %}{{ s }}|{{ s|raw }}", "&amp;lt;script&amp;gt;|&lt;script&gt;"},
 		{"block set is safe", "{% set s %}<b>{{ user.name }}</b>{% endset %}{{ s }}", "<b>&lt;script&gt;</b>"},
 		{"nl2br escapes its input", "{{ user.name|nl2br }}", "&lt;script&gt;"},
 		{"booleans", "[{{ flag }}][{{ off }}]", "[1][]"},

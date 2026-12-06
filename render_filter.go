@@ -201,8 +201,14 @@ func (ctx *RenderContext) applyFilterChain(baseValue interface{}, markup bool, c
 }
 
 // Override for the original FilterNode evaluation in render.go
+// As Twig, raw, escape, nl2br and spaceless make a value safe only where
+// it is printed: {% set x = s|raw %}{{ x }} is escaped. Their output is a
+// plain string here, and a SafeString only for a print (evaluateLiteral).
 func (ctx *RenderContext) evaluateFilterNode(n *FilterNode) (interface{}, error) {
-	result, _, _, err := ctx.filterNodeValue(n)
+	result, _, markup, err := ctx.filterNodeValue(n)
+	if s, ok := result.(SafeString); ok && !markup {
+		return string(s), err
+	}
 	return result, err
 }
 

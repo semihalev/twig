@@ -1639,6 +1639,10 @@ func (ctx *RenderContext) evaluateLiteral(node Node) (interface{}, bool, error) 
 	switch n := node.(type) {
 	case *LiteralNode:
 		return n.value, true, nil
+	case *FilterNode:
+		// Safe here when its last filter is, as raw (see evaluateFilterNode)
+		v, _, _, err := ctx.filterNodeValue(n)
+		return v, false, err
 	case *ConditionalNode:
 		cond, err := ctx.EvaluateExpression(n.condition)
 		if err != nil {

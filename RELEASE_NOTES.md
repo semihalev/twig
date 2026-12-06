@@ -51,6 +51,7 @@ Templates written for Twig now render the same output here:
 - A Go method that takes arguments, read as an attribute without them (`user.greet` for `Greet(s string)`), is the error `method expects 1 arguments, got 0`, as Twig's `ArgumentCountError`; it was null. `user.greet is defined` is true, and `is defined` no longer calls the method, as in Twig.
 - A hash literal's key is a name, a quoted string, a number or an expression in parentheses, as in Twig: `{1 + 1: 2}`, `{'a' ~ 'b': 1}` and `{-1: 2}` are syntax errors (they were accepted); write `{(1 + 1): 2}`.
 - `null` (or an undefined variable) given to `sort`, `batch`, `column`, `filter`, `map`, `reduce`, `find`, `has some` or `has every` is an error, as Twig's `expects a sequence or a mapping`; they gave an empty result (`reduce` its initial value). Write `(items ?? [])|sort` for a value that may be null.
+- `raw`, `escape`, `nl2br` and `spaceless` make a value safe only where it is printed, as in Twig: `{% set s = name|raw %}{{ s }}` is escaped (it was printed raw), and so is a raw value passed in a hash, a list, a macro or an include argument; `{% set s = name|e %}{{ s }}` is escaped twice. `{{ name|raw }}`, `{{ c ? name|raw }}` and a `{% set %}...{% endset %}` capture stay safe.
 
 ## Bug Fixes
 
