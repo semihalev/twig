@@ -192,8 +192,9 @@ func (ctx *RenderContext) filterNodeValue(n *FilterNode) (interface{}, []interfa
 		if err != nil {
 			return nil, nil, err
 		}
-		// A string literal is safe (Twig's constant), so pre-escape skips it
-		if s, ok := value.(string); ok {
+		// Pre-escape skips a string literal (Twig's constant); only there,
+		// as it is no safe string: '<a>'|trim is escaped
+		if s, ok := value.(string); ok && (n.filter == "nl2br" || n.filter == "spaceless") {
 			if _, ok := n.node.(*LiteralNode); ok {
 				value = SafeString(s)
 			}

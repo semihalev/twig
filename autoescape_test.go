@@ -26,6 +26,7 @@ func TestAutoescape(t *testing.T) {
 		{"the literal branch of a ternary", "{{ flag ? '<b>' : html }}|{{ off ? '<b>' : user.name }}|{{ flag ? (off ? html : '<i>') : '' }}", "<b>|&lt;script&gt;|<i>"},
 		{"the literal side of ?: and ??", "{{ '<b>' ?: html }}|{{ off ?: '<i>' }}|{{ missing ?? '<u>' }}|{{ '<s>' ?? html }}|{{ user.name ?? '<u>' }}", "<b>|<i>|<u>|<s>|&lt;script&gt;"},
 		{"trim keeps a safe string safe", "{% set s %} <b>{{ user.name }}</b> {% endset %}{{ s|trim }}|{{ user.name|trim }}|{{ s|trim('x') }}", "<b>&lt;script&gt;</b>|&lt;script&gt;| &lt;b&gt;&amp;lt;script&amp;gt;&lt;/b&gt; "},
+		{"trim of a literal is escaped", "{{ '<a>'|trim }}|{{ ('<a>'|trim) }}|{{ '<a>'|nl2br }}|{{ '<a>'|spaceless }}", "&lt;a&gt;|&lt;a&gt;|<a>|<a>"},
 		{"concatenation", "{{ '<p>' ~ user.name }}", "&lt;p&gt;&lt;script&gt;"},
 		{"SafeString value", "{{ safe }}", "<i>ok</i>"},
 		{"set keeps raw safe", "{% set s = user.name|raw %}{{ s }}", "<script>"},
