@@ -696,6 +696,34 @@ func TestFormatExponentAndUnsigned(t *testing.T) {
 	}
 }
 
+func TestRangeOfFloats(t *testing.T) {
+	for src, want := range map[string]string{
+		`{{ range(1, 2, 0.5)|join(',') }}`:  `1,1.5,2`,
+		`{{ range(2, 1, -0.5)|join(',') }}`: `2,1.5,1`,
+		`{{ range(0, 1, 0.1)|length }}`:     `11`,
+		`{{ range(0.5, 3)|join(',') }}`:     `0.5,1.5,2.5`,
+		`{{ (0.5..2)|join(',') }}`:          `0.5,1.5`,
+		`{{ range(1, 3)|join(',') }}`:       `1,2,3`,
+		`{{ range(1, 2, 0)|join(',') }}`:    ``,
+	} {
+		e := New()
+		if err := e.RegisterString("t", src); err != nil {
+			t.Errorf("%q: %v", src, err)
+			continue
+		}
+		got, err := e.Render("t", nil)
+		if want == "" {
+			if err == nil {
+				t.Errorf("%q: got %q, want an error", src, got)
+			}
+			continue
+		}
+		if got != want || err != nil {
+			t.Errorf("%q: got %q, %v, want %q", src, got, err, want)
+		}
+	}
+}
+
 func TestUrlEncodeQueryAndReverseNumber(t *testing.T) {
 	for src, want := range map[string]string{
 		`{{ {a: 'x y', b: [1, 2], c: {d: true, e: false, f: none}}|url_encode|raw }}`: `a=x%20y&b%5B0%5D=1&b%5B1%5D=2&c%5Bd%5D=1&c%5Be%5D=0`,

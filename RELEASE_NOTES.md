@@ -28,6 +28,7 @@ Templates written for Twig now render the same output here:
 
 ## Bug Fixes
 
+- `range` and `..` with a fraction give floats, as PHP: `range(1, 2, 0.5)` is `1, 1.5, 2` (the step was truncated to 0, an error).
 - `format`: `%e` writes the exponent as PHP (`1.2e+3`, was `1.2e+03`), and `%x`, `%o`, `%b` and `%u` print negative numbers as unsigned 64-bit, as PHP's `sprintf`.
 - `same as` panicked on sequences and mappings; it now compares them as PHP's `===`.
 - Cached templates rendered empty output from their second render on.

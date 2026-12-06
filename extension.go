@@ -900,6 +900,22 @@ func (e *CoreExtension) functionRange(args ...interface{}) (interface{}, error) 
 		return nil, errors.New("range function requires 1-3 arguments")
 	}
 
+	// A fraction in any argument gives a range of floats, as PHP:
+	// range(1, 2, 0.5) is 1, 1.5, 2
+	for _, arg := range args {
+		if f, ok := arg.(float64); ok && f != math.Trunc(f) {
+			vals := []float64{0, 0, 1}
+			off := 0
+			if len(args) == 1 {
+				off = 1 // range(end) starts at 0
+			}
+			for i, a := range args {
+				vals[i+off], _ = toFloat64(a)
+			}
+			return floatRange(vals[0], vals[1], vals[2])
+		}
+	}
+
 	return intRange(start, end, step)
 }
 
@@ -923,6 +939,24 @@ func intRange(start, end, step int) ([]interface{}, error) {
 		for i := start; i >= end; i -= step {
 			result = append(result, i)
 		}
+	}
+	return result, nil
+}
+
+// floatRange is intRange for floats: start, start+step, ... up to end
+func floatRange(start, end, step float64) ([]interface{}, error) {
+	step = math.Abs(step)
+	if step == 0 {
+		return nil, errors.New("step cannot be zero")
+	}
+	if end < start {
+		step = -step
+	}
+	// The epsilon keeps end when (end-start)/step is just under a whole number
+	n := int(math.Floor((end-start)/step+1e-9)) + 1
+	result := make([]interface{}, n)
+	for i := range result {
+		result[i] = start + float64(i)*step
 	}
 	return result, nil
 }
