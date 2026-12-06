@@ -36,6 +36,8 @@ func TestNamedArguments(t *testing.T) {
 		{`{% from 'macros' import m %}{{ m(b=2) }}`, "2"},
 		{`{% macro m(a) %}{{ a }}:{{ varargs|join(',') }}{% endmacro %}{{ _self.m(1, 2, 3) }}|{{ _self.m(1) }}|{{ _self.m() }}`, "1:2,3|1:|:"},
 		{`{% macro m(a) %}{{ varargs|length }}{% endmacro %}{{ _self.m(1, 2, 3) }}{{ _self.m(a=1) }}`, "20"},
+		// An unknown named argument goes into varargs under its name, as Twig
+		{`{% macro m(a) %}{{ a ?? 'u' }}{{ varargs|json_encode|raw }}{% endmacro %}{{ _self.m(b=1) }}|{{ _self.m(1, 2, b=3) }}|{{ _self.m(c=2, b=3) }}`, `u{"b":1}|1{"0":2,"b":3}|u{"c":2,"b":3}`},
 		{`{% set a = 1 %}{{ a == 1 ? 'y' : 'n' }}{{ [a]|join(a ? ',' : '') }}`, "y1"},
 		{`{{ max(...[1, 5], 3) }}|{{ max(0, ...[4]) }}`, "5|4"},
 		{`{% macro m(a, b) %}{{ a }}{{ b }}{% endmacro %}{{ _self.m(...[1, 2]) }}`, "12"},
@@ -71,7 +73,6 @@ func TestNamedArguments(t *testing.T) {
 		{`{{ range(high=3) }}`, `missing argument "low"`},
 		{`{{ 'a'|upper(x=1) }}`, "does not take named arguments"},
 		{`{{ 6 is divisible by(num=3) }}`, "does not take named arguments"},
-		{`{% macro m(a) %}{% endmacro %}{{ _self.m(c=1) }}`, `has no argument "c"`},
 		{`{% macro m(a) %}{% endmacro %}{{ _self.m(1, a=2) }}`, "given twice"},
 		{`{% macro m(a, ...r) %}{% endmacro %}{{ _self.m(1, a=2) }}`, "given twice"},
 		{`{% macro m(a, b, a) %}{% endmacro %}`, `argument "a" is defined twice`},

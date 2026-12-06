@@ -983,16 +983,13 @@ func (n *MacroNode) CallMacro(w io.Writer, ctx *RenderContext, args ...interface
 			break
 		}
 	}
-	var extraNamed []namedArg // the unknown named arguments, for ...name
+	var extraNamed []namedArg // the unknown named arguments, for ...name or varargs
 	for _, arg := range args[positional:] {
 		named := arg.(namedArg)
 		pos := slices.Index(n.params, named.name)
-		if pos < 0 && n.variadic != "" {
+		if pos < 0 {
 			extraNamed = append(extraNamed, named)
 			continue
-		}
-		if pos < 0 {
-			return fmt.Errorf("macro '%s' has no argument %q", n.name, named.name)
 		}
 		if pos < positional {
 			return fmt.Errorf("argument %q of macro '%s' is given twice", named.name, n.name)
@@ -1019,10 +1016,15 @@ func (n *MacroNode) CallMacro(w io.Writer, ctx *RenderContext, args ...interface
 		}
 	}
 
-	// The positional arguments beyond the parameters are in varargs, a copy
-	// so that the caller's args do not escape; ...name also takes the
-	// unknown named ones, in a hash with the positional ones at 0, 1...
-	if n.variadic != "" {
+	// The positional arguments beyond the parameters are in varargs (or
+	// ...name), a copy so that the caller's args do not escape; it also
+	// takes the unknown named ones, in a hash with the positional ones at
+	// 0, 1..., as Twig's PHP variadic
+	if n.variadic != "" || len(extraNamed) > 0 {
+		rest := n.variadic
+		if rest == "" {
+			rest = "varargs"
+		}
 		var extra []interface{}
 		if positional > len(n.params) {
 			extra = slices.Clone(args[len(n.params):positional])
@@ -1030,7 +1032,7 @@ func (n *MacroNode) CallMacro(w io.Writer, ctx *RenderContext, args ...interface
 			extra = []interface{}{}
 		}
 		if len(extraNamed) == 0 {
-			macroCtx.SetVariable(n.variadic, extra)
+			macroCtx.SetVariable(rest, extra)
 		} else {
 			bucket := NewHash(len(extra) + len(extraNamed))
 			for i, v := range extra {
@@ -1039,7 +1041,7 @@ func (n *MacroNode) CallMacro(w io.Writer, ctx *RenderContext, args ...interface
 			for _, named := range extraNamed {
 				bucket.Set(named.name, named.value)
 			}
-			macroCtx.SetVariable(n.variadic, bucket)
+			macroCtx.SetVariable(rest, bucket)
 		}
 	} else if positional > len(n.params) {
 		macroCtx.SetVariable("varargs", slices.Clone(args[len(n.params):positional]))
