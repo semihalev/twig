@@ -37,6 +37,7 @@ type Parser struct {
 	filename   string
 	cursor     int
 	line       int
+	uses       []*UseNode // The use tags parsed and not yet found at a template's top level
 }
 
 // Token represents a lexical token
@@ -52,6 +53,7 @@ func (p *Parser) Parse(source string) (Node, error) {
 	p.cursor = 0
 	p.line = 1
 	p.tokenIndex = 0
+	p.uses = nil
 
 	// The tokens live in the pooled tokenizer's buffer, so the tokenizer
 	// goes back to the pool only after parsing is done with them
@@ -69,6 +71,12 @@ func (p *Parser) Parse(source string) (Node, error) {
 	p.tokens = nil
 	if err != nil {
 		return nil, fmt.Errorf("parsing error: %w", err)
+	}
+	p.takeTopLevelUses(nodes)
+	if len(p.uses) > 0 {
+		line := p.uses[0].line
+		p.uses = nil
+		return nil, fmt.Errorf("parsing error: use must be a top-level tag at line %d", line)
 	}
 
 	return NewRootNode(nodes, 1), nil

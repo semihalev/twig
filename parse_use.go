@@ -111,5 +111,20 @@ func (p *Parser) parseUse(parser *Parser) (Node, error) {
 	if err := parser.expectBlockEnd("use", line); err != nil {
 		return nil, err
 	}
+	parser.uses = append(parser.uses, node)
 	return node, nil
+}
+
+// takeTopLevelUses takes the use tags among the top-level nodes of a
+// template (or an embed) off the parsed ones. Once the template is parsed,
+// any left were elsewhere, where Twig does not allow use.
+func (p *Parser) takeTopLevelUses(nodes []Node) {
+	for _, node := range nodes {
+		for i, use := range p.uses {
+			if node == Node(use) {
+				p.uses = append(p.uses[:i], p.uses[i+1:]...)
+				break
+			}
+		}
+	}
 }

@@ -21,6 +21,7 @@ func TestUseTag(t *testing.T) {
 		"deep":    `{% use "nested" %}{{ block('foot') }}`,
 		"missing": `{% use "blocks" with nope as x %}`,
 		"loop":    `{% use "self" %}x`,
+		"embed":   `{% if 1 %}{% embed "layout" %}{% use "blocks" %}{% endembed %}{% endif %}`,
 	} {
 		if err := e.RegisterString(name, src); err != nil {
 			t.Fatalf("%s: %v", name, err)
@@ -32,6 +33,7 @@ func TestUseTag(t *testing.T) {
 		"alone": "<Town>",
 		"twice": "B2",
 		"alias": "BT",
+		"embed": "[T|B]",
 		"deep":  "NF Fm",
 	} {
 		if got, err := e.Render(name, nil); got != want || err != nil {
@@ -50,9 +52,11 @@ func TestUseTag(t *testing.T) {
 	}
 
 	for src, want := range map[string]string{
-		`{% use "blocks" with body %}`:    "expected 'block as alias'",
-		`{% use "blocks" with body as %}`: "expected 'block as alias'",
-		`{% use "blocks" x %}`:            "expected block end",
+		`{% use "blocks" with body %}`:                                  "expected 'block as alias'",
+		`{% use "blocks" with body as %}`:                               "expected 'block as alias'",
+		`{% use "blocks" x %}`:                                          "expected block end",
+		"\n{% if 1 %}{% use 'blocks' %}{% endif %}":                     "use must be a top-level tag at line 2",
+		`{% block a %}{% use 'blocks' %}{% endblock %}{% use 'more' %}`: "use must be a top-level tag at line 1",
 	} {
 		if err := New().RegisterString("bad", src); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: got error %v, want %q", src, err, want)
