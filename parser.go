@@ -823,16 +823,29 @@ func (p *Parser) arrowParams() ([]string, int) {
 // parsePostfix parses attribute access, method calls, subscripts and
 // filters that follow an expression
 func (p *Parser) parsePostfix(node Node) (Node, error) {
-	for p.tokenIndex < len(p.tokens) && p.tokens[p.tokenIndex].Type == TOKEN_PUNCTUATION {
+	// A ?. makes its attribute chain null when its object is null: the
+	// chain ends at a filter or at the end of the postfix expression
+	nullSafe := false
+	endChain := func() {
+		if nullSafe {
+			node = &nullSafeNode{ExpressionNode{line: node.Line()}, node}
+			nullSafe = false
+		}
+	}
+	for p.tokenIndex < len(p.tokens) && (p.tokens[p.tokenIndex].Type == TOKEN_PUNCTUATION || p.isOperatorToken("?.")) {
 		token := p.tokens[p.tokenIndex]
 
 		switch token.Value {
-		case ".":
+		case ".", "?.":
 			if lit, ok := node.(*LiteralNode); ok {
 				switch lit.value.(type) {
 				case int, float64:
 					return nil, fmt.Errorf("a number has no attributes at line %d", token.Line)
 				}
+			}
+			if token.Value == "?." {
+				node = &nullCheckNode{ExpressionNode{line: token.Line}, node}
+				nullSafe = true
 			}
 			p.tokenIndex++
 			if p.tokenIndex < len(p.tokens) && p.tokens[p.tokenIndex].Type == TOKEN_NUMBER {
@@ -922,9 +935,11 @@ func (p *Parser) parsePostfix(node Node) (Node, error) {
 			if err := p.expectPunct("]", "after slice", token.Line); err != nil {
 				return nil, err
 			}
+			endChain()
 			node = NewFilterNode(node, "slice", args, token.Line)
 
 		case "|":
+			endChain()
 			p.tokenIndex++
 			if p.tokenIndex >= len(p.tokens) || p.tokens[p.tokenIndex].Type != TOKEN_NAME {
 				return nil, fmt.Errorf("expected filter name at line %d, found %s", token.Line, p.describeToken())
@@ -946,9 +961,11 @@ func (p *Parser) parsePostfix(node Node) (Node, error) {
 			node = NewFilterNode(node, filterName, args, token.Line)
 
 		default:
+			endChain()
 			return node, nil
 		}
 	}
+	endChain()
 
 	return node, nil
 }

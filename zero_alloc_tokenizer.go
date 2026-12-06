@@ -191,6 +191,8 @@ func twoCharOperator(a, b byte) string {
 		return "=>"
 	case a == '?' && b == ':':
 		return "?:"
+	case a == '?' && b == '.':
+		return "?."
 	case a == '.' && b == '.':
 		return ".."
 	}

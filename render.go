@@ -560,6 +560,12 @@ func (ctx *RenderContext) EvaluateExpression(node Node) (interface{}, error) {
 	case *ArrowNode:
 		return n.callable(ctx), nil
 
+	case *nullCheckNode:
+		return n.evaluate(ctx)
+
+	case *nullSafeNode:
+		return n.evaluate(ctx)
+
 	case *NamedArgNode:
 		value, err := ctx.EvaluateExpression(n.value)
 		if err != nil {
