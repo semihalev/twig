@@ -1,0 +1,168 @@
+package twig
+
+import (
+	"strings"
+	"sync"
+	"testing"
+)
+
+// renderString parses and renders tpl, failing the test on any error
+func renderString(t *testing.T, tpl string, ctx map[string]interface{}) string {
+	t.Helper()
+	e := New()
+	if err := e.RegisterString("t", tpl); err != nil {
+		t.Fatalf("%s: parse error: %v", tpl, err)
+	}
+	got, err := e.Render("t", ctx)
+	if err != nil {
+		t.Fatalf("%s: render error: %v", tpl, err)
+	}
+	return got
+}
+
+func TestParserExpressions(t *testing.T) {
+	ctx := map[string]interface{}{
+		"name": "bob",
+		"arr":  []int{1, 2},
+		"obj":  map[string]interface{}{"items": []map[string]interface{}{{"name": "x"}}},
+	}
+	cases := []struct{ tpl, want string }{
+		// Precedence
+		{`{{ 1 + 2 * 3 * 4 }}`, "25"},
+		{`{{ 2 * 3 + 4 * 5 }}`, "26"},
+		{`{{ 10 - 2 - 3 }}`, "5"},
+		{`{{ (1 + 2) * 3 }}`, "9"},
+		{`{{ -2 + 5 }}`, "3"},
+		{`{{ 1 + 2 ~ 3 }}`, "24"}, // ~ binds tighter than +, as in Twig
+		{`{{ 1 < 2 == true }}`, "true"},
+		{`{{ not (1 == 2) }}`, "true"},
+		{`{{ 1 == 1 and 2 > 1 }}`, "true"},
+		// Filters, subscripts and attributes on the right of an operator
+		{`{{ 'a' ~ name|upper }}`, "aBOB"},
+		{`{{ 1 + arr[1] }}`, "3"},
+		{`{{ -arr[1] }}`, "-2"},
+		{`{{ obj.items[0].name }}`, "x"},
+		{`{{ name|default('x')|upper ~ '!' }}`, "BOB!"},
+		{`{{ obj.items|length > 0 and name == 'bob' }}`, "true"},
+		// Ternaries
+		{`{{ name is defined ? 'y' : 'n' }}`, "y"},
+		{`{{ 'x' in ['x'] ? 1 : 2 }}`, "1"},
+		{`{{ false ? 'y' }}|`, "|"},
+		{`{{ '' ?: 'e' }}`, "e"},
+		// Tests
+		{`{{ 6 is divisible by(3) ? 'd' : 'n' }}`, "d"},
+		{`{{ name is not null ? 'y' : 'n' }}`, "y"},
+		{`{{ zz not defined ? 'u' : 'd' }}`, "u"},
+		{`{{ name starts with 'b' }}`, "true"},
+		// Literals
+		{`{% set h = {k: 1, 'j': 2,} %}{{ h.k }}{{ h['j'] }}`, "12"},
+		{`{{ [1, 2,]|length }}`, "2"},
+		{`{{ "a}}b" }}`, "a}}b"},
+		{`{{ 'it\'s' }}`, "it's"},
+		{`{{ 5 % 3 }}`, "2"},
+	}
+	for _, c := range cases {
+		if got := renderString(t, c.tpl, ctx); got != c.want {
+			t.Errorf("%s: got %q, want %q", c.tpl, got, c.want)
+		}
+	}
+}
+
+func TestParserNewOperators(t *testing.T) {
+	cases := []struct{ expr, op string }{
+		{"a ?? b", "??"},
+		{"2 ** 3", "**"},
+		{"7 // 2", "//"},
+		{"1..3", ".."},
+	}
+	for _, c := range cases {
+		p := &Parser{}
+		root, err := p.Parse("{{ " + c.expr + " }}")
+		if err != nil {
+			t.Fatalf("%s: %v", c.expr, err)
+		}
+		print, ok := root.(*RootNode).Children()[0].(*PrintNode)
+		if !ok {
+			t.Fatalf("%s: expected a print node", c.expr)
+		}
+		bin, ok := print.expression.(*BinaryNode)
+		if !ok || bin.operator != c.op {
+			t.Errorf("%s: got %#v, want binary %q", c.expr, print.expression, c.op)
+		}
+	}
+
+	// ** is right associative
+	p := &Parser{}
+	root, err := p.Parse("{{ 2 ** 3 ** 2 }}")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := root.(*RootNode).Children()[0].(*PrintNode).expression.(*BinaryNode)
+	if _, ok := bin.right.(*BinaryNode); !ok {
+		t.Errorf("2 ** 3 ** 2 should parse as 2 ** (3 ** 2)")
+	}
+}
+
+func TestParserTrimVariants(t *testing.T) {
+	cases := []struct{ tpl, want string }{
+		{"[{{ name -}} ]", "[bob]"},
+		{"{% set x = 1 -%}  {{ x }}", "1"},
+		{"{%- for i in [1,2] -%} {{ i }} {%- else -%} e {%- endfor -%}", "12"},
+		{"{%- if true -%} a {%- elseif false -%} b {%- else -%} c {%- endif -%}", "a"},
+		{"{%- spaceless -%} <b> x </b> {%- endspaceless -%}", "<b> x </b>"},
+		{"{%- do 1 + 1 -%}ok", "ok"},
+		{"{%- apply upper -%} a {%- endapply -%}", "A"},
+	}
+	ctx := map[string]interface{}{"name": "bob"}
+	for _, c := range cases {
+		if got := renderString(t, c.tpl, ctx); got != c.want {
+			t.Errorf("%q: got %q, want %q", c.tpl, got, c.want)
+		}
+		// Templates over 4KB used to take a different tokenizer path
+		big := strings.Repeat("x", 5000) + c.tpl
+		if got := renderString(t, big, ctx); got != strings.Repeat("x", 5000)+c.want {
+			t.Errorf("large %q: got %q", c.tpl, strings.TrimLeft(got, "x"))
+		}
+	}
+}
+
+func TestParserErrors(t *testing.T) {
+	cases := []struct{ tpl, want string }{
+		{"{{ 'abc }}", "unterminated string"},
+		{"{{ a @ b }}", "unexpected character"},
+		{"line1\n{{ a + }}", "line 2"},
+		{"{{ a b }}", `found "b"`},
+		{"{{ 42.field }}", "no attributes"},
+	}
+	for _, c := range cases {
+		p := &Parser{}
+		_, err := p.Parse(c.tpl)
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%q: got error %v, want it to contain %q", c.tpl, err, c.want)
+		}
+	}
+}
+
+func TestConcurrentParse(t *testing.T) {
+	tpl := `{% if a %}{{ a ~ "x" }}{% endif %}{% for i in [1,2,3] %}{{ i }}{% endfor %}`
+	var wg sync.WaitGroup
+	for g := 0; g < 8; g++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := 0; i < 200; i++ {
+				e := New()
+				if err := e.RegisterString("t", tpl); err != nil {
+					t.Error(err)
+					return
+				}
+				got, err := e.Render("t", map[string]interface{}{"a": "q"})
+				if err != nil || got != "qx123" {
+					t.Errorf("got %q, %v", got, err)
+					return
+				}
+			}
+		}()
+	}
+	wg.Wait()
+}

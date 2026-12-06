@@ -16,33 +16,33 @@ func TestVerbatimTag(t *testing.T) {
 			name:     "Basic verbatim tag",
 			template: "{% verbatim %}Hello {{ name }}{% endverbatim %}",
 			context:  map[string]interface{}{"name": "World"},
-			expected: "Hello {{name}}",
+			expected: "Hello {{ name }}",
 		},
 		{
 			name:     "Verbatim with multiple variables",
 			template: "{% verbatim %}{{ foo }} and {{ bar }}{% endverbatim %}",
 			context:  map[string]interface{}{"foo": "value1", "bar": "value2"},
-			expected: "{{foo}} and {{bar}}",
+			expected: "{{ foo }} and {{ bar }}",
 		},
 		{
 			name:     "Verbatim with block tags",
 			template: "{% verbatim %}{% if condition %}True{% else %}False{% endif %}{% endverbatim %}",
 			context:  map[string]interface{}{"condition": true},
-			expected: "{%if condition%}True{%else %}False{%endif %}",
+			expected: "{% if condition %}True{% else %}False{% endif %}",
 		},
 		{
 			name:     "Verbatim with mixed content",
 			template: "Before {% verbatim %}{{ var }} and {% if x %}{% endif %}{% endverbatim %} After",
 			context:  map[string]interface{}{"var": "Value", "x": true},
-			expected: "Before {{var}} and {%if x%}{%endif %} After",
+			expected: "Before {{ var }} and {% if x %}{% endif %} After",
 		},
 		{
 			name: "Multiple verbatim blocks",
 			template: `First: {% verbatim %}{{ foo }}{% endverbatim %}
                        Second: {% verbatim %}{% if bar %}{% endif %}{% endverbatim %}`,
 			context: map[string]interface{}{"foo": "value1", "bar": true},
-			expected: `First: {{foo}}
-                       Second: {%if bar%}{%endif %}`,
+			expected: `First: {{ foo }}
+                       Second: {% if bar %}{% endif %}`,
 		},
 		{
 			name:     "Verbatim with comments",
@@ -54,13 +54,13 @@ func TestVerbatimTag(t *testing.T) {
 			name:     "Nested twig syntax in verbatim",
 			template: "{% verbatim %}{% for item in items %}{{ item }}{% endfor %}{% endverbatim %}",
 			context:  map[string]interface{}{"items": []string{"a", "b", "c"}},
-			expected: "{%for iteminitems%}{{item}}{%endfor %}",
+			expected: "{% for item in items %}{{ item }}{% endfor %}",
 		},
 		{
 			name:     "HTML content in verbatim",
 			template: "{% verbatim %}<div class=\"{{ class }}\">content</div>{% endverbatim %}",
 			context:  map[string]interface{}{"class": "highlight"},
-			expected: "<div class=\"{{class}}\">content</div>",
+			expected: "<div class=\"{{ class }}\">content</div>",
 		},
 	}
 

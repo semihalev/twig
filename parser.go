@@ -31,16 +31,13 @@ const (
 
 // Parser handles parsing Twig templates into node trees
 type Parser struct {
-	source        string
-	tokens        []Token
-	tokenIndex    int
-	filename      string
-	cursor        int
-	line          int
-	blockHandlers map[string]blockHandlerFunc
+	source     string
+	tokens     []Token
+	tokenIndex int
+	filename   string
+	cursor     int
+	line       int
 }
-
-type blockHandlerFunc func(*Parser) (Node, error)
 
 // Token represents a lexical token
 type Token struct {
@@ -56,95 +53,62 @@ func (p *Parser) Parse(source string) (Node, error) {
 	p.line = 1
 	p.tokenIndex = 0
 
-	// Initialize default block handlers
-	p.initBlockHandlers()
-
-	// Use the optimized tokenizer for maximum performance and minimal allocations
-	// This will treat everything outside twig tags as TEXT tokens
-	var err error
-
-	// Use zero allocation tokenizer for optimal performance
+	// The tokens live in the pooled tokenizer's buffer, so the tokenizer
+	// goes back to the pool only after parsing is done with them
 	tokenizer := GetTokenizer(p.source, 0)
+	defer ReleaseTokenizer(tokenizer)
 
-	// Use optimized version for larger templates
-	if len(p.source) > 4096 {
-		// Use the optimized tag detection for large templates
-		p.tokens, err = tokenizer.TokenizeOptimized()
-	} else {
-		// Use regular tokenization for smaller templates
-		p.tokens, err = tokenizer.TokenizeHtmlPreserving()
-	}
-
-	// Apply whitespace control to handle whitespace trimming directives
-	if err == nil {
-		tokenizer.ApplyWhitespaceControl()
-	}
-
-	// Return the tokenizer to the pool
-	ReleaseTokenizer(tokenizer)
-
+	var err error
+	p.tokens, err = tokenizer.TokenizeHtmlPreserving()
 	if err != nil {
 		return nil, fmt.Errorf("tokenization error: %w", err)
 	}
+	tokenizer.ApplyWhitespaceControl()
 
-	// Template tokenization complete
-	// Whitespace control has already been applied by the tokenizer
-
-	// Parse tokens into nodes
 	nodes, err := p.parseOuterTemplate()
+	p.tokens = nil
 	if err != nil {
-		// Clean up token slice on error
-		ReleaseTokenSlice(p.tokens)
 		return nil, fmt.Errorf("parsing error: %w", err)
 	}
-
-	// Clean up token slice after successful parsing
-	ReleaseTokenSlice(p.tokens)
 
 	return NewRootNode(nodes, 1), nil
 }
 
-// Initialize block handlers for different tag types
-func (p *Parser) initBlockHandlers() {
-	p.blockHandlers = map[string]blockHandlerFunc{
-		"if":        p.parseIf,
-		"for":       p.parseFor,
-		"block":     p.parseBlock,
-		"extends":   p.parseExtends,
-		"include":   p.parseInclude,
-		"set":       p.parseSet,
-		"do":        p.parseDo,
-		"macro":     p.parseMacro,
-		"import":    p.parseImport,
-		"from":      p.parseFrom,
-		"spaceless": p.parseSpaceless,
-		"verbatim":  p.parseVerbatim,
-		"apply":     p.parseApply,
+// blockHandlers maps a block tag name to its parser. It is filled in init
+// because the handlers refer back to it through parseOuterTemplate.
+var blockHandlers map[string]func(*Parser, *Parser) (Node, error)
 
-		// Special closing tags - they will be handled in their corresponding open tag parsers
-		"endif":        p.parseEndTag,
-		"endfor":       p.parseEndTag,
-		"endmacro":     p.parseEndTag,
-		"endblock":     p.parseEndTag,
-		"endspaceless": p.parseEndTag,
-		"endapply":     p.parseEndTag,
-
-		"else":        p.parseEndTag,
-		"elseif":      p.parseEndTag,
-		"endverbatim": p.parseEndTag,
+func init() {
+	blockHandlers = map[string]func(*Parser, *Parser) (Node, error){
+		"if":        (*Parser).parseIf,
+		"for":       (*Parser).parseFor,
+		"block":     (*Parser).parseBlock,
+		"extends":   (*Parser).parseExtends,
+		"include":   (*Parser).parseInclude,
+		"set":       (*Parser).parseSet,
+		"do":        (*Parser).parseDo,
+		"macro":     (*Parser).parseMacro,
+		"import":    (*Parser).parseImport,
+		"from":      (*Parser).parseFrom,
+		"spaceless": (*Parser).parseSpaceless,
+		"verbatim":  (*Parser).parseVerbatim,
+		"apply":     (*Parser).parseApply,
 	}
+}
+
+// isEndTagName reports whether name closes or continues an enclosing block;
+// parseOuterTemplate hands these back to the block's parser
+func isEndTagName(name string) bool {
+	switch name {
+	case "endif", "endfor", "endblock", "endmacro", "else", "elseif",
+		"endspaceless", "endapply", "endverbatim":
+		return true
+	}
+	return false
 }
 
 func isDigit(c byte) bool {
 	return c >= '0' && c <= '9'
-}
-
-func isOperator(c byte) bool {
-	return strings.ContainsRune("+-*/=<>!&~^%", rune(c))
-}
-
-func isPunctuation(c byte) bool {
-	return strings.ContainsRune("()[]{},.:|?", rune(c))
 }
 
 func isWhitespace(c byte) bool {
@@ -153,6 +117,10 @@ func isWhitespace(c byte) bool {
 
 // processEscapeSequences handles escape sequences in string literals
 func processEscapeSequences(s string) string {
+	if strings.IndexByte(s, '\\') == -1 {
+		return s
+	}
+
 	var result strings.Builder
 	result.Grow(len(s))
 
@@ -166,19 +134,8 @@ func processEscapeSequences(s string) string {
 				result.WriteByte('\r')
 			case 't':
 				result.WriteByte('\t')
-			case '\\':
-				result.WriteByte('\\')
-			case '"':
-				result.WriteByte('"')
-			case '\'':
-				result.WriteByte('\'')
-			case '{':
-				// Special case for escaping Twig variable/block syntax
-				result.WriteByte('{')
-			case '}':
-				// Special case for escaping Twig variable/block syntax
-				result.WriteByte('}')
 			default:
+				// \\, \", \', \{, \} and unknown escapes keep the escaped character
 				result.WriteByte(s[i])
 			}
 		} else {
@@ -201,7 +158,6 @@ func (p *Parser) parseOuterTemplate() ([]Node, error) {
 			p.tokenIndex++
 
 		case TOKEN_VAR_START, TOKEN_VAR_START_TRIM:
-			// Handle both normal and whitespace trimming var start tokens
 			p.tokenIndex++
 			expr, err := p.parseExpression()
 			if err != nil {
@@ -210,14 +166,12 @@ func (p *Parser) parseOuterTemplate() ([]Node, error) {
 
 			nodes = append(nodes, NewPrintNode(expr, token.Line))
 
-			// Check for either normal or whitespace trimming var end tokens
 			if p.tokenIndex >= len(p.tokens) || !isVarEndToken(p.tokens[p.tokenIndex].Type) {
-				return nil, fmt.Errorf("expected }} or -}} at line %d", token.Line)
+				return nil, fmt.Errorf("expected }} or -}} at line %d, found %s", token.Line, p.describeToken())
 			}
 			p.tokenIndex++
 
 		case TOKEN_BLOCK_START, TOKEN_BLOCK_START_TRIM:
-			// Handle both normal and whitespace trimming block start tokens
 			p.tokenIndex++
 
 			if p.tokenIndex >= len(p.tokens) || p.tokens[p.tokenIndex].Type != TOKEN_NAME {
@@ -227,23 +181,19 @@ func (p *Parser) parseOuterTemplate() ([]Node, error) {
 			blockName := p.tokens[p.tokenIndex].Value
 			p.tokenIndex++
 
-			// Check if this is a control ending tag (endif, endfor, endblock, etc.)
-			if blockName == "endif" || blockName == "endfor" || blockName == "endblock" ||
-				blockName == "endmacro" || blockName == "else" || blockName == "elseif" ||
-				blockName == "endspaceless" || blockName == "endapply" || blockName == "endverbatim" {
-				// We should return to the parent parser that's handling the parent block
-				// First move back two steps to the start of the block tag
+			// An end tag belongs to the parser of the enclosing block:
+			// step back to the start of the tag and return to it
+			if isEndTagName(blockName) {
 				p.tokenIndex -= 2
 				return nodes, nil
 			}
 
-			// Check if we have a handler for this block type
-			handler, ok := p.blockHandlers[blockName]
+			handler, ok := blockHandlers[blockName]
 			if !ok {
 				return nil, fmt.Errorf("unknown block type '%s' at line %d", blockName, token.Line)
 			}
 
-			node, err := handler(p)
+			node, err := handler(p, p)
 			if err != nil {
 				return nil, err
 			}
@@ -253,57 +203,13 @@ func (p *Parser) parseOuterTemplate() ([]Node, error) {
 		case TOKEN_COMMENT_START:
 			// Skip comments
 			p.tokenIndex++
-			startLine := token.Line
-
-			// Find the end of the comment
 			for p.tokenIndex < len(p.tokens) && p.tokens[p.tokenIndex].Type != TOKEN_COMMENT_END {
 				p.tokenIndex++
 			}
-
 			if p.tokenIndex >= len(p.tokens) {
-				return nil, fmt.Errorf("unclosed comment starting at line %d", startLine)
+				return nil, fmt.Errorf("unclosed comment starting at line %d", token.Line)
 			}
-
 			p.tokenIndex++
-
-		// Add special handling for trim token types
-		case TOKEN_VAR_END_TRIM, TOKEN_BLOCK_END_TRIM:
-			// These should have been handled with their corresponding start tokens
-			return nil, fmt.Errorf("unexpected token %v at line %d", token.Type, token.Line)
-
-		// Add special handling for TOKEN_NAME outside of a tag
-		case TOKEN_NAME, TOKEN_PUNCTUATION, TOKEN_OPERATOR, TOKEN_STRING, TOKEN_NUMBER:
-			// For raw names, punctuation, operators, and literals not inside tags, convert to text
-			// In many languages, the text "true" is a literal boolean, but in our parser it's just a name token
-			// outside of an expression context
-
-			// Special handling for text content words - add spaces between consecutive text tokens
-			// This fixes issues with the spaceless tag's handling of text content
-			if token.Type == TOKEN_NAME && p.tokenIndex+1 < len(p.tokens) &&
-				p.tokens[p.tokenIndex+1].Type == TOKEN_NAME &&
-				p.tokens[p.tokenIndex+1].Line == token.Line {
-				// Look ahead for consecutive name tokens and join them with spaces
-				var textContent strings.Builder
-				textContent.WriteString(token.Value)
-
-				currentLine := token.Line
-				p.tokenIndex++ // Skip the first token as we've already added it
-
-				// Collect consecutive name tokens on the same line
-				for p.tokenIndex < len(p.tokens) &&
-					p.tokens[p.tokenIndex].Type == TOKEN_NAME &&
-					p.tokens[p.tokenIndex].Line == currentLine {
-					textContent.WriteString(" ") // Add space between words
-					textContent.WriteString(p.tokens[p.tokenIndex].Value)
-					p.tokenIndex++
-				}
-
-				nodes = append(nodes, NewTextNode(textContent.String(), token.Line))
-			} else {
-				// Regular handling for single text tokens
-				nodes = append(nodes, NewTextNode(token.Value, token.Line))
-				p.tokenIndex++
-			}
 
 		default:
 			return nil, fmt.Errorf("unexpected token %v at line %d", token.Type, token.Line)
@@ -313,871 +219,554 @@ func (p *Parser) parseOuterTemplate() ([]Node, error) {
 	return nodes, nil
 }
 
-// Parse an expression
-func (p *Parser) parseExpression() (Node, error) {
-	// Parse the primary expression first
-	expr, err := p.parseSimpleExpression()
-	if err != nil {
-		return nil, err
-	}
-
-	// Check for array access with square brackets
-	for p.tokenIndex < len(p.tokens) &&
-		p.tokens[p.tokenIndex].Type == TOKEN_PUNCTUATION &&
-		p.tokens[p.tokenIndex].Value == "[" {
-
-		// Get the line number for error reporting
-		line := p.tokens[p.tokenIndex].Line
-
-		// Skip the opening bracket
-		p.tokenIndex++
-
-		// Parse the index expression
-		indexExpr, err := p.parseExpression()
-		if err != nil {
-			return nil, err
-		}
-
-		// Expect closing bracket
-		if p.tokenIndex >= len(p.tokens) ||
-			p.tokens[p.tokenIndex].Type != TOKEN_PUNCTUATION ||
-			p.tokens[p.tokenIndex].Value != "]" {
-			return nil, fmt.Errorf("expected closing bracket after array index at line %d", line)
-		}
-		p.tokenIndex++ // Skip closing bracket
-
-		// Create a GetItemNode
-		expr = NewGetItemNode(expr, indexExpr, line)
-	}
-
-	// Now check for filter operator (|)
-	// Process all filters in a loop to handle consecutive filters properly
-	for p.tokenIndex < len(p.tokens) &&
-		p.tokens[p.tokenIndex].Type == TOKEN_PUNCTUATION &&
-		p.tokens[p.tokenIndex].Value == "|" {
-
-		expr, err = p.parseFilters(expr)
-		if err != nil {
-			return nil, err
-		}
-	}
-
-	// Check for binary operators (and, or, ==, !=, <, >, etc.)
-	// Loop to handle multiple binary operators in sequence, such as 'hello' ~ ' ' ~ 'world'
-	for p.tokenIndex < len(p.tokens) &&
-		(p.tokens[p.tokenIndex].Type == TOKEN_OPERATOR ||
-			(p.tokens[p.tokenIndex].Type == TOKEN_NAME &&
-				(p.tokens[p.tokenIndex].Value == "and" ||
-					p.tokens[p.tokenIndex].Value == "or" ||
-					p.tokens[p.tokenIndex].Value == "in" ||
-					p.tokens[p.tokenIndex].Value == "not" ||
-					p.tokens[p.tokenIndex].Value == "is" ||
-					p.tokens[p.tokenIndex].Value == "matches" ||
-					p.tokens[p.tokenIndex].Value == "starts" ||
-					p.tokens[p.tokenIndex].Value == "ends"))) {
-
-		expr, err = p.parseBinaryExpression(expr)
-		if err != nil {
-			return nil, err
-		}
-	}
-
-	// Check for ternary operator (? :)
-	if p.tokenIndex < len(p.tokens) &&
-		p.tokens[p.tokenIndex].Type == TOKEN_PUNCTUATION &&
-		p.tokens[p.tokenIndex].Value == "?" {
-
-		return p.parseConditionalExpression(expr)
-	}
-
-	return expr, nil
-}
-
-// Parse ternary conditional expression (condition ? true_expr : false_expr)
-func (p *Parser) parseConditionalExpression(condition Node) (Node, error) {
-	line := p.tokens[p.tokenIndex].Line
-
-	// Skip the "?" token
-	p.tokenIndex++
-
-	// Parse the "true" expression
-	trueExpr, err := p.parseExpression()
-	if err != nil {
-		return nil, err
-	}
-
-	// Expect ":" token
-	if p.tokenIndex >= len(p.tokens) ||
-		p.tokens[p.tokenIndex].Type != TOKEN_PUNCTUATION ||
-		p.tokens[p.tokenIndex].Value != ":" {
-		return nil, fmt.Errorf("expected ':' after true expression in conditional at line %d", line)
-	}
-	p.tokenIndex++ // Skip ":"
-
-	// Parse the "false" expression
-	falseExpr, err := p.parseExpression()
-	if err != nil {
-		return nil, err
-	}
-
-	// Create a conditional node
-	return &ConditionalNode{
-		ExpressionNode: ExpressionNode{
-			exprType: ExprConditional,
-			line:     line,
-		},
-		condition: condition,
-		trueExpr:  trueExpr,
-		falseExpr: falseExpr,
-	}, nil
-}
-
-// Parse a simple expression (literal, variable, function call, array)
-func (p *Parser) parseSimpleExpression() (Node, error) {
+// describeToken describes the current token for error messages
+func (p *Parser) describeToken() string {
 	if p.tokenIndex >= len(p.tokens) {
-		return nil, fmt.Errorf("unexpected end of template")
+		return "end of template"
 	}
-
-	token := p.tokens[p.tokenIndex]
-
-	// Handle unary operators like 'not' and unary minus/plus
-	if (token.Type == TOKEN_NAME && token.Value == "not") ||
-		(token.Type == TOKEN_OPERATOR && (token.Value == "-" || token.Value == "+")) {
-		// Skip the operator token
-		operator := token.Value
-		p.tokenIndex++
-
-		// Get the line number for the unary node
-		line := token.Line
-
-		// Parse the operand
-		operand, err := p.parseSimpleExpression()
-		if err != nil {
-			return nil, err
-		}
-
-		// Create a unary node
-		return NewUnaryNode(operator, operand, line), nil
-	}
-
-	switch token.Type {
+	tok := p.tokens[p.tokenIndex]
+	switch tok.Type {
+	case TOKEN_NAME, TOKEN_NUMBER, TOKEN_OPERATOR, TOKEN_PUNCTUATION:
+		return fmt.Sprintf("%q", tok.Value)
 	case TOKEN_STRING:
-		p.tokenIndex++
-		// For string literals, process escape sequences
-		processedValue := processEscapeSequences(token.Value)
-		return NewLiteralNode(processedValue, token.Line), nil
-
-	case TOKEN_NUMBER:
-		p.tokenIndex++
-		// Attempt to convert to int or float
-		if strings.Contains(token.Value, ".") {
-			// It's a float
-			val, _ := strconv.ParseFloat(token.Value, 64)
-			return NewLiteralNode(val, token.Line), nil
-		} else {
-			// It's an int
-			val, _ := strconv.Atoi(token.Value)
-			return NewLiteralNode(val, token.Line), nil
-		}
-
-	case TOKEN_NAME:
-		p.tokenIndex++
-
-		// Store the variable name for function calls
-		varName := token.Value
-		varLine := token.Line
-
-		// Special handling for boolean literals and null
-		if varName == "true" {
-			return NewLiteralNode(true, varLine), nil
-		} else if varName == "false" {
-			return NewLiteralNode(false, varLine), nil
-		} else if varName == "null" || varName == "nil" {
-			return NewLiteralNode(nil, varLine), nil
-		}
-
-		// Check if this is a function call (name followed by opening parenthesis)
-		if p.tokenIndex < len(p.tokens) &&
-			p.tokens[p.tokenIndex].Type == TOKEN_PUNCTUATION &&
-			p.tokens[p.tokenIndex].Value == "(" {
-
-			// This is a function call
-			p.tokenIndex++ // Skip the opening parenthesis
-
-			// Parse arguments list
-			var args []Node
-
-			// If there are arguments (not empty parentheses)
-			if p.tokenIndex < len(p.tokens) &&
-				!(p.tokens[p.tokenIndex].Type == TOKEN_PUNCTUATION &&
-					p.tokens[p.tokenIndex].Value == ")") {
-
-				for {
-					// Parse each argument expression
-					argExpr, err := p.parseExpression()
-					if err != nil {
-						return nil, err
-					}
-					args = append(args, argExpr)
-
-					// Check for comma separator between arguments
-					if p.tokenIndex < len(p.tokens) &&
-						p.tokens[p.tokenIndex].Type == TOKEN_PUNCTUATION &&
-						p.tokens[p.tokenIndex].Value == "," {
-						p.tokenIndex++ // Skip comma
-						continue
-					}
-
-					// No comma, so must be end of argument list
-					break
-				}
-			}
-
-			// Expect closing parenthesis
-			if p.tokenIndex >= len(p.tokens) ||
-				p.tokens[p.tokenIndex].Type != TOKEN_PUNCTUATION ||
-				p.tokens[p.tokenIndex].Value != ")" {
-				return nil, fmt.Errorf("expected closing parenthesis after function arguments at line %d", varLine)
-			}
-			p.tokenIndex++ // Skip closing parenthesis
-
-			// Create and return function node
-			return NewFunctionNode(varName, args, varLine), nil
-		}
-
-		// If not a function call, it's a regular variable
-		var result Node = NewVariableNode(varName, varLine)
-
-		// Check for attribute access (obj.attr) or method calls (obj.method())
-		for p.tokenIndex < len(p.tokens) &&
-			p.tokens[p.tokenIndex].Type == TOKEN_PUNCTUATION &&
-			p.tokens[p.tokenIndex].Value == "." {
-
-			p.tokenIndex++
-
-			if p.tokenIndex >= len(p.tokens) || p.tokens[p.tokenIndex].Type != TOKEN_NAME {
-				return nil, fmt.Errorf("expected attribute name at line %d", varLine)
-			}
-
-			attrName := p.tokens[p.tokenIndex].Value
-			attrNode := NewLiteralNode(attrName, p.tokens[p.tokenIndex].Line)
-			p.tokenIndex++
-
-			// Check if this is a method call like (module.method())
-			if p.tokenIndex < len(p.tokens) &&
-				p.tokens[p.tokenIndex].Type == TOKEN_PUNCTUATION &&
-				p.tokens[p.tokenIndex].Value == "(" {
-
-				if IsDebugEnabled() && debugger.level >= DebugVerbose {
-					LogVerbose("Detected module.method call: %s.%s(...)", varName, attrName)
-				}
-
-				// This is a method call with the method stored in attrName
-				// We'll use the moduleExpr field in FunctionNode to store the module expression
-
-				// Parse the arguments
-				p.tokenIndex++ // Skip opening parenthesis
-
-				// Parse arguments
-				var args []Node
-
-				// If there are arguments (not empty parentheses)
-				if p.tokenIndex < len(p.tokens) &&
-					!(p.tokenIndex < len(p.tokens) &&
-						p.tokens[p.tokenIndex].Type == TOKEN_PUNCTUATION &&
-						p.tokens[p.tokenIndex].Value == ")") {
-
-					for {
-						// Parse each argument expression
-						argExpr, err := p.parseExpression()
-						if err != nil {
-							return nil, err
-						}
-						args = append(args, argExpr)
-
-						// Check for comma separator between arguments
-						if p.tokenIndex < len(p.tokens) &&
-							p.tokens[p.tokenIndex].Type == TOKEN_PUNCTUATION &&
-							p.tokens[p.tokenIndex].Value == "," {
-							p.tokenIndex++ // Skip comma
-							continue
-						}
-
-						// No comma, so must be end of argument list
-						break
-					}
-				}
-
-				// Expect closing parenthesis
-				if p.tokenIndex >= len(p.tokens) ||
-					p.tokens[p.tokenIndex].Type != TOKEN_PUNCTUATION ||
-					p.tokens[p.tokenIndex].Value != ")" {
-					return nil, fmt.Errorf("expected closing parenthesis after method arguments at line %d", varLine)
-				}
-				p.tokenIndex++ // Skip closing parenthesis
-
-				// Create a function call with the module expression and method name
-				result = &FunctionNode{
-					ExpressionNode: ExpressionNode{
-						exprType: ExprFunction,
-						line:     varLine,
-					},
-					name: attrName,
-					args: args,
-					// Special handling - We'll store the module in the FunctionNode
-					moduleExpr: result,
-				}
-			} else {
-				// Regular attribute access (not a method call)
-				result = NewGetAttrNode(result, attrNode, varLine)
-			}
-		}
-
-		return result, nil
-
-	case TOKEN_PUNCTUATION:
-		// Handle array literals [1, 2, 3]
-		if token.Value == "[" {
-			return p.parseArrayExpression()
-		}
-
-		// Handle hash/map literals {'key': value}
-		if token.Value == "{" {
-			return p.parseMapExpression()
-		}
-
-		// Handle parenthesized expressions
-		if token.Value == "(" {
-			p.tokenIndex++ // Skip "("
-
-			// Check for unary operator immediately after opening parenthesis
-			if p.tokenIndex < len(p.tokens) &&
-				p.tokens[p.tokenIndex].Type == TOKEN_OPERATOR &&
-				(p.tokens[p.tokenIndex].Value == "-" || p.tokens[p.tokenIndex].Value == "+") {
-
-				// Handle unary operation inside parentheses
-				unaryToken := p.tokens[p.tokenIndex]
-				operator := unaryToken.Value
-				line := unaryToken.Line
-				p.tokenIndex++ // Skip the operator
-
-				// Parse the operand
-				operand, err := p.parseExpression()
-				if err != nil {
-					return nil, err
-				}
-
-				// Create a unary node
-				expr := NewUnaryNode(operator, operand, line)
-
-				// Expect closing parenthesis
-				if p.tokenIndex >= len(p.tokens) ||
-					p.tokens[p.tokenIndex].Type != TOKEN_PUNCTUATION ||
-					p.tokens[p.tokenIndex].Value != ")" {
-					return nil, fmt.Errorf("expected closing parenthesis at line %d", token.Line)
-				}
-				p.tokenIndex++ // Skip ")"
-
-				return expr, nil
-			}
-
-			// Regular parenthesized expression
-			expr, err := p.parseExpression()
-			if err != nil {
-				return nil, err
-			}
-
-			// Expect closing parenthesis
-			if p.tokenIndex >= len(p.tokens) ||
-				p.tokens[p.tokenIndex].Type != TOKEN_PUNCTUATION ||
-				p.tokens[p.tokenIndex].Value != ")" {
-				return nil, fmt.Errorf("expected closing parenthesis at line %d", token.Line)
-			}
-			p.tokenIndex++ // Skip ")"
-
-			return expr, nil
-		}
-
-	default:
-		return nil, fmt.Errorf("unexpected token in expression at line %d", token.Line)
+		return fmt.Sprintf("string %q", tok.Value)
+	case TOKEN_VAR_END, TOKEN_VAR_END_TRIM, TOKEN_BLOCK_END, TOKEN_BLOCK_END_TRIM:
+		return "end of tag"
+	case TOKEN_EOF:
+		return "end of template"
 	}
-
-	return nil, fmt.Errorf("unexpected token in expression at line %d", token.Line)
+	return fmt.Sprintf("token %d", tok.Type)
 }
 
-// Parse array expression [item1, item2, ...]
-func (p *Parser) parseArrayExpression() (Node, error) {
-	// Save the line number for error reporting
-	line := p.tokens[p.tokenIndex].Line
-
-	// Skip the opening bracket
-	p.tokenIndex++
-
-	// Parse the array items
-	var items []Node
-
-	// Check if there are any items
-	if p.tokenIndex < len(p.tokens) &&
-		!(p.tokens[p.tokenIndex].Type == TOKEN_PUNCTUATION &&
-			p.tokens[p.tokenIndex].Value == "]") {
-
-		for {
-			// Parse each item expression
-			itemExpr, err := p.parseExpression()
-			if err != nil {
-				return nil, err
-			}
-			items = append(items, itemExpr)
-
-			// Check for comma separator between items
-			if p.tokenIndex < len(p.tokens) &&
-				p.tokens[p.tokenIndex].Type == TOKEN_PUNCTUATION &&
-				p.tokens[p.tokenIndex].Value == "," {
-				p.tokenIndex++ // Skip comma
-				continue
-			}
-
-			// No comma, so must be end of array
-			break
-		}
-	}
-
-	// Expect closing bracket
-	if p.tokenIndex >= len(p.tokens) ||
-		p.tokens[p.tokenIndex].Type != TOKEN_PUNCTUATION ||
-		p.tokens[p.tokenIndex].Value != "]" {
-		return nil, fmt.Errorf("expected closing bracket after array items at line %d", line)
-	}
-	p.tokenIndex++ // Skip closing bracket
-
-	// Create array node
-	return &ArrayNode{
-		ExpressionNode: ExpressionNode{
-			exprType: ExprArray,
-			line:     line,
-		},
-		items: items,
-	}, nil
-}
-
-// parseMapExpression parses a hash/map literal expression, like {'key': value}
-func (p *Parser) parseMapExpression() (Node, error) {
-	// Save the line number for error reporting
-	line := p.tokens[p.tokenIndex].Line
-
-	// Skip the opening brace
-	p.tokenIndex++
-
-	// Parse the map key-value pairs
-	items := make(map[Node]Node)
-
-	// Check if there are any items
-	if p.tokenIndex < len(p.tokens) &&
-		!(p.tokens[p.tokenIndex].Type == TOKEN_PUNCTUATION &&
-			p.tokens[p.tokenIndex].Value == "}") {
-
-		for {
-			// Parse key expression
-			keyExpr, err := p.parseExpression()
-			if err != nil {
-				return nil, err
-			}
-
-			// Expect colon separator
-			if p.tokenIndex >= len(p.tokens) ||
-				p.tokens[p.tokenIndex].Type != TOKEN_PUNCTUATION ||
-				p.tokens[p.tokenIndex].Value != ":" {
-				return nil, fmt.Errorf("expected ':' after map key at line %d", line)
-			}
-			p.tokenIndex++ // Skip colon
-
-			// Parse value expression
-			valueExpr, err := p.parseExpression()
-			if err != nil {
-				return nil, err
-			}
-
-			// Add key-value pair to map
-			items[keyExpr] = valueExpr
-
-			// Check for comma separator between items
-			if p.tokenIndex < len(p.tokens) &&
-				p.tokens[p.tokenIndex].Type == TOKEN_PUNCTUATION &&
-				p.tokens[p.tokenIndex].Value == "," {
-				p.tokenIndex++ // Skip comma
-				continue
-			}
-
-			// No comma, so must be end of map
-			break
-		}
-	}
-
-	// Expect closing brace
-	if p.tokenIndex >= len(p.tokens) ||
-		p.tokens[p.tokenIndex].Type != TOKEN_PUNCTUATION ||
-		p.tokens[p.tokenIndex].Value != "}" {
-		return nil, fmt.Errorf("expected closing brace after map items at line %d", line)
-	}
-	p.tokenIndex++ // Skip closing brace
-
-	// Create hash node
-	return &HashNode{
-		ExpressionNode: ExpressionNode{
-			exprType: ExprHash,
-			line:     line,
-		},
-		items: items,
-	}, nil
-}
-
-// Parse filter expressions: variable|filter(args)
-func (p *Parser) parseFilters(node Node) (Node, error) {
-	line := p.tokens[p.tokenIndex].Line
-
-	// Loop to handle multiple filters (e.g. var|filter1|filter2)
-	for p.tokenIndex < len(p.tokens) &&
+// isPunct reports whether the current token is the punctuation value
+func (p *Parser) isPunct(value string) bool {
+	return p.tokenIndex < len(p.tokens) &&
 		p.tokens[p.tokenIndex].Type == TOKEN_PUNCTUATION &&
-		p.tokens[p.tokenIndex].Value == "|" {
-
-		p.tokenIndex++ // Skip the | token
-
-		// Expect filter name
-		if p.tokenIndex >= len(p.tokens) || p.tokens[p.tokenIndex].Type != TOKEN_NAME {
-			return nil, fmt.Errorf("expected filter name at line %d", line)
-		}
-
-		filterName := p.tokens[p.tokenIndex].Value
-		p.tokenIndex++
-
-		// Check for filter arguments
-		var args []Node
-
-		// If there are arguments in parentheses
-		if p.tokenIndex < len(p.tokens) &&
-			p.tokens[p.tokenIndex].Type == TOKEN_PUNCTUATION &&
-			p.tokens[p.tokenIndex].Value == "(" {
-
-			p.tokenIndex++ // Skip opening parenthesis
-
-			// Parse arguments
-			if p.tokenIndex < len(p.tokens) &&
-				!(p.tokens[p.tokenIndex].Type == TOKEN_PUNCTUATION &&
-					p.tokens[p.tokenIndex].Value == ")") {
-
-				for {
-					// Parse each argument expression
-					argExpr, err := p.parseExpression()
-					if err != nil {
-						return nil, err
-					}
-					args = append(args, argExpr)
-
-					// Check for comma separator
-					if p.tokenIndex < len(p.tokens) &&
-						p.tokens[p.tokenIndex].Type == TOKEN_PUNCTUATION &&
-						p.tokens[p.tokenIndex].Value == "," {
-						p.tokenIndex++ // Skip comma
-						continue
-					}
-
-					// No comma, so end of argument list
-					break
-				}
-			}
-
-			// Expect closing parenthesis
-			if p.tokenIndex >= len(p.tokens) ||
-				p.tokens[p.tokenIndex].Type != TOKEN_PUNCTUATION ||
-				p.tokens[p.tokenIndex].Value != ")" {
-				return nil, fmt.Errorf("expected closing parenthesis after filter arguments at line %d", line)
-			}
-			p.tokenIndex++ // Skip closing parenthesis
-		}
-
-		// Create a new FilterNode
-		node = &FilterNode{
-			ExpressionNode: ExpressionNode{
-				exprType: ExprFilter,
-				line:     line,
-			},
-			node:   node,
-			filter: filterName,
-			args:   args,
-		}
-	}
-
-	return node, nil
+		p.tokens[p.tokenIndex].Value == value
 }
 
-// Operator precedence levels (higher number = higher precedence)
+// isOperatorToken reports whether the current token is the operator value
+func (p *Parser) isOperatorToken(value string) bool {
+	return p.tokenIndex < len(p.tokens) &&
+		p.tokens[p.tokenIndex].Type == TOKEN_OPERATOR &&
+		p.tokens[p.tokenIndex].Value == value
+}
+
+// expectPunct consumes the punctuation value or returns an error
+func (p *Parser) expectPunct(value, context string, line int) error {
+	if !p.isPunct(value) {
+		return fmt.Errorf("expected '%s' %s at line %d, found %s", value, context, line, p.describeToken())
+	}
+	p.tokenIndex++
+	return nil
+}
+
+// Operator precedence levels (higher number = higher precedence), as in Twig
 const (
-	PREC_LOWEST  = 0
-	PREC_OR      = 1 // or, ||
-	PREC_AND     = 2 // and, &&
-	PREC_COMPARE = 3 // ==, !=, <, >, <=, >=, in, not in, matches, starts with, ends with
-	PREC_SUM     = 4 // +, -
-	PREC_PRODUCT = 5 // *, /, %
-	PREC_POWER   = 6 // ^
-	PREC_PREFIX  = 7 // not, !, +, - (unary)
+	PREC_LOWEST   = 0
+	PREC_OR       = 10  // or, ||
+	PREC_AND      = 15  // and, &&
+	PREC_COMPARE  = 20  // ==, !=, <, >, <=, >=, in, not in, matches, starts with, ends with
+	PREC_RANGE    = 25  // ..
+	PREC_SUM      = 30  // +, -
+	PREC_CONCAT   = 40  // ~
+	PREC_NOT      = 50  // not (unary)
+	PREC_PRODUCT  = 60  // *, /, //, %
+	PREC_TEST     = 100 // is, is not
+	PREC_POWER    = 200 // **, ^
+	PREC_COALESCE = 300 // ??
+	PREC_PREFIX   = 500 // -, + (unary)
 )
 
-// Get operator precedence
+// getOperatorPrecedence returns the precedence of a binary operator, or -1
+// if operator is not one
 func getOperatorPrecedence(operator string) int {
 	switch operator {
 	case "or", "||":
 		return PREC_OR
 	case "and", "&&":
 		return PREC_AND
-	case "==", "!=", "<", ">", "<=", ">=", "in", "not in", "matches", "starts with", "ends with", "is", "is not":
+	case "==", "!=", "<", ">", "<=", ">=", "in", "not in", "matches", "starts with", "ends with":
 		return PREC_COMPARE
-	case "+", "-", "~":
+	case "..":
+		return PREC_RANGE
+	case "+", "-":
 		return PREC_SUM
-	case "*", "/", "%":
+	case "~":
+		return PREC_CONCAT
+	case "*", "/", "//", "%":
 		return PREC_PRODUCT
-	case "^":
+	case "is", "is not", "not defined":
+		return PREC_TEST
+	case "**", "^":
 		return PREC_POWER
-	default:
-		return PREC_LOWEST
+	case "??":
+		return PREC_COALESCE
 	}
+	return -1
 }
 
-// Parse binary expressions (a + b, a and b, a in b, etc.)
-func (p *Parser) parseBinaryExpression(left Node) (Node, error) {
-	token := p.tokens[p.tokenIndex]
-	operator := token.Value
-	line := token.Line
+// peekBinaryOperator returns the binary operator at the current token and
+// the number of tokens it spans, or "" if the expression ends here
+func (p *Parser) peekBinaryOperator() (string, int) {
+	if p.tokenIndex >= len(p.tokens) {
+		return "", 0
+	}
+	tok := p.tokens[p.tokenIndex]
 
-	// Special handling for "not defined" pattern
-	// This is the common pattern used in Twig: {% if variable not defined %}
-	if operator == "not" && p.tokenIndex+1 < len(p.tokens) &&
-		p.tokens[p.tokenIndex+1].Type == TOKEN_NAME &&
-		p.tokens[p.tokenIndex+1].Value == "defined" {
-
-		// Next token should be "defined"
-		p.tokenIndex += 2 // Skip both "not" and "defined"
-
-		// Create a TestNode with "defined" test
-		testNode := &TestNode{
-			ExpressionNode: ExpressionNode{
-				exprType: ExprTest,
-				line:     line,
-			},
-			node: left,
-			test: "defined",
-			args: []Node{},
+	switch tok.Type {
+	case TOKEN_OPERATOR:
+		if getOperatorPrecedence(tok.Value) >= 0 {
+			return tok.Value, 1
 		}
 
-		// Then wrap it in a unary "not" node
-		return &UnaryNode{
-			ExpressionNode: ExpressionNode{
-				exprType: ExprUnary,
-				line:     line,
-			},
-			operator: "not",
-			node:     testNode,
-		}, nil
-	}
-
-	// Process multi-word operators
-	if token.Type == TOKEN_NAME {
-		// Handle 'not in' operator
-		if token.Value == "not" && p.tokenIndex+1 < len(p.tokens) &&
-			p.tokens[p.tokenIndex+1].Type == TOKEN_NAME &&
-			p.tokens[p.tokenIndex+1].Value == "in" {
-			operator = "not in"
-			p.tokenIndex += 2 // Skip both 'not' and 'in'
-		} else if token.Value == "is" && p.tokenIndex+1 < len(p.tokens) &&
-			p.tokens[p.tokenIndex+1].Type == TOKEN_NAME &&
-			p.tokens[p.tokenIndex+1].Value == "not" {
-			// Handle 'is not' operator
-			operator = "is not"
-			p.tokenIndex += 2 // Skip both 'is' and 'not'
-		} else if token.Value == "starts" && p.tokenIndex+1 < len(p.tokens) &&
-			p.tokens[p.tokenIndex+1].Type == TOKEN_NAME &&
-			p.tokens[p.tokenIndex+1].Value == "with" {
-			// Handle 'starts with' operator
-			operator = "starts with"
-			p.tokenIndex += 2 // Skip both 'starts' and 'with'
-		} else if token.Value == "ends" && p.tokenIndex+1 < len(p.tokens) &&
-			p.tokens[p.tokenIndex+1].Type == TOKEN_NAME &&
-			p.tokens[p.tokenIndex+1].Value == "with" {
-			// Handle 'ends with' operator
-			operator = "ends with"
-			p.tokenIndex += 2 // Skip both 'ends' and 'with'
-		} else {
-			// Single word operators like 'is', 'and', 'or', 'in', 'matches'
-			p.tokenIndex++ // Skip the operator token
+	case TOKEN_NAME:
+		next := ""
+		if p.tokenIndex+1 < len(p.tokens) && p.tokens[p.tokenIndex+1].Type == TOKEN_NAME {
+			next = p.tokens[p.tokenIndex+1].Value
 		}
-	} else {
-		// Regular operators like +, -, *, /, etc.
-		p.tokenIndex++ // Skip the operator token
-	}
-
-	// Handle 'is' followed by a test
-	if operator == "is" || operator == "is not" {
-		// Check if this is a test
-		if p.tokenIndex < len(p.tokens) && p.tokens[p.tokenIndex].Type == TOKEN_NAME {
-			testName := p.tokens[p.tokenIndex].Value
-			p.tokenIndex++ // Skip the test name
-
-			// Parse test arguments if any
-			var args []Node
-
-			// If there's an opening parenthesis, parse arguments
-			if p.tokenIndex < len(p.tokens) &&
-				p.tokens[p.tokenIndex].Type == TOKEN_PUNCTUATION &&
-				p.tokens[p.tokenIndex].Value == "(" {
-
-				p.tokenIndex++ // Skip opening parenthesis
-
-				// Parse arguments
-				if p.tokenIndex < len(p.tokens) &&
-					!(p.tokens[p.tokenIndex].Type == TOKEN_PUNCTUATION &&
-						p.tokens[p.tokenIndex].Value == ")") {
-
-					for {
-						// Parse each argument expression
-						argExpr, err := p.parseExpression()
-						if err != nil {
-							return nil, err
-						}
-						args = append(args, argExpr)
-
-						// Check for comma separator
-						if p.tokenIndex < len(p.tokens) &&
-							p.tokens[p.tokenIndex].Type == TOKEN_PUNCTUATION &&
-							p.tokens[p.tokenIndex].Value == "," {
-							p.tokenIndex++ // Skip comma
-							continue
-						}
-
-						// No comma, so end of argument list
-						break
-					}
-				}
-
-				// Expect closing parenthesis
-				if p.tokenIndex >= len(p.tokens) ||
-					p.tokens[p.tokenIndex].Type != TOKEN_PUNCTUATION ||
-					p.tokens[p.tokenIndex].Value != ")" {
-					return nil, fmt.Errorf("expected closing parenthesis after test arguments at line %d", line)
-				}
-				p.tokenIndex++ // Skip closing parenthesis
+		switch tok.Value {
+		case "and", "or", "in", "matches":
+			return tok.Value, 1
+		case "is":
+			if next == "not" {
+				return "is not", 2
 			}
-
-			// Create the test node
-			test := &TestNode{
-				ExpressionNode: ExpressionNode{
-					exprType: ExprTest,
-					line:     line,
-				},
-				node: left,
-				test: testName,
-				args: args,
+			return "is", 1
+		case "not":
+			switch next {
+			case "in":
+				return "not in", 2
+			case "defined":
+				return "not defined", 2
 			}
-
-			// If it's a negated test (is not), create a unary 'not' node
-			if operator == "is not" {
-				return &UnaryNode{
-					ExpressionNode: ExpressionNode{
-						exprType: ExprUnary,
-						line:     line,
-					},
-					operator: "not",
-					node:     test,
-				}, nil
+		case "starts":
+			if next == "with" {
+				return "starts with", 2
 			}
-
-			return test, nil
+		case "ends":
+			if next == "with" {
+				return "ends with", 2
+			}
 		}
 	}
 
-	// If we get here, we have a regular binary operator
+	return "", 0
+}
 
-	// Get precedence of current operator
-	precedence := getOperatorPrecedence(operator)
+// parseExpression parses a full expression, including the ternary operators
+func (p *Parser) parseExpression() (Node, error) {
+	start := p.tokenIndex
 
-	// Parse the right side expression
-	right, err := p.parseSimpleExpression()
+	expr, err := p.parseBinary(PREC_LOWEST)
 	if err != nil {
 		return nil, err
 	}
 
-	// Create the current binary node
-	binaryNode := NewBinaryNode(operator, left, right, line)
+	if p.isPunct("?") {
+		return p.parseConditionalExpression(expr)
+	}
 
-	// Check for another binary operator
-	if p.tokenIndex < len(p.tokens) &&
-		(p.tokens[p.tokenIndex].Type == TOKEN_OPERATOR ||
-			(p.tokens[p.tokenIndex].Type == TOKEN_NAME &&
-				(p.tokens[p.tokenIndex].Value == "and" ||
-					p.tokens[p.tokenIndex].Value == "or" ||
-					p.tokens[p.tokenIndex].Value == "in" ||
-					p.tokens[p.tokenIndex].Value == "not" ||
-					p.tokens[p.tokenIndex].Value == "is" ||
-					p.tokens[p.tokenIndex].Value == "matches" ||
-					p.tokens[p.tokenIndex].Value == "starts" ||
-					p.tokens[p.tokenIndex].Value == "ends"))) {
+	// a ?: b is a ? a : b; the condition is parsed again so that the
+	// node tree stays a tree
+	if p.isOperatorToken("?:") {
+		line := p.tokens[p.tokenIndex].Line
+		end := p.tokenIndex
+		p.tokenIndex = start
+		trueExpr, err := p.parseBinary(PREC_LOWEST)
+		if err != nil {
+			return nil, err
+		}
+		p.tokenIndex = end + 1
 
-		// Get the next operator and its precedence
-		nextOperator := p.tokens[p.tokenIndex].Value
-		if p.tokens[p.tokenIndex].Type == TOKEN_NAME {
-			// Handle multi-word operators
-			if nextOperator == "not" && p.tokenIndex+1 < len(p.tokens) &&
-				p.tokens[p.tokenIndex+1].Type == TOKEN_NAME &&
-				p.tokens[p.tokenIndex+1].Value == "in" {
-				nextOperator = "not in"
-			} else if nextOperator == "is" && p.tokenIndex+1 < len(p.tokens) &&
-				p.tokens[p.tokenIndex+1].Type == TOKEN_NAME &&
-				p.tokens[p.tokenIndex+1].Value == "not" {
-				nextOperator = "is not"
-			} else if nextOperator == "starts" && p.tokenIndex+1 < len(p.tokens) &&
-				p.tokens[p.tokenIndex+1].Type == TOKEN_NAME &&
-				p.tokens[p.tokenIndex+1].Value == "with" {
-				nextOperator = "starts with"
-			} else if nextOperator == "ends" && p.tokenIndex+1 < len(p.tokens) &&
-				p.tokens[p.tokenIndex+1].Type == TOKEN_NAME &&
-				p.tokens[p.tokenIndex+1].Value == "with" {
-				nextOperator = "ends with"
-			}
+		falseExpr, err := p.parseExpression()
+		if err != nil {
+			return nil, err
+		}
+		return NewConditionalNode(expr, trueExpr, falseExpr, line), nil
+	}
+
+	return expr, nil
+}
+
+// Parse ternary conditional expression (condition ? true_expr : false_expr);
+// without ": false_expr" the false value is an empty string
+func (p *Parser) parseConditionalExpression(condition Node) (Node, error) {
+	line := p.tokens[p.tokenIndex].Line
+
+	// Skip the "?" token
+	p.tokenIndex++
+
+	trueExpr, err := p.parseExpression()
+	if err != nil {
+		return nil, err
+	}
+
+	var falseExpr Node
+	if p.isPunct(":") {
+		p.tokenIndex++
+		falseExpr, err = p.parseExpression()
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		falseExpr = NewLiteralNode("", line)
+	}
+
+	return NewConditionalNode(condition, trueExpr, falseExpr, line), nil
+}
+
+// parseBinary parses binary operations whose operators have at least
+// minPrec precedence (precedence climbing)
+func (p *Parser) parseBinary(minPrec int) (Node, error) {
+	left, err := p.parseUnary()
+	if err != nil {
+		return nil, err
+	}
+
+	for {
+		op, width := p.peekBinaryOperator()
+		if op == "" {
+			return left, nil
+		}
+		prec := getOperatorPrecedence(op)
+		if prec < minPrec {
+			return left, nil
 		}
 
-		nextPrecedence := getOperatorPrecedence(nextOperator)
+		line := p.tokens[p.tokenIndex].Line
+		p.tokenIndex += width
 
-		// If the next operator has higher precedence, we need to parse it first
-		if nextPrecedence > precedence {
-			// Replace the right side with a binary expression
-			newRight, err := p.parseBinaryExpression(right)
+		switch op {
+		case "is", "is not", "not defined":
+			left, err = p.parseTest(left, op, line)
 			if err != nil {
 				return nil, err
 			}
+			continue
+		}
 
-			// Update the binary node with the new right side
-			binaryNode = NewBinaryNode(operator, left, newRight, line)
+		// Right associative operators bind their right side at the same level
+		nextMin := prec + 1
+		if op == "**" || op == "^" || op == "??" {
+			nextMin = prec
+		}
+
+		right, err := p.parseBinary(nextMin)
+		if err != nil {
+			return nil, err
+		}
+
+		left = NewBinaryNode(op, left, right, line)
+	}
+}
+
+// parseTest parses the test after "is", "is not" or "not defined"
+func (p *Parser) parseTest(node Node, op string, line int) (Node, error) {
+	test := "defined"
+	var args []Node
+
+	if op != "not defined" {
+		if p.tokenIndex >= len(p.tokens) || p.tokens[p.tokenIndex].Type != TOKEN_NAME {
+			return nil, fmt.Errorf("expected test name after '%s' at line %d, found %s", op, line, p.describeToken())
+		}
+		test = p.tokens[p.tokenIndex].Value
+		p.tokenIndex++
+
+		// Two word tests
+		if p.tokenIndex < len(p.tokens) && p.tokens[p.tokenIndex].Type == TOKEN_NAME {
+			switch {
+			case test == "divisible" && p.tokens[p.tokenIndex].Value == "by":
+				test = "divisible_by"
+				p.tokenIndex++
+			case test == "same" && p.tokens[p.tokenIndex].Value == "as":
+				test = "same_as"
+				p.tokenIndex++
+			}
+		}
+
+		if p.isPunct("(") {
+			var err error
+			args, err = p.parseArguments("test arguments", line)
+			if err != nil {
+				return nil, err
+			}
 		}
 	}
 
-	// Check for ternary operator after parsing the binary expression
-	if p.tokenIndex < len(p.tokens) &&
-		p.tokens[p.tokenIndex].Type == TOKEN_PUNCTUATION &&
-		p.tokens[p.tokenIndex].Value == "?" {
-		// This is a conditional expression, use the binary node as the condition
-		return p.parseConditionalExpression(binaryNode)
+	var result Node = NewTestNode(node, test, args, line)
+	if op != "is" {
+		result = NewUnaryNode("not", result, line)
 	}
-
-	return binaryNode, nil
+	return result, nil
 }
 
-// parseEndTag handles closing tags like endif, endfor, endblock, etc.
-// These tags should only be encountered inside their respective block parsing methods,
-// so if we reach here directly, it's an error.
-func (p *Parser) parseEndTag(parser *Parser) (Node, error) {
-	// Get the line number and tag name
-	tagLine := parser.tokens[parser.tokenIndex-2].Line
-	tagName := parser.tokens[parser.tokenIndex-1].Value
+// parseUnary parses a unary operation or a primary expression with its
+// postfix operations
+func (p *Parser) parseUnary() (Node, error) {
+	if p.tokenIndex >= len(p.tokens) {
+		return nil, fmt.Errorf("unexpected end of template")
+	}
 
-	return nil, fmt.Errorf("unexpected '%s' tag at line %d", tagName, tagLine)
+	token := p.tokens[p.tokenIndex]
+	if (token.Type == TOKEN_NAME && token.Value == "not") ||
+		(token.Type == TOKEN_OPERATOR && (token.Value == "-" || token.Value == "+")) {
+		p.tokenIndex++
+
+		prec := PREC_PREFIX
+		if token.Value == "not" {
+			prec = PREC_NOT
+		}
+
+		operand, err := p.parseBinary(prec)
+		if err != nil {
+			return nil, err
+		}
+		return NewUnaryNode(token.Value, operand, token.Line), nil
+	}
+
+	primary, err := p.parsePrimary()
+	if err != nil {
+		return nil, err
+	}
+	return p.parsePostfix(primary)
+}
+
+// parsePrimary parses a literal, variable, function call, array, hash or
+// parenthesized expression
+func (p *Parser) parsePrimary() (Node, error) {
+	token := p.tokens[p.tokenIndex]
+
+	switch token.Type {
+	case TOKEN_STRING:
+		p.tokenIndex++
+		return NewLiteralNode(processEscapeSequences(token.Value), token.Line), nil
+
+	case TOKEN_NUMBER:
+		p.tokenIndex++
+		if strings.IndexByte(token.Value, '.') == -1 {
+			if val, err := strconv.Atoi(token.Value); err == nil {
+				return NewLiteralNode(val, token.Line), nil
+			}
+		}
+		val, err := strconv.ParseFloat(token.Value, 64)
+		if err != nil {
+			return nil, fmt.Errorf("invalid number %q at line %d", token.Value, token.Line)
+		}
+		return NewLiteralNode(val, token.Line), nil
+
+	case TOKEN_NAME:
+		p.tokenIndex++
+
+		switch token.Value {
+		case "true", "TRUE":
+			return NewLiteralNode(true, token.Line), nil
+		case "false", "FALSE":
+			return NewLiteralNode(false, token.Line), nil
+		case "null", "NULL", "nil", "none", "NONE":
+			return NewLiteralNode(nil, token.Line), nil
+		}
+
+		// Function call
+		if p.isPunct("(") {
+			args, err := p.parseArguments("function arguments", token.Line)
+			if err != nil {
+				return nil, err
+			}
+			fn := NewFunctionNode(token.Value, args, token.Line)
+			fn.moduleExpr = nil
+			return fn, nil
+		}
+
+		return NewVariableNode(token.Value, token.Line), nil
+
+	case TOKEN_PUNCTUATION:
+		switch token.Value {
+		case "[":
+			return p.parseArrayExpression()
+		case "{":
+			return p.parseMapExpression()
+		case "(":
+			p.tokenIndex++
+			expr, err := p.parseExpression()
+			if err != nil {
+				return nil, err
+			}
+			if err := p.expectPunct(")", "to close parenthesis", token.Line); err != nil {
+				return nil, err
+			}
+			return expr, nil
+		}
+	}
+
+	return nil, fmt.Errorf("unexpected %s in expression at line %d", p.describeToken(), token.Line)
+}
+
+// parsePostfix parses attribute access, method calls, subscripts and
+// filters that follow an expression
+func (p *Parser) parsePostfix(node Node) (Node, error) {
+	for p.tokenIndex < len(p.tokens) && p.tokens[p.tokenIndex].Type == TOKEN_PUNCTUATION {
+		token := p.tokens[p.tokenIndex]
+
+		switch token.Value {
+		case ".":
+			if lit, ok := node.(*LiteralNode); ok {
+				switch lit.value.(type) {
+				case int, float64:
+					return nil, fmt.Errorf("a number has no attributes at line %d", token.Line)
+				}
+			}
+			p.tokenIndex++
+			if p.tokenIndex >= len(p.tokens) || p.tokens[p.tokenIndex].Type != TOKEN_NAME {
+				return nil, fmt.Errorf("expected attribute name at line %d, found %s", token.Line, p.describeToken())
+			}
+			attr := p.tokens[p.tokenIndex]
+			p.tokenIndex++
+
+			if p.isPunct("(") {
+				// Method call like module.method()
+				args, err := p.parseArguments("method arguments", token.Line)
+				if err != nil {
+					return nil, err
+				}
+				fn := NewFunctionNode(attr.Value, args, token.Line)
+				fn.moduleExpr = node
+				node = fn
+			} else {
+				node = NewGetAttrNode(node, NewLiteralNode(attr.Value, attr.Line), token.Line)
+			}
+
+		case "[":
+			p.tokenIndex++
+			index, err := p.parseExpression()
+			if err != nil {
+				return nil, err
+			}
+			if err := p.expectPunct("]", "after array index", token.Line); err != nil {
+				return nil, err
+			}
+			node = NewGetItemNode(node, index, token.Line)
+
+		case "|":
+			p.tokenIndex++
+			if p.tokenIndex >= len(p.tokens) || p.tokens[p.tokenIndex].Type != TOKEN_NAME {
+				return nil, fmt.Errorf("expected filter name at line %d, found %s", token.Line, p.describeToken())
+			}
+			filterName := p.tokens[p.tokenIndex].Value
+			p.tokenIndex++
+
+			var args []Node
+			if p.isPunct("(") {
+				var err error
+				args, err = p.parseArguments("filter arguments", token.Line)
+				if err != nil {
+					return nil, err
+				}
+			}
+			node = NewFilterNode(node, filterName, args, token.Line)
+
+		default:
+			return node, nil
+		}
+	}
+
+	return node, nil
+}
+
+// parseArguments parses a parenthesized, comma separated argument list
+func (p *Parser) parseArguments(what string, line int) ([]Node, error) {
+	p.tokenIndex++ // Skip "("
+
+	var args []Node
+	for !p.isPunct(")") {
+		arg, err := p.parseExpression()
+		if err != nil {
+			return nil, err
+		}
+		args = append(args, arg)
+
+		if !p.isPunct(",") {
+			break
+		}
+		p.tokenIndex++
+	}
+
+	if err := p.expectPunct(")", "after "+what, line); err != nil {
+		return nil, err
+	}
+	return args, nil
+}
+
+// Parse array expression [item1, item2, ...]
+func (p *Parser) parseArrayExpression() (Node, error) {
+	line := p.tokens[p.tokenIndex].Line
+	p.tokenIndex++ // Skip "["
+
+	var items []Node
+	for !p.isPunct("]") {
+		item, err := p.parseExpression()
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, item)
+
+		if !p.isPunct(",") {
+			break
+		}
+		p.tokenIndex++
+	}
+
+	if err := p.expectPunct("]", "after array items", line); err != nil {
+		return nil, err
+	}
+
+	return NewArrayNode(items, line), nil
+}
+
+// parseMapExpression parses a hash/map literal expression, like {'key': value}.
+// A bare name as key is a string, as in Twig: {key: value}.
+func (p *Parser) parseMapExpression() (Node, error) {
+	line := p.tokens[p.tokenIndex].Line
+	p.tokenIndex++ // Skip "{"
+
+	items := make(map[Node]Node)
+	for !p.isPunct("}") {
+		var key Node
+		if p.tokenIndex+1 < len(p.tokens) &&
+			p.tokens[p.tokenIndex].Type == TOKEN_NAME &&
+			p.tokens[p.tokenIndex+1].Type == TOKEN_PUNCTUATION &&
+			p.tokens[p.tokenIndex+1].Value == ":" {
+			key = NewLiteralNode(p.tokens[p.tokenIndex].Value, p.tokens[p.tokenIndex].Line)
+			p.tokenIndex++
+		} else {
+			var err error
+			key, err = p.parseExpression()
+			if err != nil {
+				return nil, err
+			}
+		}
+
+		if err := p.expectPunct(":", "after hash key", line); err != nil {
+			return nil, err
+		}
+
+		value, err := p.parseExpression()
+		if err != nil {
+			return nil, err
+		}
+		items[key] = value
+
+		if !p.isPunct(",") {
+			break
+		}
+		p.tokenIndex++
+	}
+
+	if err := p.expectPunct("}", "after hash items", line); err != nil {
+		return nil, err
+	}
+
+	return NewHashNode(items, line), nil
 }
 
 // parseSpaceless parses a spaceless block
@@ -1200,7 +789,7 @@ func (p *Parser) parseSpaceless(parser *Parser) (Node, error) {
 	}
 
 	// Expect endspaceless tag
-	if parser.tokenIndex >= len(parser.tokens) || parser.tokens[parser.tokenIndex].Type != TOKEN_BLOCK_START {
+	if parser.tokenIndex >= len(parser.tokens) || !isBlockStartToken(parser.tokens[parser.tokenIndex].Type) {
 		return nil, fmt.Errorf("expected endspaceless tag at line %d", spacelessLine)
 	}
 	parser.tokenIndex++
@@ -1224,11 +813,13 @@ func (p *Parser) parseSpaceless(parser *Parser) (Node, error) {
 	return NewSpacelessNode(spacelessBody, spacelessLine), nil
 }
 
-// HtmlPreservingTokenize is for testing - uses the optimized tokenizer
+// HtmlPreservingTokenize tokenizes the parser's source and returns a copy
+// of the tokens
 func (p *Parser) HtmlPreservingTokenize() ([]Token, error) {
 	tokenizer := GetTokenizer(p.source, 0)
 	defer ReleaseTokenizer(tokenizer)
-	return tokenizer.TokenizeHtmlPreserving()
+	tokens, err := tokenizer.TokenizeHtmlPreserving()
+	return append([]Token(nil), tokens...), err
 }
 
 // SetSource sets the source for parsing - used for testing
