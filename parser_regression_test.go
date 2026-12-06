@@ -139,7 +139,8 @@ func TestParserExpressions(t *testing.T) {
 		{`{{ 1e3 }} {{ 1_000 + 1 }} {{ 2.5E-1 }} {{ 1_0.5 }}`, "1000 1001 0.25 10.5"},
 		{`{{ (1..3)|join }}{{ arr.1 }}`, "1232"},
 		// Tags with no effect
-		{`a{% flush %}b{% deprecated 'gone' package 'x' version '1' %}c{% types {x: 'int', y?: 'string'} %}d`, "abcd"},
+		{`a{% flush %}b{% deprecated 'gone' package='x' version='1' %}c{% types {x: 'int', y?: 'string'} %}d`, "abcd"},
+		{`a{% deprecated 'gone' ~ s %}b{% types x: 'int', y ?: 'string', %}c{% types {} %}d`, "abcd"},
 	}
 	for _, c := range cases {
 		if got := renderString(t, c.tpl, ctx); got != c.want {
@@ -468,6 +469,18 @@ func TestInheritanceParseErrors(t *testing.T) {
 		"a{%- endfor -%}b":                          `unexpected "endfor" tag at line 1`,
 		"{% if 1 %}a{% endif %}{% else %}":          `unexpected "else" tag`,
 		"{% block a %}{% endblock %}{% endblock %}": `unexpected "endblock" tag`,
+		// The arguments of flush, deprecated and types, as Twig
+		"{% flush 1 %}":                    "expected block end after flush",
+		"{% deprecated %}":                 "",
+		"{% deprecated 'x' package 'y' %}": "expected '=' after package",
+		"{% deprecated 'x' since='1' %}":   `unknown "since" option of deprecated`,
+		"{% deprecated 'x' 1 %}":           "expected block end after deprecated",
+		"{% types 1 %}":                    "expected a variable name in types",
+		"{% types {x: 1} %}":               "expected a type string in types",
+		"{% types {'x': 'int'} %}":         "expected a variable name in types",
+		"{% types {x: 'int' %}":            "expected '}' closing types",
+		"{% types {x: 'int' y: 'int'} %}":  "expected ',' between types",
+		"{% types {x: 'int'} 1 %}":         "expected block end after types",
 	} {
 		_, err := New().ParseTemplate(src)
 		if err == nil || !strings.Contains(err.Error(), want) {

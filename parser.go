@@ -143,9 +143,9 @@ func init() {
 		"sandbox":    (*Parser).parseSandbox,
 		// Tags with no effect here: output is not buffered per tag,
 		// deprecations are not reported, types are for static analysis
-		"flush":      (*Parser).parseIgnored,
-		"deprecated": (*Parser).parseIgnored,
-		"types":      (*Parser).parseIgnored,
+		"flush":      (*Parser).parseFlush,
+		"deprecated": (*Parser).parseDeprecated,
+		"types":      (*Parser).parseTypes,
 	}
 }
 
@@ -1165,17 +1165,93 @@ func (p *Parser) parseArraySpread(line int) (Node, error) {
 	return joinSpread(spread, NewArrayNode(items, line), len(items) > 0, nil, line), nil
 }
 
-// parseIgnored parses a tag that renders nothing, skipping its arguments
-func (p *Parser) parseIgnored(parser *Parser) (Node, error) {
+// parseFlush parses {% flush %}, which takes no arguments
+func (p *Parser) parseFlush(parser *Parser) (Node, error) {
 	line := parser.tokens[parser.tokenIndex-2].Line
-	for parser.tokenIndex < len(parser.tokens) && !isBlockEndToken(parser.tokens[parser.tokenIndex].Type) {
+	if err := parser.expectBlockEnd("flush", line); err != nil {
+		return nil, err
+	}
+	return NewTextNode("", line), nil
+}
+
+// parseDeprecated parses {% deprecated message package='x' version='1' %}.
+// The deprecation is not reported, but as in Twig the message is evaluated.
+func (p *Parser) parseDeprecated(parser *Parser) (Node, error) {
+	line := parser.tokens[parser.tokenIndex-2].Line
+	message, err := parser.parseExpression()
+	if err != nil {
+		return nil, err
+	}
+	for parser.tokenIndex < len(parser.tokens) && parser.tokens[parser.tokenIndex].Type == TOKEN_NAME {
+		option := parser.tokens[parser.tokenIndex].Value
+		if option != "package" && option != "version" {
+			return nil, fmt.Errorf("unknown %q option of deprecated at line %d", option, line)
+		}
+		parser.tokenIndex++
+		if !parser.isOperatorToken("=") {
+			return nil, fmt.Errorf("expected '=' after %s at line %d, found %s", option, line, parser.describeToken())
+		}
+		parser.tokenIndex++
+		if _, err := parser.parseExpression(); err != nil {
+			return nil, err
+		}
+	}
+	if err := parser.expectBlockEnd("deprecated", line); err != nil {
+		return nil, err
+	}
+	return NewDoNode(message, line), nil
+}
+
+// parseTypes parses {% types {name: 'type', optional?: 'type'} %}, for
+// static analysis only: the braces are optional and a type is a string
+func (p *Parser) parseTypes(parser *Parser) (Node, error) {
+	line := parser.tokens[parser.tokenIndex-2].Line
+	enclosed := parser.isPunct("{")
+	if enclosed {
 		parser.tokenIndex++
 	}
-	if parser.tokenIndex >= len(parser.tokens) {
-		return nil, fmt.Errorf("unclosed tag at line %d", line)
+	for first := true; !parser.isPunct("}") && !parser.atBlockEnd(); first = false {
+		if !first {
+			if err := parser.expectPunct(",", "between types", line); err != nil {
+				return nil, err
+			}
+			if parser.isPunct("}") || parser.atBlockEnd() {
+				break
+			}
+		}
+		if parser.tokenIndex >= len(parser.tokens) || parser.tokens[parser.tokenIndex].Type != TOKEN_NAME {
+			return nil, fmt.Errorf("expected a variable name in types at line %d, found %s", line, parser.describeToken())
+		}
+		parser.tokenIndex++
+		if parser.isOperatorToken("?:") {
+			parser.tokenIndex++
+		} else {
+			if parser.isOperatorToken("?") {
+				parser.tokenIndex++
+			}
+			if err := parser.expectPunct(":", "after a variable name in types", line); err != nil {
+				return nil, err
+			}
+		}
+		if parser.tokenIndex >= len(parser.tokens) || parser.tokens[parser.tokenIndex].Type != TOKEN_STRING {
+			return nil, fmt.Errorf("expected a type string in types at line %d, found %s", line, parser.describeToken())
+		}
+		parser.tokenIndex++
 	}
-	parser.tokenIndex++
+	if enclosed {
+		if err := parser.expectPunct("}", "closing types", line); err != nil {
+			return nil, err
+		}
+	}
+	if err := parser.expectBlockEnd("types", line); err != nil {
+		return nil, err
+	}
 	return NewTextNode("", line), nil
+}
+
+// atBlockEnd reports whether the current token is the %} ending a tag
+func (p *Parser) atBlockEnd() bool {
+	return p.tokenIndex < len(p.tokens) && isBlockEndToken(p.tokens[p.tokenIndex].Type)
 }
 
 // joinSpread joins the literal items before a ...value in an array or hash
