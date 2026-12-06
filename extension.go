@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // FilterFunc is a function that can be used as a filter
@@ -267,7 +268,57 @@ func (e *CoreExtension) filterDefault(value interface{}, args ...interface{}) (i
 
 func (e *CoreExtension) filterEscape(value interface{}, args ...interface{}) (interface{}, error) {
 	s := toString(value)
-	return escapeHTML(s), nil
+
+	strategy := "html"
+	if len(args) > 0 && args[0] != nil {
+		strategy = toString(args[0])
+	}
+
+	switch strategy {
+	case "html":
+		return escapeHTML(s), nil
+	case "html_attr", "js", "css":
+		return escapeASCIIOnly(s, strategy), nil
+	case "url":
+		return strings.ReplaceAll(url.QueryEscape(s), "+", "%20"), nil
+	}
+	return nil, fmt.Errorf("invalid escaping strategy %q (valid: html, js, css, url, html_attr)", strategy)
+}
+
+// escapeASCIIOnly escapes every character except ASCII letters and digits
+// (and, per strategy, a few safe punctuation characters) the way Twig's
+// html_attr, js and css strategies do.
+func escapeASCIIOnly(s, strategy string) string {
+	var b strings.Builder
+	b.Grow(len(s) * 2)
+	for _, r := range s {
+		if r < utf8.RuneSelf && (r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9') {
+			b.WriteRune(r)
+			continue
+		}
+		switch strategy {
+		case "html_attr":
+			if r == ',' || r == '.' || r == '-' || r == '_' {
+				b.WriteRune(r)
+			} else {
+				fmt.Fprintf(&b, "&#x%02X;", r)
+			}
+		case "js":
+			switch {
+			case r == ',' || r == '.' || r == '_':
+				b.WriteRune(r)
+			case r < 0x10000:
+				fmt.Fprintf(&b, "\\u%04X", r)
+			default:
+				// Outside the BMP: write a UTF-16 surrogate pair
+				r -= 0x10000
+				fmt.Fprintf(&b, "\\u%04X\\u%04X", 0xD800+(r>>10), 0xDC00+(r&0x3FF))
+			}
+		case "css":
+			fmt.Fprintf(&b, "\\%X ", r)
+		}
+	}
+	return b.String()
 }
 
 func (e *CoreExtension) filterUpper(value interface{}, args ...interface{}) (interface{}, error) {
@@ -288,13 +339,25 @@ func (e *CoreExtension) filterTrim(value interface{}, args ...interface{}) (inte
 		return strings.TrimSpace(s), nil
 	}
 
-	// Trim specific characters
-	if len(args) > 0 {
-		chars := toString(args[0])
-		return strings.Trim(s, chars), nil
+	// Characters to trim (default: whitespace, as PHP's trim) and side
+	chars := " \t\n\r\x00\x0B"
+	if args[0] != nil {
+		chars = toString(args[0])
+	}
+	side := "both"
+	if len(args) > 1 {
+		side = toString(args[1])
 	}
 
-	return s, nil
+	switch side {
+	case "left":
+		return strings.TrimLeft(s, chars), nil
+	case "right":
+		return strings.TrimRight(s, chars), nil
+	case "both":
+		return strings.Trim(s, chars), nil
+	}
+	return nil, fmt.Errorf("trim side must be \"left\", \"right\" or \"both\", got %q", side)
 }
 
 func (e *CoreExtension) filterRaw(value interface{}, args ...interface{}) (interface{}, error) {
@@ -307,31 +370,31 @@ func (e *CoreExtension) filterLength(value interface{}, args ...interface{}) (in
 }
 
 func (e *CoreExtension) filterJoin(value interface{}, args ...interface{}) (interface{}, error) {
-	delimiter := " "
-	if len(args) > 0 {
-		if d, ok := args[0].(string); ok {
-			delimiter = d
-		}
+	// Twig joins with an empty string by default
+	delimiter := ""
+	if len(args) > 0 && args[0] != nil {
+		delimiter = toString(args[0])
 	}
 
-	// Handle nil values gracefully
 	if value == nil {
 		return "", nil
 	}
 
-	// For slice-like types, convert to interface slice first if needed
-	v := reflect.ValueOf(value)
-	if v.Kind() == reflect.Slice || v.Kind() == reflect.Array {
-		// Create a proper slice for joining
-		newSlice := make([]interface{}, v.Len())
-		for i := 0; i < v.Len(); i++ {
-			if v.Index(i).CanInterface() {
-				newSlice[i] = v.Index(i).Interface()
-			} else {
-				newSlice[i] = ""
+	// join(", ", " and ") uses a different delimiter before the last item
+	if len(args) > 1 && args[1] != nil {
+		items := toSlice(value)
+		if len(items) > 1 {
+			var b strings.Builder
+			for i, item := range items {
+				if i == len(items)-1 {
+					b.WriteString(toString(args[1]))
+				} else if i > 0 {
+					b.WriteString(delimiter)
+				}
+				b.WriteString(toString(item))
 			}
+			return b.String(), nil
 		}
-		value = newSlice
 	}
 
 	return join(value, delimiter)
@@ -365,6 +428,24 @@ func (e *CoreExtension) filterSplit(value interface{}, args ...interface{}) (int
 
 	s := toString(value)
 
+	// An empty delimiter splits into chunks of limit characters (default 1)
+	if delimiter == "" {
+		size := limit
+		if size < 1 {
+			size = 1
+		}
+		runes := []rune(s)
+		parts := make([]string, 0, (len(runes)+size-1)/size)
+		for i := 0; i < len(runes); i += size {
+			end := i + size
+			if end > len(runes) {
+				end = len(runes)
+			}
+			parts = append(parts, string(runes[i:end]))
+		}
+		return parts, nil
+	}
+
 	// Handle multiple character delimiters (split on any character in the delimiter)
 	if len(delimiter) > 1 {
 		// Convert delimiter string to a regex character class
@@ -380,7 +461,6 @@ func (e *CoreExtension) filterSplit(value interface{}, args ...interface{}) (int
 		return re.Split(s, -1), nil
 	}
 
-	// Simple single character delimiter
 	if limit > 0 {
 		return strings.SplitN(s, delimiter, limit), nil
 	}
@@ -475,19 +555,37 @@ func (e *CoreExtension) filterDate(value interface{}, args ...interface{}) (inte
 		}
 	}
 
-	// Check for format string
-	format := "2006-01-02 15:04:05"
+	// Check for format string (PHP date() syntax)
+	format := "Y-m-d H:i:s"
 	if len(args) > 0 {
 		if f, ok := args[0].(string); ok {
-			// Convert PHP/Twig date format to Go date format
-			format = convertDateFormat(f)
+			format = f
 		}
 	}
 
-	return dt.Format(format), nil
+	return formatPHPDate(dt, format), nil
 }
 
 func (e *CoreExtension) filterUrlEncode(value interface{}, args ...interface{}) (interface{}, error) {
+	// A map becomes a query string, as Twig's url_encode does
+	if params, ok := value.(map[string]interface{}); ok {
+		keys := make([]string, 0, len(params))
+		for k := range params {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		var b strings.Builder
+		for i, k := range keys {
+			if i > 0 {
+				b.WriteByte('&')
+			}
+			b.WriteString(url.QueryEscape(k))
+			b.WriteByte('=')
+			b.WriteString(url.QueryEscape(toString(params[k])))
+		}
+		return b.String(), nil
+	}
+
 	s := toString(value)
 	return url.QueryEscape(s), nil
 }
@@ -495,6 +593,36 @@ func (e *CoreExtension) filterUrlEncode(value interface{}, args ...interface{}) 
 // Function implementations
 
 func (e *CoreExtension) functionRange(args ...interface{}) (interface{}, error) {
+	// range("a", "e"): a range of characters
+	if len(args) >= 2 {
+		from, ok1 := args[0].(string)
+		to, ok2 := args[1].(string)
+		if ok1 && ok2 && utf8.RuneCountInString(from) == 1 && utf8.RuneCountInString(to) == 1 {
+			_, errFrom := strconv.Atoi(from)
+			_, errTo := strconv.Atoi(to)
+			if errFrom != nil || errTo != nil {
+				step := 1
+				if len(args) > 2 {
+					s, err := toInt(args[2])
+					if err != nil {
+						return nil, err
+					}
+					step = s
+				}
+				a, _ := utf8.DecodeRuneInString(from)
+				b, _ := utf8.DecodeRuneInString(to)
+				ints, err := intRange(int(a), int(b), step)
+				if err != nil {
+					return nil, err
+				}
+				for i, c := range ints {
+					ints[i] = string(rune(c.(int)))
+				}
+				return ints, nil
+			}
+		}
+	}
+
 	// Handle different argument counts (1, 2, or 3 args)
 	var start, end, step int
 	var err error
@@ -537,33 +665,38 @@ func (e *CoreExtension) functionRange(args ...interface{}) (interface{}, error) 
 		return nil, errors.New("range function requires 1-3 arguments")
 	}
 
+	return intRange(start, end, step)
+}
+
+// intRange returns the integers from start to end inclusive, as PHP's
+// range: the sign of step is ignored and the range counts down when start
+// is greater than end.
+func intRange(start, end, step int) ([]interface{}, error) {
 	if step == 0 {
 		return nil, errors.New("step cannot be zero")
 	}
+	if step < 0 {
+		step = -step
+	}
 
-	// Create the result as a slice of interface{} values explicitly
-	// Ensure it's always []interface{} for consistent handling in for loops
-	result := make([]interface{}, 0)
-
-	// For compatibility with existing tests, keep the end index inclusive
-	if step > 0 {
-		// For positive step, include the end value (end is inclusive)
+	result := make([]interface{}, 0, abs(end-start)/step+1)
+	if start <= end {
 		for i := start; i <= end; i += step {
 			result = append(result, i)
 		}
 	} else {
-		// For negative step, include the end value (end is inclusive)
-		for i := start; i >= end; i += step {
+		for i := start; i >= end; i -= step {
 			result = append(result, i)
 		}
 	}
-
-	// Ensure we're returning a non-nil slice that can be used in loops
-	if len(result) == 0 {
-		return []interface{}{}, nil
-	}
-
 	return result, nil
+}
+
+func abs(n int) int {
+	if n < 0 {
+		return -n
+	}
+	return n
 }
 
 func (e *CoreExtension) functionDate(args ...interface{}) (interface{}, error) {
@@ -673,6 +806,7 @@ func (e *CoreExtension) functionRandom(args ...interface{}) (interface{}, error)
 }
 
 func (e *CoreExtension) functionMax(args ...interface{}) (interface{}, error) {
+	args = spreadSingleSlice(args)
 	if len(args) == 0 {
 		return nil, errors.New("max function requires at least one argument")
 	}
@@ -723,6 +857,7 @@ func (e *CoreExtension) functionMax(args ...interface{}) (interface{}, error) {
 }
 
 func (e *CoreExtension) functionMin(args ...interface{}) (interface{}, error) {
+	args = spreadSingleSlice(args)
 	if len(args) == 0 {
 		return nil, errors.New("min function requires at least one argument")
 	}
@@ -1046,6 +1181,8 @@ func (e *CoreExtension) operatorEndsWith(left, right interface{}) (interface{}, 
 
 // Helper functions
 
+// isEmptyValue implements Twig's empty test: null, false, an empty string
+// and an empty array or map are empty; numbers, including 0, are not.
 func isEmptyValue(v interface{}) bool {
 	if v == nil {
 		return true
@@ -1056,12 +1193,6 @@ func isEmptyValue(v interface{}) bool {
 		return value == ""
 	case bool:
 		return !value
-	case int, int8, int16, int32, int64:
-		return value == 0
-	case uint, uint8, uint16, uint32, uint64:
-		return value == 0
-	case float32, float64:
-		return value == 0
 	case []interface{}:
 		return len(value) == 0
 	case map[string]interface{}:
@@ -1075,17 +1206,12 @@ func isEmptyValue(v interface{}) bool {
 		return rv.Len() == 0
 	case reflect.Bool:
 		return !rv.Bool()
-	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-		return rv.Int() == 0
-	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-		return rv.Uint() == 0
-	case reflect.Float32, reflect.Float64:
-		return rv.Float() == 0
 	case reflect.String:
 		return rv.String() == ""
+	case reflect.Ptr, reflect.Interface:
+		return rv.IsNil()
 	}
 
-	// Default behavior for other types
 	return false
 }
 
@@ -1116,7 +1242,7 @@ func length(v interface{}) (int, error) {
 
 	switch value := v.(type) {
 	case string:
-		return len(value), nil
+		return utf8.RuneCountInString(value), nil
 	case []interface{}:
 		return len(value), nil
 	case map[string]interface{}:
@@ -1126,11 +1252,51 @@ func length(v interface{}) (int, error) {
 	// Use reflection for other types
 	rv := reflect.ValueOf(v)
 	switch rv.Kind() {
-	case reflect.Array, reflect.Slice, reflect.Map, reflect.String:
+	case reflect.String:
+		return utf8.RuneCountInString(rv.String()), nil
+	case reflect.Array, reflect.Slice, reflect.Map:
 		return rv.Len(), nil
 	}
 
 	return 0, fmt.Errorf("cannot get length of %T", v)
+}
+
+// spreadSingleSlice turns max([1, 2]) into max(1, 2)
+func spreadSingleSlice(args []interface{}) []interface{} {
+	if len(args) == 1 {
+		if items := toSlice(args[0]); items != nil {
+			return items
+		}
+	}
+	return args
+}
+
+// isNumber reports whether v is a number toFloat64 converts
+func isNumber(v interface{}) bool {
+	switch v.(type) {
+	case int, int64, float64, float32:
+		return true
+	}
+	return false
+}
+
+// toSlice returns the items of a slice or array, or nil for other values
+func toSlice(v interface{}) []interface{} {
+	switch s := v.(type) {
+	case []interface{}:
+		return s
+	case nil:
+		return nil
+	}
+	rv := reflect.ValueOf(v)
+	if rv.Kind() != reflect.Slice && rv.Kind() != reflect.Array {
+		return nil
+	}
+	items := make([]interface{}, rv.Len())
+	for i := range items {
+		items[i] = rv.Index(i).Interface()
+	}
+	return items
 }
 
 func join(v interface{}, delimiter string) (string, error) {
@@ -1294,42 +1460,147 @@ func toFloat64(v interface{}) (float64, error) {
 	return 0, fmt.Errorf("cannot convert %T to float64", v)
 }
 
-// Helper function to convert PHP/Twig date format to Go date format
-func convertDateFormat(format string) string {
-	replacements := map[string]string{
+// formatPHPDate formats t with a PHP date() format string, as Twig's date
+// filter does. A backslash makes the next character literal; characters
+// that are not format codes are copied as they are.
+func formatPHPDate(t time.Time, format string) string {
+	var b strings.Builder
+	b.Grow(len(format) * 2)
+
+	pad2 := func(n int) {
+		if n < 10 {
+			b.WriteByte('0')
+		}
+		b.WriteString(strconv.Itoa(n))
+	}
+
+	for i := 0; i < len(format); i++ {
+		c := format[i]
+		switch c {
+		case '\\':
+			if i+1 < len(format) {
+				i++
+				b.WriteByte(format[i])
+			}
 		// Day
-		"d": "02",     // Day of the month, 2 digits with leading zeros
-		"D": "Mon",    // A textual representation of a day, three letters
-		"j": "2",      // Day of the month without leading zeros
-		"l": "Monday", // A full textual representation of the day of the week
-
+		case 'd':
+			pad2(t.Day())
+		case 'D':
+			b.WriteString(t.Weekday().String()[:3])
+		case 'j':
+			b.WriteString(strconv.Itoa(t.Day()))
+		case 'l':
+			b.WriteString(t.Weekday().String())
+		case 'N':
+			wd := int(t.Weekday())
+			if wd == 0 {
+				wd = 7
+			}
+			b.WriteString(strconv.Itoa(wd))
+		case 'S':
+			b.WriteString(ordinalSuffix(t.Day()))
+		case 'w':
+			b.WriteString(strconv.Itoa(int(t.Weekday())))
+		case 'z':
+			b.WriteString(strconv.Itoa(t.YearDay() - 1))
+		// Week
+		case 'W':
+			_, week := t.ISOWeek()
+			pad2(week)
 		// Month
-		"F": "January", // A full textual representation of a month
-		"m": "01",      // Numeric representation of a month, with leading zeros
-		"M": "Jan",     // A short textual representation of a month, three letters
-		"n": "1",       // Numeric representation of a month, without leading zeros
-
+		case 'F':
+			b.WriteString(t.Month().String())
+		case 'm':
+			pad2(int(t.Month()))
+		case 'M':
+			b.WriteString(t.Month().String()[:3])
+		case 'n':
+			b.WriteString(strconv.Itoa(int(t.Month())))
+		case 't':
+			b.WriteString(strconv.Itoa(time.Date(t.Year(), t.Month()+1, 0, 0, 0, 0, 0, t.Location()).Day()))
 		// Year
-		"Y": "2006", // A full numeric representation of a year, 4 digits
-		"y": "06",   // A two digit representation of a year
-
+		case 'L':
+			y := t.Year()
+			if y%4 == 0 && (y%100 != 0 || y%400 == 0) {
+				b.WriteByte('1')
+			} else {
+				b.WriteByte('0')
+			}
+		case 'o':
+			year, _ := t.ISOWeek()
+			b.WriteString(strconv.Itoa(year))
+		case 'Y':
+			b.WriteString(t.Format("2006"))
+		case 'y':
+			b.WriteString(t.Format("06"))
 		// Time
-		"a": "pm", // Lowercase Ante meridiem and Post meridiem
-		"A": "PM", // Uppercase Ante meridiem and Post meridiem
-		"g": "3",  // 12-hour format of an hour without leading zeros
-		"G": "15", // 24-hour format of an hour without leading zeros
-		"h": "03", // 12-hour format of an hour with leading zeros
-		"H": "15", // 24-hour format of an hour with leading zeros
-		"i": "04", // Minutes with leading zeros
-		"s": "05", // Seconds with leading zeros
+		case 'a':
+			b.WriteString(t.Format("pm"))
+		case 'A':
+			b.WriteString(t.Format("PM"))
+		case 'g':
+			b.WriteString(t.Format("3"))
+		case 'G':
+			b.WriteString(strconv.Itoa(t.Hour()))
+		case 'h':
+			b.WriteString(t.Format("03"))
+		case 'H':
+			pad2(t.Hour())
+		case 'i':
+			pad2(t.Minute())
+		case 's':
+			pad2(t.Second())
+		case 'u':
+			b.WriteString(t.Format("000000"))
+		case 'v':
+			b.WriteString(t.Format("000"))
+		// Timezone
+		case 'e':
+			b.WriteString(t.Location().String())
+		case 'I':
+			if t.IsDST() {
+				b.WriteByte('1')
+			} else {
+				b.WriteByte('0')
+			}
+		case 'O':
+			b.WriteString(t.Format("-0700"))
+		case 'P':
+			b.WriteString(t.Format("-07:00"))
+		case 'T':
+			b.WriteString(t.Format("MST"))
+		case 'Z':
+			_, offset := t.Zone()
+			b.WriteString(strconv.Itoa(offset))
+		// Full date/time
+		case 'c':
+			b.WriteString(t.Format("2006-01-02T15:04:05-07:00"))
+		case 'r':
+			b.WriteString(t.Format("Mon, 02 Jan 2006 15:04:05 -0700"))
+		case 'U':
+			b.WriteString(strconv.FormatInt(t.Unix(), 10))
+		default:
+			b.WriteByte(c)
+		}
 	}
 
-	result := format
-	for phpFormat, goFormat := range replacements {
-		result = strings.ReplaceAll(result, phpFormat, goFormat)
-	}
+	return b.String()
+}
 
-	return result
+// ordinalSuffix returns the English ordinal suffix for a day of the month
+func ordinalSuffix(day int) string {
+	if day >= 11 && day <= 13 {
+		return "th"
+	}
+	switch day % 10 {
+	case 1:
+		return "st"
+	case 2:
+		return "nd"
+	case 3:
+		return "rd"
+	}
+	return "th"
 }
 
 // Additional filter implementations
@@ -1374,8 +1645,8 @@ func (e *CoreExtension) filterFirst(value interface{}, args ...interface{}) (int
 
 	switch v := value.(type) {
 	case string:
-		if len(v) > 0 {
-			return string(v[0]), nil
+		if _, size := utf8.DecodeRuneInString(v); size > 0 {
+			return v[:size], nil
 		}
 		return "", nil
 	case []interface{}:
@@ -1395,8 +1666,8 @@ func (e *CoreExtension) filterFirst(value interface{}, args ...interface{}) (int
 	switch rv.Kind() {
 	case reflect.String:
 		s := rv.String()
-		if len(s) > 0 {
-			return string(s[0]), nil
+		if _, size := utf8.DecodeRuneInString(s); size > 0 {
+			return s[:size], nil
 		}
 		return "", nil
 	case reflect.Array, reflect.Slice:
@@ -1421,8 +1692,8 @@ func (e *CoreExtension) filterLast(value interface{}, args ...interface{}) (inte
 
 	switch v := value.(type) {
 	case string:
-		if len(v) > 0 {
-			return string(v[len(v)-1]), nil
+		if _, size := utf8.DecodeLastRuneInString(v); size > 0 {
+			return v[len(v)-size:], nil
 		}
 		return "", nil
 	case []interface{}:
@@ -1437,8 +1708,8 @@ func (e *CoreExtension) filterLast(value interface{}, args ...interface{}) (inte
 	switch rv.Kind() {
 	case reflect.String:
 		s := rv.String()
-		if len(s) > 0 {
-			return string(s[len(s)-1]), nil
+		if _, size := utf8.DecodeLastRuneInString(s); size > 0 {
+			return s[len(s)-size:], nil
 		}
 		return "", nil
 	case reflect.Array, reflect.Slice:
@@ -1510,163 +1781,65 @@ func (e *CoreExtension) filterSlice(value interface{}, args ...interface{}) (int
 		return nil, err
 	}
 
-	// Default length is to the end
-	length := -1
-	if len(args) > 1 {
-		// Make sure we can convert the second argument to an integer
-		if args[1] != nil {
-			length, err = toInt(args[1])
-			if err != nil {
-				return nil, err
+	// No length (or null) slices to the end
+	hasLength := len(args) > 1 && args[1] != nil
+	length := 0
+	if hasLength {
+		length, err = toInt(args[1])
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	// bounds converts start and length into [from, to) for count items:
+	// a negative start counts from the end, a negative length stops that
+	// many items before the end
+	bounds := func(count int) (int, int) {
+		from := start
+		if from < 0 {
+			from = max(count+from, 0)
+		}
+		if from >= count {
+			return count, count
+		}
+		to := count
+		if hasLength {
+			if length >= 0 {
+				to = min(from+length, count)
+			} else {
+				to = max(count+length, from)
 			}
 		}
+		return from, to
 	}
 
 	switch v := value.(type) {
 	case string:
 		runes := []rune(v)
-		runeCount := len(runes)
-
-		// Handle negative start index
-		if start < 0 {
-			// In Twig, negative start means count from the end of the string
-			// For example, -5 means "the last 5 characters"
-			// So we convert it to a positive index directly
-			start = runeCount + start
-		}
-
-		// Check bounds
-		if start < 0 {
-			start = 0
-		}
-		if start >= runeCount {
-			return "", nil
-		}
-
-		// Calculate end index
-		end := runeCount
-		if length >= 0 {
-			end = start + length
-			if end > runeCount {
-				end = runeCount
-			}
-		} else if length < 0 {
-			// Negative length means count from the end
-			end = runeCount + length
-			if end < start {
-				end = start
-			}
-		}
-
-		return string(runes[start:end]), nil
+		from, to := bounds(len(runes))
+		return string(runes[from:to]), nil
 	case []interface{}:
-		count := len(v)
-
-		// Handle negative start index
-		if start < 0 {
-			start = count + start
-		}
-
-		// Check bounds
-		if start < 0 {
-			start = 0
-		}
-		if start >= count {
-			return []interface{}{}, nil
-		}
-
-		// Calculate end index
-		end := count
-		if length >= 0 {
-			end = start + length
-			if end > count {
-				end = count
-			}
-		} else if length < 0 {
-			// Negative length means count from the end
-			end = count + length
-			if end < start {
-				end = start
-			}
-		}
-
-		return v[start:end], nil
+		from, to := bounds(len(v))
+		return v[from:to], nil
 	}
 
 	// Try reflection for other types
 	rv := reflect.ValueOf(value)
 	switch rv.Kind() {
 	case reflect.String:
-		s := rv.String()
-		runes := []rune(s)
-		runeCount := len(runes)
-
-		// Handle negative start index
-		if start < 0 {
-			start = runeCount + start
+		runes := []rune(rv.String())
+		from, to := bounds(len(runes))
+		return string(runes[from:to]), nil
+	case reflect.Slice:
+		from, to := bounds(rv.Len())
+		return rv.Slice(from, to).Interface(), nil
+	case reflect.Array:
+		from, to := bounds(rv.Len())
+		// An array value is not addressable, so it cannot be resliced
+		result := reflect.MakeSlice(reflect.SliceOf(rv.Type().Elem()), to-from, to-from)
+		for i := from; i < to; i++ {
+			result.Index(i - from).Set(rv.Index(i))
 		}
-
-		// Check bounds
-		if start < 0 {
-			start = 0
-		}
-		if start >= runeCount {
-			return "", nil
-		}
-
-		// Calculate end index
-		end := runeCount
-		if length >= 0 {
-			end = start + length
-			if end > runeCount {
-				end = runeCount
-			}
-		} else if length < 0 {
-			// Negative length means count from the end
-			end = runeCount + length
-			if end < start {
-				end = start
-			}
-		}
-
-		return string(runes[start:end]), nil
-	case reflect.Array, reflect.Slice:
-		count := rv.Len()
-
-		// Handle negative start index
-		if start < 0 {
-			start = count + start
-		}
-
-		// Check bounds
-		if start < 0 {
-			start = 0
-		}
-		if start >= count {
-			return reflect.MakeSlice(rv.Type(), 0, 0).Interface(), nil
-		}
-
-		// Calculate end index
-		end := count
-		if length >= 0 {
-			end = start + length
-			if end > count {
-				end = count
-			}
-		} else if length < 0 {
-			// Negative length means count from the end
-			end = count + length
-			if end < start {
-				end = start
-			}
-		}
-
-		// Create a new slice with the same type
-		result := reflect.MakeSlice(rv.Type(), end-start, end-start)
-		for i := start; i < end; i++ {
-			result.Index(i - start).Set(rv.Index(i))
-		}
-
 		return result.Interface(), nil
 	}
 
@@ -1712,61 +1885,14 @@ func (e *CoreExtension) filterKeys(value interface{}, args ...interface{}) (inte
 }
 
 func (e *CoreExtension) filterMerge(value interface{}, args ...interface{}) (interface{}, error) {
-	// Handle merging arrays/slices
-	rv := reflect.ValueOf(value)
-	if rv.Kind() == reflect.Slice || rv.Kind() == reflect.Array {
-		result := reflect.MakeSlice(rv.Type(), rv.Len(), rv.Len())
-
-		// Copy original values
-		for i := 0; i < rv.Len(); i++ {
-			result.Index(i).Set(rv.Index(i))
+	// Merging typed values through reflection panicked when the element
+	// types differed ([]string|merge([1])), so merge into generic values
+	switch reflect.ValueOf(value).Kind() {
+	case reflect.Slice, reflect.Array, reflect.Map:
+		if len(args) == 0 {
+			return value, nil
 		}
-
-		// Add values from the arguments
-		for _, arg := range args {
-			argRv := reflect.ValueOf(arg)
-			if argRv.Kind() == reflect.Slice || argRv.Kind() == reflect.Array {
-				// Create a new slice with expanded capacity
-				newResult := reflect.MakeSlice(rv.Type(), result.Len()+argRv.Len(), result.Len()+argRv.Len())
-
-				// Copy existing values
-				for i := 0; i < result.Len(); i++ {
-					newResult.Index(i).Set(result.Index(i))
-				}
-
-				// Append the new values
-				for i := 0; i < argRv.Len(); i++ {
-					newResult.Index(result.Len() + i).Set(argRv.Index(i))
-				}
-
-				result = newResult
-			}
-		}
-
-		return result.Interface(), nil
-	}
-
-	// Handle merging maps
-	if rv.Kind() == reflect.Map {
-		// Create a new map with the same key and value types
-		resultMap := reflect.MakeMap(rv.Type())
-
-		// Copy original values
-		for _, key := range rv.MapKeys() {
-			resultMap.SetMapIndex(key, rv.MapIndex(key))
-		}
-
-		// Merge values from the arguments
-		for _, arg := range args {
-			argRv := reflect.ValueOf(arg)
-			if argRv.Kind() == reflect.Map {
-				for _, key := range argRv.MapKeys() {
-					resultMap.SetMapIndex(key, argRv.MapIndex(key))
-				}
-			}
-		}
-
-		return resultMap.Interface(), nil
+		return e.functionMerge(append([]interface{}{value}, args...)...)
 	}
 
 	return value, nil
@@ -1774,6 +1900,30 @@ func (e *CoreExtension) filterMerge(value interface{}, args ...interface{}) (int
 
 func (e *CoreExtension) filterReplace(value interface{}, args ...interface{}) (interface{}, error) {
 	s := toString(value)
+
+	// Twig form: replace({"search": "replacement", ...})
+	if len(args) == 1 {
+		pairs, ok := args[0].(map[string]interface{})
+		if !ok {
+			return s, errors.New("replace filter expects a map of replacements or search and replace values")
+		}
+		// Longest search first, as PHP's strtr, so map order does not matter
+		searches := make([]string, 0, len(pairs))
+		for search := range pairs {
+			searches = append(searches, search)
+		}
+		sort.Slice(searches, func(i, j int) bool {
+			if len(searches[i]) != len(searches[j]) {
+				return len(searches[i]) > len(searches[j])
+			}
+			return searches[i] < searches[j]
+		})
+		oldnew := make([]string, 0, len(pairs)*2)
+		for _, search := range searches {
+			oldnew = append(oldnew, search, toString(pairs[search]))
+		}
+		return strings.NewReplacer(oldnew...).Replace(s), nil
+	}
 
 	if len(args) < 2 {
 		return s, errors.New("replace filter requires at least 2 arguments (search and replace values)")
@@ -1790,9 +1940,14 @@ func (e *CoreExtension) filterStripTags(value interface{}, args ...interface{}) 
 	s := toString(value)
 
 	// Very simple regexp-based HTML tag removal
-	re := regexp.MustCompile("<[^>]*>")
-	return re.ReplaceAllString(s, ""), nil
+	return stripTagsRegexp.ReplaceAllString(s, ""), nil
 }
+
+var (
+	nl2brReplacer   = strings.NewReplacer("\r\n", "<br>", "\n", "<br>", "\r", "<br>")
+	stripTagsRegexp = regexp.MustCompile("<[^>]*>")
+	spacelessRegexp = regexp.MustCompile(`>\s+<`)
+)
 
 func (e *CoreExtension) filterSort(value interface{}, args ...interface{}) (interface{}, error) {
 	if value == nil {
@@ -1840,14 +1995,29 @@ func (e *CoreExtension) filterSort(value interface{}, args ...interface{}) (inte
 			return v, nil
 		}
 
-		// For test case compatibility with expected behavior in TestArrayFilters,
-		// always sort by string representation for mixed types
-		// This ensures [3, '1', 2, '10'] sorts as ['1', '10', '2', '3']
+		// Numbers sort numerically; anything else (including mixed
+		// strings and numbers) by string representation, so
+		// [3, '1', 2, '10'] sorts as ['1', '10', '2', '3']
 		result := make([]interface{}, len(v))
 		copy(result, v)
-		sort.Slice(result, func(i, j int) bool {
-			return toString(result[i]) < toString(result[j])
-		})
+		allNumbers := true
+		for _, item := range result {
+			if !isNumber(item) {
+				allNumbers = false
+				break
+			}
+		}
+		if allNumbers {
+			sort.SliceStable(result, func(i, j int) bool {
+				a, _ := toFloat64(result[i])
+				b, _ := toFloat64(result[j])
+				return a < b
+			})
+		} else {
+			sort.SliceStable(result, func(i, j int) bool {
+				return toString(result[i]) < toString(result[j])
+			})
+		}
 		return result, nil
 	}
 
@@ -2009,11 +2179,7 @@ func (e *CoreExtension) filterNl2Br(value interface{}, args ...interface{}) (int
 	s := toString(value)
 
 	// Replace newlines with <br> (HTML5 style, no self-closing slash)
-	s = strings.ReplaceAll(s, "\r\n", "<br>")
-	s = strings.ReplaceAll(s, "\n", "<br>")
-	s = strings.ReplaceAll(s, "\r", "<br>")
-
-	return s, nil
+	return nl2brReplacer.Replace(s), nil
 }
 
 // New function implementations
@@ -2333,16 +2499,11 @@ func (e *CoreExtension) filterSpaceless(value interface{}, args ...interface{}) 
 		return "", nil
 	}
 
-	// Convert to string if not already
-	str := fmt.Sprintf("%v", value)
+	str := toString(value)
 	if str == "" {
 		return "", nil
 	}
 
-	// Use regex to find whitespace between tags
-	// This will match one or more whitespace characters between a closing tag and an opening tag
-	re := regexp.MustCompile(`>\s+<`)
-	result := re.ReplaceAllString(str, "><")
-
-	return result, nil
+	// Remove whitespace between a closing and an opening tag
+	return spacelessRegexp.ReplaceAllString(str, "><"), nil
 }

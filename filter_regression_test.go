@@ -1,0 +1,118 @@
+package twig
+
+import (
+	"strings"
+	"testing"
+)
+
+// Filters and functions whose output did not match Twig's
+func TestFilterRegressions(t *testing.T) {
+	cases := []struct{ src, want string }{
+		// date: format codes were replaced one after another, so
+		// "D" became "Mon" and its "n" became a month number
+		{`{{ "2020-03-04 05:06:07"|date("D, d M Y H:i:s") }}`, "Wed, 04 Mar 2020 05:06:07"},
+		{`{{ "2020-03-04"|date("jS F, l") }}`, "4th March, Wednesday"},
+		{`{{ "2020-03-04 15:06:07"|date("g:i a G") }}`, "3:06 pm 15"},
+		{`{{ "2020-03-04"|date("\\Y\\e\\a\\r: Y") }}`, "Year: 2020"},
+		{`{{ "2020-03-22"|date("jS") }}`, "22nd"},
+		{`{{ "2020-03-13"|date("jS") }}`, "13th"},
+		// trim with a side
+		{`{{ "xxaxx"|trim("x", "left") }}`, "axx"},
+		{`{{ "xxaxx"|trim("x", "right") }}`, "xxa"},
+		{`{{ "  a  "|trim }}`, "a"},
+		// join with a last delimiter; Twig's default delimiter is empty
+		{`{{ [1,2,3]|join(", ", " and ") }}`, "1, 2 and 3"},
+		{`{{ [1]|join(", ", " and ") }}`, "1"},
+		{`{{ [1,2,3]|join }}`, "123"},
+		// split with an empty delimiter makes chunks
+		{`{{ "aabbcc"|split("", 2)|join("|") }}`, "aa|bb|cc"},
+		{`{{ "héllo"|split("")|join("|") }}`, "h|é|l|l|o"},
+		// strings are counted and sliced by character, not byte
+		{`{{ "héllo"|length }}`, "5"},
+		{`{{ "héllo"|first }}`, "h"},
+		{`{{ "hellö"|last }}`, "ö"},
+		// slice without a length goes to the end
+		{`{{ [1,2,3,4,5]|slice(-2)|join(",") }}`, "4,5"},
+		{`{{ [1,2,3,4,5]|slice(1, -1)|join(",") }}`, "2,3,4"},
+		{`{{ "abcdef"|slice(-3, 2) }}`, "de"},
+		// numbers sort numerically
+		{`{{ [10,9,1]|sort|join(",") }}`, "1,9,10"},
+		// replace takes a map
+		{`{{ "I like %this% and %that%"|replace({"%this%": "foo", "%that%": "bar"}) }}`, "I like foo and bar"},
+		// default and empty: 0 is not empty
+		{`{{ 0|default("d") }}`, "0"},
+		{`{{ ""|default("d") }}`, "d"},
+		{`{{ 0 is empty ? "y" : "n" }}`, "n"},
+		// range counts down and over characters
+		{`{{ range(3,1)|join(",") }}`, "3,2,1"},
+		{`{{ range(0,10,5)|join(",") }}`, "0,5,10"},
+		{`{{ range("a","c")|join(",") }}`, "a,b,c"},
+		// max and min of an array
+		{`{{ max([1,5,3]) }}`, "5"},
+		{`{{ min([4,2,8]) }}`, "2"},
+		// escaping strategies
+		{`{{ "a b"|escape("url")|raw }}`, "a%20b"},
+		{`{{ "a\"b"|escape("js")|raw }}`, "a\\" + "u0022b"},
+		{`{{ "a b"|escape("html_attr")|raw }}`, "a&#x20;b"},
+		// url_encode of a map builds a query string
+		{`{{ {"a":"b","c":1}|url_encode|raw }}`, "a=b&c=1"},
+	}
+
+	for _, c := range cases {
+		engine := New()
+		if err := engine.RegisterString("t", c.src); err != nil {
+			t.Errorf("%s: %v", c.src, err)
+			continue
+		}
+		got, err := engine.Render("t", nil)
+		if err != nil {
+			t.Errorf("%s: %v", c.src, err)
+			continue
+		}
+		if got != c.want {
+			t.Errorf("%s: got %q, want %q", c.src, got, c.want)
+		}
+	}
+}
+
+// merge used to panic when element types differed
+func TestMergeMixedTypes(t *testing.T) {
+	engine := New()
+	if err := engine.RegisterString("t", `{{ names|merge([1])|join(",") }}`); err != nil {
+		t.Fatal(err)
+	}
+	got, err := engine.Render("t", map[string]interface{}{"names": []string{"a", "b"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != "a,b,1" {
+		t.Fatalf("got %q, want %q", got, "a,b,1")
+	}
+}
+
+// An unknown escaping strategy is an error, as in Twig
+func TestEscapeUnknownStrategy(t *testing.T) {
+	engine := New()
+	if err := engine.RegisterString("t", `{{ "x"|escape("nope") }}`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := engine.Render("t", nil); err == nil {
+		t.Fatal("want error for unknown escaping strategy")
+	}
+}
+
+// Every filter of a chain is checked in a sandbox, not only the last one
+func TestSandboxChecksWholeFilterChain(t *testing.T) {
+	engine := New()
+	policy := NewDefaultSecurityPolicy()
+	engine.EnableSandbox(policy) // allows upper, not json_encode
+	engine.RegisterLoader(NewArrayLoader(map[string]string{
+		"page":    `{% include 'partial' sandboxed %}`,
+		"partial": `{{ {"a": 1}|json_encode|upper }}`,
+	}))
+
+	_, err := engine.Render("page", nil)
+	if err == nil || !strings.Contains(err.Error(), "json_encode") {
+		t.Fatalf("want a sandbox violation for json_encode, got %v", err)
+	}
+}
