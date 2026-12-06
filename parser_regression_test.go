@@ -259,6 +259,51 @@ func TestSequenceMappingTrueFalseTests(t *testing.T) {
 	}
 }
 
+// Assignment is an expression, as Twig 3.23's SetBinary and its sequence
+// and mapping destructuring
+func TestAssignmentExpression(t *testing.T) {
+	for src, want := range map[string]string{
+		`{{ (y = 3) + 1 }}{{ y }}`:                                    "43",
+		`{% do [a, , b] = [1, 2, 3] %}{{ a }}{{ b }}`:                 "13",
+		`{% do {p, q: r} = {p: 1, q: 2} %}{{ p }}{{ r }}`:             "12",
+		`{% do {"k": v} = {k: 7} %}{{ v }}`:                           "7",
+		`{% do [a, b] = [1, 2, 3] %}{{ a }}{{ b }}`:                   "12",
+		`{{ ([a, b] = [1])|json_encode }}{{ b is null ? 'N' }}`:       "[1,null]N",
+		`{{ ({p} = {p: 5})|json_encode }}`:                            "[5]",
+		`{% do [a, b] = {0: 'x', 1: 'y'} %}{{ a }}{{ b }}`:            "xy",
+		`{% set x = y = 2 %}{{ x }}{{ y }}`:                           "22",
+		`{{ a = 1 ? 2 : 3 }}{{ a }}`:                                  "22",
+		`{% if (z = 0) %}t{% else %}f{% endif %}{{ z }}`:              "f0",
+		`{% set c = 0 %}{% do c = c + 1 %}{% do c = c + 1 %}{{ c }}`:  "2",
+		`{% for i in 1..3 %}{% do s = i %}{% endfor %}{{ s ?? 'U' }}`: "U",
+		`{{ a = '<b>' }}`: "&lt;b&gt;",
+	} {
+		if got := renderString(t, src, nil); got != want {
+			t.Errorf("%s: got %q, want %q", src, got, want)
+		}
+	}
+
+	engine := New()
+	for _, src := range []string{
+		`{{ [a, , b] }}`, `{% do 1 = 2 %}`, `{{ (1 + a) = 3 }}`, `{{ true = 1 }}`,
+		`{% do [] = [1] %}`, `{% do [,] = [1] %}`, `{% do {} = {a: 1} %}`,
+		`{% do [a.b] = [1] %}`, `{% do [true] = [1] %}`, `{% do {k: v.x} = {k: 7} %}`,
+	} {
+		if _, err := engine.ParseTemplate(src); err == nil {
+			t.Errorf("%s: expected a syntax error", src)
+		}
+	}
+	for _, src := range []string{`{% do [a] = 'str' %}`, `{{ [a, b] = 5 }}`} {
+		tmpl, err := engine.ParseTemplate(src)
+		if err != nil {
+			t.Fatalf("%s: %v", src, err)
+		}
+		if _, err := tmpl.Render(nil); err == nil {
+			t.Errorf("%s: expected an error", src)
+		}
+	}
+}
+
 func TestGuardTag(t *testing.T) {
 	for src, want := range map[string]string{
 		`{% guard function range %}y{% endguard %}`:                                                "y",

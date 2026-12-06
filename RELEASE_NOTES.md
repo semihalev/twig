@@ -130,6 +130,7 @@ Templates written for Twig now render the same output here:
 - Filters `shuffle` and `invoke` (`f|invoke(1, 2)` calls an arrow function), as in Twig; `keys` of a sequence gives its indexes.
 - `loop.parent` in a for loop is the context the loop started in: `{{ loop.parent.loop.index }}` in a nested loop, as in Twig.
 - Hash shorthand `{a, b}` for `{a: a, b: b}`, as in Twig 3.
+- Assignment as an expression and destructuring, as in Twig 3.23: `{{ (y = 3) + 1 }}` assigns `y` and prints `4`; `{% do [a, , b] = items %}` assigns the items at positions 0 and 2 (a missing one is null); `{% do {p, q: r} = user %}` assigns `user.p` to `p` and `user.q` to `r`. `{% do x = 1 %}` is such an expression.
 - `arr.1` and slices `x[1:2]`, `x[:2]`; number literals `1e3`, `1_000`.
 - Dynamic filters, functions and tests, as in Twig: a `*` in the name given to `AddFilter`, `AddFunction`, `AddTest` or an extension matches any part of a name used in a template, and the callable gets the parts it matches before the template's arguments. A filter or test still gets the value first: `AddFilter("*_path", ...)` called as `'bar'|foo_path(1)` gets `'bar', "foo", 1`. `guard` finds them too. When two dynamic names match, the one added first wins; an extension adds its names in sorted order.
 

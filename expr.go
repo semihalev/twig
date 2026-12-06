@@ -27,6 +27,7 @@ const (
 	ExprConditional
 	ExprModuleMethod
 	ExprArrow
+	ExprAssign
 )
 
 // ExpressionNode represents a Twig expression

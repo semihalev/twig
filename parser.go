@@ -480,6 +480,10 @@ func (p *Parser) parseExpression() (Node, error) {
 		return nil, err
 	}
 
+	if p.isOperatorToken("=") {
+		return p.parseAssignment(expr)
+	}
+
 	// a ?: b, also written "? :", is a ? a : b; the condition is parsed
 	// again so that the node tree stays a tree
 	elvis := p.isOperatorToken("?:")
@@ -1038,12 +1042,20 @@ func (p *Parser) parseArrayExpression() (Node, error) {
 	p.tokenIndex++ // Skip "["
 
 	var items []Node
+	empty := false
 	for !p.isPunct("]") {
 		if p.isOperatorToken("...") {
 			// Parsed again from the start, so that items does not escape
 			// here and its growth stays cheap
 			p.tokenIndex = start + 1
 			return p.parseArraySpread(line)
+		}
+		if p.isPunct(",") {
+			// An empty item, as in [a, , b] = value
+			items = append(items, nil)
+			empty = true
+			p.tokenIndex++
+			continue
 		}
 		item, err := p.parseExpression()
 		if err != nil {
@@ -1059,6 +1071,9 @@ func (p *Parser) parseArrayExpression() (Node, error) {
 
 	if err := p.expectPunct("]", "after array items", line); err != nil {
 		return nil, err
+	}
+	if empty && !p.isOperatorToken("=") {
+		return nil, fmt.Errorf("empty array elements are only allowed in destructuring assignments at line %d", line)
 	}
 
 	return NewArrayNode(items, line), nil
