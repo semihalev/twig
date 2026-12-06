@@ -147,7 +147,7 @@ func (n *LiteralNode) Render(w io.Writer, ctx *RenderContext) error {
 	case int:
 		str = strconv.Itoa(v)
 	case float64:
-		str = strconv.FormatFloat(v, 'f', -1, 64)
+		str = formatFloat(v)
 	case bool:
 		str = strconv.FormatBool(v)
 	case nil:

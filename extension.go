@@ -1352,7 +1352,7 @@ func toString(v interface{}) string {
 	case int64:
 		return strconv.FormatInt(val, 10)
 	case float64:
-		return strconv.FormatFloat(val, 'f', -1, 64)
+		return formatFloat(val)
 	case bool:
 		return strconv.FormatBool(val)
 	case []byte:

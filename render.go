@@ -1634,6 +1634,31 @@ func (ctx *RenderContext) toBool(val interface{}) bool {
 	return true
 }
 
+// formatFloat prints a float as PHP does, with 14 significant digits:
+// 0.1 + 0.2 is 0.3, 1e20 is 1.0E+20, 0.00001 is 1.0E-5
+func formatFloat(f float64) string {
+	switch {
+	case math.IsNaN(f):
+		return "NAN"
+	case math.IsInf(f, 1):
+		return "INF"
+	case math.IsInf(f, -1):
+		return "-INF"
+	}
+	s := strconv.FormatFloat(f, 'g', 14, 64)
+	i := strings.IndexByte(s, 'e')
+	if i < 0 {
+		return s
+	}
+	mantissa, exp := s[:i], s[i+1:]
+	if !strings.Contains(mantissa, ".") {
+		mantissa += ".0"
+	}
+	sign := exp[:1]
+	exp = strings.TrimLeft(exp[1:], "0")
+	return mantissa + "E" + sign + exp
+}
+
 // ToString converts a value to a string
 func (ctx *RenderContext) ToString(val interface{}) string {
 	if val == nil {
@@ -1654,7 +1679,7 @@ func (ctx *RenderContext) ToString(val interface{}) string {
 	case float32:
 		return strconv.FormatFloat(float64(v), 'f', -1, 32)
 	case float64:
-		return strconv.FormatFloat(v, 'f', -1, 64)
+		return formatFloat(v)
 	case bool:
 		// As in Twig: true prints "1", false prints nothing
 		if v {
