@@ -311,6 +311,14 @@ func (ctx *RenderContext) Clone() *RenderContext {
 	return newCtx
 }
 
+// clearBlocks drops ctx's blocks: an included template renders only its
+// own blocks and those of the templates it extends, as in Twig
+func (ctx *RenderContext) clearBlocks() {
+	clear(ctx.blocks)
+	clear(ctx.parentBlocks)
+	ctx.currentBlock, ctx.blockLevel = "", 0
+}
+
 // GetMacro gets a macro from the context
 func (ctx *RenderContext) GetMacro(name string) (interface{}, bool) {
 	// Check local macros first

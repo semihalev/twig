@@ -680,6 +680,7 @@ func (n *IncludeNode) Render(w io.Writer, ctx *RenderContext) error {
 	if !n.only && !n.sandboxed && n.variables == nil {
 		// Clone the context but with the new lastLoadedTemplate
 		includeCtx := ctx.Clone()
+		includeCtx.clearBlocks()
 		includeCtx.lastLoadedTemplate = template
 		defer includeCtx.Release()
 
@@ -718,6 +719,7 @@ func (n *IncludeNode) Render(w io.Writer, ctx *RenderContext) error {
 		}
 	} else {
 		includeCtx = ctx.Clone()
+		includeCtx.clearBlocks()
 		includeCtx.lastLoadedTemplate = template
 		defer includeCtx.Release()
 	}
@@ -1308,7 +1310,10 @@ func collectBlocks(node Node, blocks map[string][]Node) {
 			collectBlocks(child, blocks)
 		}
 	case *SetNode:
-		// SetNode doesn't have body, skip
+		// {% set x %}...{% endset %} can define blocks
+		for _, child := range n.body {
+			collectBlocks(child, blocks)
+		}
 	case *ApplyNode:
 		// Collect blocks from apply body
 		for _, child := range n.body {
@@ -1339,47 +1344,13 @@ func collectBlocks(node Node, blocks map[string][]Node) {
 
 // Implement Node interface for RootNode
 func (n *RootNode) Render(w io.Writer, ctx *RenderContext) error {
-	// First pass: collect blocks and check for extends
-	var extendsNode *ExtendsNode
-
-	// Register this template's blocks before processing extends. Rendered
-	// as a parent (ctx.extending), a block a child already defines is not
-	// replaced: this definition goes after the child's ones, for parent().
-	// Rendered on its own, its blocks start a new chain. The blocks of the
-	// templates it uses come after its own ones.
-	blocks := n.templateBlocks()
-	var used map[string][]blockDef
-	if len(n.uses) > 0 {
-		used = make(map[string][]blockDef)
-		if err := n.usedBlocks(ctx, ctx.lastLoadedTemplate, used, 0); err != nil {
-			return err
-		}
-	}
-	for blockName, blockBody := range blocks {
-		ctx.registerBlock(blockName, blockDef{blockBody, ctx.lastLoadedTemplate})
-		if defs := used[blockName]; len(defs) > 0 {
-			ctx.parentBlocks[blockName] = append(ctx.parentBlocks[blockName], defs...)
-		}
-	}
-	for blockName, defs := range used {
-		if _, own := blocks[blockName]; !own {
-			ctx.registerBlock(blockName, defs[0])
-			if len(defs) > 1 {
-				ctx.parentBlocks[blockName] = append(ctx.parentBlocks[blockName], defs[1:]...)
-			}
-		}
-	}
-
-	// Check for extends node at top level
-	for _, child := range n.children {
-		if ext, ok := child.(*ExtendsNode); ok {
-			// If this is an extends node, record it for later
-			extendsNode = ext
-		}
+	// Register this template's blocks before processing extends
+	if err := n.registerBlocks(ctx); err != nil {
+		return err
 	}
 
 	// If this template extends another, handle that first
-	if extendsNode != nil {
+	if extendsNode := n.extendsNode(); extendsNode != nil {
 		// Its top-level tags (import, from, set, macro) run first, as in
 		// Twig: its blocks see them. It prints nothing outside blocks.
 		for _, child := range n.children {
@@ -1403,6 +1374,48 @@ func (n *RootNode) Render(w io.Writer, ctx *RenderContext) error {
 		err := child.Render(w, ctx)
 		if err != nil {
 			return err
+		}
+	}
+	return nil
+}
+
+// extendsNode returns the template's top-level extends tag, or nil
+func (n *RootNode) extendsNode() *ExtendsNode {
+	var extendsNode *ExtendsNode
+	for _, child := range n.children {
+		if ext, ok := child.(*ExtendsNode); ok {
+			extendsNode = ext
+		}
+	}
+	return extendsNode
+}
+
+// registerBlocks registers the template's blocks, those of ctx.lastLoadedTemplate.
+// Rendered as a parent (ctx.extending), a block a child already defines is
+// not replaced: this definition goes after the child's ones, for parent().
+// Rendered on its own, its blocks start a new chain. The blocks of the
+// templates it uses come after its own ones.
+func (n *RootNode) registerBlocks(ctx *RenderContext) error {
+	blocks := n.templateBlocks()
+	var used map[string][]blockDef
+	if len(n.uses) > 0 {
+		used = make(map[string][]blockDef)
+		if err := n.usedBlocks(ctx, ctx.lastLoadedTemplate, used, 0); err != nil {
+			return err
+		}
+	}
+	for blockName, blockBody := range blocks {
+		ctx.registerBlock(blockName, blockDef{blockBody, ctx.lastLoadedTemplate})
+		if defs := used[blockName]; len(defs) > 0 {
+			ctx.parentBlocks[blockName] = append(ctx.parentBlocks[blockName], defs...)
+		}
+	}
+	for blockName, defs := range used {
+		if _, own := blocks[blockName]; !own {
+			ctx.registerBlock(blockName, defs[0])
+			if len(defs) > 1 {
+				ctx.parentBlocks[blockName] = append(ctx.parentBlocks[blockName], defs[1:]...)
+			}
 		}
 	}
 	return nil

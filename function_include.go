@@ -30,6 +30,7 @@ func (ctx *RenderContext) callIncludeFunction(args []interface{}) (interface{}, 
 	var includeCtx *RenderContext
 	if withContext && !sandboxed {
 		includeCtx = ctx.Clone()
+		includeCtx.clearBlocks()
 	} else {
 		var vars map[string]interface{}
 		if withContext {
@@ -118,12 +119,57 @@ func (ctx *RenderContext) callBlockFunction(args []interface{}) (interface{}, er
 
 	blockCtx := ctx.Clone()
 	defer blockCtx.Release()
+	if len(args) > 1 && args[1] != nil {
+		// The block the template renders, with the blocks of the templates
+		// it extends: parent() and block() in it work as in the template
+		if err := blockCtx.registerBlockChain(template); err != nil {
+			return nil, err
+		}
+		def := blockCtx.blocks[name]
+		content, template, inChain = def.body, def.template, true
+	}
 	blockCtx.lastLoadedTemplate = template
 	blockCtx.currentBlock, blockCtx.blockLevel = "", 0
 	if inChain {
 		blockCtx.currentBlock = name
 	}
 	return renderToString(blockCtx, content...)
+}
+
+// maxExtendsDepth bounds the chain registerBlockChain follows, so templates
+// extending each other fail
+const maxExtendsDepth = 64
+
+// registerBlockChain sets ctx's blocks to those template renders: its own
+// and those of the templates it extends, as RootNode.Render registers them
+func (ctx *RenderContext) registerBlockChain(template *Template) error {
+	clear(ctx.blocks)
+	clear(ctx.parentBlocks)
+	ctx.extending = true
+	for depth := 0; ; depth++ {
+		if depth >= maxExtendsDepth {
+			return fmt.Errorf("extends is nested too deeply in template %q", template.name)
+		}
+		root, ok := template.nodes.(*RootNode)
+		if !ok {
+			return nil
+		}
+		ctx.lastLoadedTemplate = template
+		if err := root.registerBlocks(ctx); err != nil {
+			return err
+		}
+		ext := root.extendsNode()
+		if ext == nil {
+			return nil
+		}
+		parent, err := ctx.EvaluateExpression(ext.parent)
+		if err != nil {
+			return err
+		}
+		if template, err = ctx.loadTemplate(parent); err != nil {
+			return err
+		}
+	}
 }
 
 // findBlock finds the block block(args...) renders: its name, body and
