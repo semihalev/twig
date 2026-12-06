@@ -908,6 +908,24 @@ func TestTitleAsPHP(t *testing.T) {
 	}
 }
 
+// The wants are PHP 8's mb_strtoupper and mb_strtolower output
+func TestCaseAsPHP(t *testing.T) {
+	tests := []struct{ src, want string }{
+		{`{{ 'straße ﬁx ŉ'|upper }}`, "STRASSE FIX ʼN"},
+		{`{{ "İSTANBUL ΟΔΟΣ ΣΑΣ. ΑΣ'Α AΣ Σ 1Σ ΑΣ1"|lower|raw }}`, "i̇stanbul οδος σας. ασ'α aς σ 1σ ας1"},
+		{`{{ 'ßig'|capitalize }}|{{ 'ΑΣ'|capitalize }}|{{ 'İX'|capitalize }}`, "SSig|Ασ|İx"},
+	}
+	for _, tt := range tests {
+		e := New()
+		if err := e.RegisterString("t", tt.src); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := e.Render("t", nil); got != tt.want || err != nil {
+			t.Errorf("%s: got %q, %v, want %q", tt.src, got, err, tt.want)
+		}
+	}
+}
+
 // The wants are PHP 8's sprintf output
 func TestFormatAsPHP(t *testing.T) {
 	tests := []struct{ src, want string }{

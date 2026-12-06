@@ -345,13 +345,111 @@ func escapeASCIIOnly(s, strategy string) string {
 }
 
 func (e *CoreExtension) filterUpper(value interface{}, args ...interface{}) (interface{}, error) {
-	s := toString(value)
-	return strings.ToUpper(s), nil
+	return mbUpper(toString(value)), nil
 }
 
 func (e *CoreExtension) filterLower(value interface{}, args ...interface{}) (interface{}, error) {
-	s := toString(value)
-	return strings.ToLower(s), nil
+	return mbLower(toString(value)), nil
+}
+
+// upperSpecial is Unicode's SpecialCasing upper case mappings to more than
+// one character, which PHP's mb_strtoupper uses and Go's ToUpper does not
+var upperSpecial = map[rune]string{
+	0xDF: "SS", 0x149: "ʼN", 0x1F0: "J̌", 0x390: "Ϊ́",
+	0x3B0: "Ϋ́", 0x587: "ԵՒ", 0x1E96: "H̱", 0x1E97: "T̈",
+	0x1E98: "W̊", 0x1E99: "Y̊", 0x1E9A: "Aʾ", 0x1F50: "Υ̓",
+	0x1F52: "Υ̓̀", 0x1F54: "Υ̓́", 0x1F56: "Υ̓͂", 0x1F80: "ἈΙ",
+	0x1F81: "ἉΙ", 0x1F82: "ἊΙ", 0x1F83: "ἋΙ", 0x1F84: "ἌΙ",
+	0x1F85: "ἍΙ", 0x1F86: "ἎΙ", 0x1F87: "ἏΙ", 0x1F88: "ἈΙ",
+	0x1F89: "ἉΙ", 0x1F8A: "ἊΙ", 0x1F8B: "ἋΙ", 0x1F8C: "ἌΙ",
+	0x1F8D: "ἍΙ", 0x1F8E: "ἎΙ", 0x1F8F: "ἏΙ", 0x1F90: "ἨΙ",
+	0x1F91: "ἩΙ", 0x1F92: "ἪΙ", 0x1F93: "ἫΙ", 0x1F94: "ἬΙ",
+	0x1F95: "ἭΙ", 0x1F96: "ἮΙ", 0x1F97: "ἯΙ", 0x1F98: "ἨΙ",
+	0x1F99: "ἩΙ", 0x1F9A: "ἪΙ", 0x1F9B: "ἫΙ", 0x1F9C: "ἬΙ",
+	0x1F9D: "ἭΙ", 0x1F9E: "ἮΙ", 0x1F9F: "ἯΙ", 0x1FA0: "ὨΙ",
+	0x1FA1: "ὩΙ", 0x1FA2: "ὪΙ", 0x1FA3: "ὫΙ", 0x1FA4: "ὬΙ",
+	0x1FA5: "ὭΙ", 0x1FA6: "ὮΙ", 0x1FA7: "ὯΙ", 0x1FA8: "ὨΙ",
+	0x1FA9: "ὩΙ", 0x1FAA: "ὪΙ", 0x1FAB: "ὫΙ", 0x1FAC: "ὬΙ",
+	0x1FAD: "ὭΙ", 0x1FAE: "ὮΙ", 0x1FAF: "ὯΙ", 0x1FB2: "ᾺΙ",
+	0x1FB3: "ΑΙ", 0x1FB4: "ΆΙ", 0x1FB6: "Α͂", 0x1FB7: "Α͂Ι",
+	0x1FBC: "ΑΙ", 0x1FC2: "ῊΙ", 0x1FC3: "ΗΙ", 0x1FC4: "ΉΙ",
+	0x1FC6: "Η͂", 0x1FC7: "Η͂Ι", 0x1FCC: "ΗΙ", 0x1FD2: "Ϊ̀",
+	0x1FD3: "Ϊ́", 0x1FD6: "Ι͂", 0x1FD7: "Ϊ͂", 0x1FE2: "Ϋ̀",
+	0x1FE3: "Ϋ́", 0x1FE4: "Ρ̓", 0x1FE6: "Υ͂", 0x1FE7: "Ϋ͂",
+	0x1FF2: "ῺΙ", 0x1FF3: "ΩΙ", 0x1FF4: "ΏΙ", 0x1FF6: "Ω͂",
+	0x1FF7: "Ω͂Ι", 0x1FFC: "ΩΙ", 0xFB00: "FF", 0xFB01: "FI",
+	0xFB02: "FL", 0xFB03: "FFI", 0xFB04: "FFL", 0xFB05: "ST",
+	0xFB06: "ST", 0xFB13: "ՄՆ", 0xFB14: "ՄԵ", 0xFB15: "ՄԻ",
+	0xFB16: "ՎՆ", 0xFB17: "ՄԽ",
+}
+
+// mbUpper upper cases as PHP's mb_strtoupper: ß is SS, ﬁ is FI
+func mbUpper(s string) string {
+	special := func(r rune) bool {
+		if r < 0xDF {
+			return false
+		}
+		_, ok := upperSpecial[r]
+		return ok
+	}
+	if strings.IndexFunc(s, special) < 0 {
+		return strings.ToUpper(s)
+	}
+	var b strings.Builder
+	b.Grow(len(s) + 8)
+	for _, r := range s {
+		if u, ok := upperSpecial[r]; ok {
+			b.WriteString(u)
+		} else {
+			b.WriteRune(unicode.ToUpper(r))
+		}
+	}
+	return b.String()
+}
+
+// mbLower lower cases as PHP's mb_strtolower: İ is i̇, and Σ at the end of
+// a word is ς
+func mbLower(s string) string {
+	if !strings.ContainsAny(s, "İΣ") {
+		return strings.ToLower(s)
+	}
+	var b strings.Builder
+	b.Grow(len(s) + 2)
+	for i, r := range s {
+		switch {
+		case r == 'İ':
+			b.WriteString("i̇")
+		case r == 'Σ' && finalSigma(s, i):
+			b.WriteRune('ς')
+		default:
+			b.WriteRune(unicode.ToLower(r))
+		}
+	}
+	return b.String()
+}
+
+// finalSigma reports Unicode's Final_Sigma condition for the Σ at s[i]: a
+// cased letter before it and none after it, skipping case ignorables
+func finalSigma(s string, i int) bool {
+	cased := func(r rune) bool { return unicode.IsUpper(r) || unicode.IsLower(r) || unicode.IsTitle(r) }
+	before := false
+	for j := i; j > 0; {
+		r, size := utf8.DecodeLastRuneInString(s[:j])
+		j -= size
+		if !caseIgnorable(r) {
+			before = cased(r)
+			break
+		}
+	}
+	if !before {
+		return false
+	}
+	for _, r := range s[i+len("Σ"):] {
+		if !caseIgnorable(r) {
+			return !cased(r)
+		}
+	}
+	return true
 }
 
 func (e *CoreExtension) filterTrim(value interface{}, args ...interface{}) (interface{}, error) {
@@ -1852,8 +1950,8 @@ func (e *CoreExtension) filterCapitalize(value interface{}, args ...interface{})
 	}
 
 	// As Twig: the first character upper case, all the others lower case
-	first, size := utf8.DecodeRuneInString(s)
-	return string(unicode.ToUpper(first)) + strings.ToLower(s[size:]), nil
+	_, size := utf8.DecodeRuneInString(s)
+	return mbUpper(s[:size]) + mbLower(s[size:]), nil
 }
 
 // filterTitle implements a title case filter (similar to capitalize but for all words)
