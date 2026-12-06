@@ -17,8 +17,8 @@ func (ctx *RenderContext) ApplyFilter(name string, value interface{}, args ...in
 	// safeFilters make their output safe again
 	if s, ok := value.(SafeString); ok {
 		value = string(s)
-	} else if name == "nl2br" && ctx.autoescape == "html" {
-		// nl2br's output is safe, so it escapes its input first (Twig's pre_escape)
+	} else if name == "nl2br" || name == "spaceless" {
+		// They escape their input first, in any strategy (Twig's pre_escape)
 		value = htmlEscaper.Replace(ctx.ToString(value))
 	}
 	for i, arg := range args {
@@ -35,7 +35,7 @@ func (ctx *RenderContext) ApplyFilter(name string, value interface{}, args ...in
 				return nil, err
 			}
 
-			if s, ok := result.(string); ok && safeFilters[name] {
+			if s, ok := result.(string); ok && ctx.filterIsSafe(name, args) {
 				return SafeString(s), nil
 			}
 			return result, nil
@@ -159,6 +159,12 @@ func (ctx *RenderContext) evaluateFilterNode(n *FilterNode) (interface{}, error)
 	value, err := ctx.EvaluateExpression(baseNode)
 	if err != nil {
 		return nil, err
+	}
+	// A string literal is safe (Twig's constant), so pre-escape skips it
+	if s, ok := value.(string); ok {
+		if _, ok := baseNode.(*LiteralNode); ok {
+			value = SafeString(s)
+		}
 	}
 
 	// Log for debugging

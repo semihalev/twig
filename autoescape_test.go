@@ -33,6 +33,13 @@ func TestAutoescape(t *testing.T) {
 		{"autoescape false", "{% autoescape false %}{{ user.name }}{% endautoescape %}{{ user.name }}", "<script>&lt;script&gt;"},
 		{"autoescape js", "{% autoescape 'js' %}{{ user.name }}{% endautoescape %}", "\\u003Cscript\\u003E"},
 		{"autoescape html", "{% autoescape %}{{ user.name }}{% endautoescape %}", "&lt;script&gt;"},
+		{"e is safe only for html", "{% autoescape 'js' %}{{ user.name|e }}{% endautoescape %}", "\\u0026lt\\u003Bscript\\u0026gt\\u003B"},
+		{"e('js') is safe for js", "{% autoescape 'js' %}{{ user.name|e('js') }}{{ user.name|raw }}{% endautoescape %}", "\\u003Cscript\\u003E<script>"},
+		{"e('html_attr') is escaped for html", "{{ 'a&b'|e('html_attr') }}", "a&amp;amp;b"},
+		{"nl2br is safe only for html", "{% autoescape 'js' %}{{ user.name|nl2br }}{% endautoescape %}", "\\u0026lt\\u003Bscript\\u0026gt\\u003B"},
+		{"nl2br escapes without autoescape", "{% autoescape false %}{{ user.name|nl2br }}{{ '<b>'|nl2br }}{% endautoescape %}", "&lt;script&gt;<b>"},
+		{"e without autoescape is not safe", "{% autoescape false %}{% set s = user.name|e %}{% endautoescape %}{{ s }}", "&amp;lt;script&amp;gt;"},
+		{"apply output is escaped", "{% apply upper %}<b>{% endapply %}{% autoescape 'js' %}{% apply e %}<{% endapply %}{% endautoescape %}", "&lt;B&gt;\\u0026lt\\u003B"},
 		{"loop", "{% for x in ['<a>', '&'] %}{{ x }}{% endfor %}", "&lt;a&gt;&amp;"},
 		{"macro output is not escaped twice", "{% macro m(v) %}<i>{{ v }}</i>{% endmacro %}{{ _self.m(user.name) }}", "<i>&lt;script&gt;</i>"},
 	}

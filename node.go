@@ -1212,7 +1212,8 @@ func (n *ApplyNode) Render(w io.Writer, ctx *RenderContext) error {
 	}
 
 	// Apply the filter to the content
-	result, err := ctx.ApplyFilter(n.filter, content, filterArgs...)
+	// The body is safe (Twig's captured Markup), so pre-escape skips it
+	result, err := ctx.ApplyFilter(n.filter, SafeString(content), filterArgs...)
 	if err != nil {
 		return err
 	}
@@ -1226,9 +1227,8 @@ func (n *ApplyNode) Render(w io.Writer, ctx *RenderContext) error {
 		}
 	}
 
-	// Write the filtered result
-	_, err = WriteString(w, ctx.ToString(result))
-	return err
+	// Write the filtered result, escaped as a print unless the filter is safe
+	return ctx.writeValue(w, result)
 }
 
 // collectBlocks recursively collects all block definitions from a node tree

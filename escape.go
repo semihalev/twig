@@ -11,13 +11,25 @@ import (
 type SafeString string
 
 // safeFilters are the filters whose output autoescaping prints as is, as Twig
-// marks them is_safe
-var safeFilters = map[string]bool{
-	"raw":       true,
-	"escape":    true,
-	"e":         true,
-	"nl2br":     true,
-	"spaceless": true,
+// marks them is_safe, with the strategy it is safe for ("all" for every one);
+// escape and e are safe for their own strategy (see filterIsSafe)
+var safeFilters = map[string]string{
+	"raw":       "all",
+	"nl2br":     "html",
+	"spaceless": "html",
+}
+
+// filterIsSafe reports whether the output of the filter name with args needs
+// no escaping in the current autoescape strategy, as Twig's is_safe
+func (ctx *RenderContext) filterIsSafe(name string, args []interface{}) bool {
+	strategy := safeFilters[name]
+	if name == "escape" || name == "e" {
+		strategy = "html"
+		if len(args) > 0 && args[0] != nil {
+			strategy = toString(args[0])
+		}
+	}
+	return strategy == "all" || (strategy != "" && strategy == ctx.autoescape)
 }
 
 // safeFunctions are the functions whose output autoescaping prints as is

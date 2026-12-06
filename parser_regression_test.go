@@ -397,8 +397,11 @@ func TestApplyFilterChain(t *testing.T) {
 		`{% apply lower|replace({'b': 'x'})|title %}aB cd{% endapply %}`: "Ax Cd",
 		`{% apply trim('-', side='left') %}--a--{% endapply %}`:          "a--",
 		`{% apply upper|escape %}{{ '<b>' }}{% endapply %}`:              "&lt;B&gt;",
-		`{% apply split(',')|join('+')|upper %}a,{{ v }}{% endapply %}`:  "A+&LT;I&GT;",
-		`{% apply spaceless|upper %}<b> x </b> <i></i>{% endapply %}`:    "<B> X </B><I></I>",
+		`{% apply split(',')|join('+')|upper %}a,{{ v }}{% endapply %}`:  "A+&amp;LT;I&amp;GT;",
+		`{% apply spaceless|upper %}<b> x </b> <i></i>{% endapply %}`:    "&lt;B&gt; X &lt;/B&gt;&lt;I&gt;&lt;/I&gt;",
+		`{% apply spaceless %}<b> {{ v }} </b> <i></i>{% endapply %}`:    "<b> &lt;i&gt; </b><i></i>",
+		`{% apply json_encode %}test{% endapply %}`:                      "&quot;test&quot;",
+		`{% apply json_encode|raw %}test{% endapply %}`:                  `"test"`,
 	} {
 		e := New()
 		if err := e.RegisterString("t", src); err != nil {

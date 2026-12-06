@@ -27,13 +27,22 @@ func TestSpacelessFilter(t *testing.T) {
 			context: map[string]interface{}{
 				"html": "<div>\n  <strong>foo</strong>\n</div>",
 			},
+			// spaceless escapes a variable first, as Twig's pre_escape
+			expected: "&lt;div&gt;\n  &lt;strong&gt;foo&lt;/strong&gt;\n&lt;/div&gt;",
+		},
+		{
+			name:     "Safe variable with spaceless filter",
+			template: `{{ html | raw | spaceless }}`,
+			context: map[string]interface{}{
+				"html": "<div>\n  <strong>foo</strong>\n</div>",
+			},
 			expected: "<div><strong>foo</strong></div>",
 		},
 		{
 			name:     "Chain filters ending with spaceless",
 			template: `{{ "<div>\n  <p>hello</p>\n</div>" | upper | spaceless }}`,
 			context:  nil,
-			expected: "<DIV><P>HELLO</P></DIV>",
+			expected: "&lt;DIV&gt;\n  &lt;P&gt;HELLO&lt;/P&gt;\n&lt;/DIV&gt;",
 		},
 	}
 
