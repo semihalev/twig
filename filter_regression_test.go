@@ -118,6 +118,7 @@ func TestFilterRegressions(t *testing.T) {
 		{`{{ {(true): 'a', (false): 'b', (2.5): 'c', (null): 'n', ('01'): 'z'}|json_encode|raw }}`, `{"1":"a","0":"b","2":"c","":"n","01":"z"}`},
 		// ...but a computed key is cast to a string, as Twig
 		{`{% set f = false %}{% set k = 3.7 %}{{ {(f): 1, (k): 2, (-1.5): 3, (false): 4, (2.5): 5, (1 + 1.5): 6}|json_encode|raw }}`, `{"":1,"3.7":2,"-1.5":3,"0":4,"2":5,"2.5":6}`},
+		{`{{ [2,1]|sort|join }}|{{ [2,1]|sort(arrow=(a, b) => b <=> a)|join }}`, "12|21"},
 		// json_encode writes a hash keyed 0, 1, 2... as a list, as PHP
 		{`{{ {0: 'a', 1: {0: 2.0}}|json_encode|raw }}|{{ {1: 'a', 0: 'b'}|json_encode|raw }}|{{ [3, 1, 2]|slice(1, 2, true)|json_encode|raw }}`, `["a",[2]]|{"1":"a","0":"b"}|{"1":1,"2":2}`},
 		// A float's negative zero is -0, as PHP; round returns a float
@@ -282,6 +283,13 @@ func TestFormatAndAttribute(t *testing.T) {
 	}
 	if err := engine.RegisterString("t", `{{ attribute(object=map, attribute="k") }}`); err == nil {
 		t.Error("want a syntax error for an unknown attribute() argument")
+	}
+	// As Twig, a core filter or function needs its required arguments
+	for _, src := range []string{`{{ 'abc'|split }}`, `{{ [1]|map }}`, `{{ [1]|slice }}`, `{% apply replace %}a{% endapply %}`,
+		`{{ range(1) }}`, `{{ cycle([1]) }}`, `{{ block() }}`} {
+		if err := engine.RegisterString("t", src); err == nil || !strings.Contains(err.Error(), "is required for") {
+			t.Errorf("%s: want a required argument error, got %v", src, err)
+		}
 	}
 	// As Twig's DefinedTest, only simple expressions can be tested
 	for _, src := range []string{`{{ 'a'|upper is defined }}`, `{{ (1 + 2) is defined }}`, `{{ -nope is defined }}`,

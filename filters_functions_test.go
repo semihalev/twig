@@ -683,8 +683,8 @@ func TestOrganizedCoreFunctions(t *testing.T) {
 			expected: "54321", // Inclusive end behavior
 		},
 		{
-			name:     "Range function with single argument",
-			source:   "{% for i in range(3) %}{{ i }}{% endfor %}",
+			name:     "Range function from zero",
+			source:   "{% for i in range(0, 3) %}{{ i }}{% endfor %}",
 			context:  nil,
 			expected: "0123", // Inclusive end behavior
 		},

@@ -130,7 +130,7 @@ var filterParams = map[string][]param{
 	"batch":         {{"size", required{}}, {"fill", nil}, {"preserve_keys", true}},
 	"column":        {{"name", required{}}, {"index", nil}},
 	"reverse":       {{"preserve_keys", false}},
-	"sort":          {{"arrow", required{}}},
+	"sort":          {{"arrow", nil}},
 	"map":           {{"arrow", required{}}},
 	"filter":        {{"arrow", required{}}},
 	"find":          {{"arrow", required{}}},
@@ -167,7 +167,7 @@ func bindNamed(kind, name string, args []Node, line int) ([]Node, error) {
 		}
 	}
 	if first < 0 {
-		return args, nil
+		return args, checkRequired(kind, name, args, line)
 	}
 
 	var params []param
@@ -224,6 +224,30 @@ func bindNamed(kind, name string, args []Node, line int) ([]Node, error) {
 		bound[i] = NewLiteralNode(params[i].def, line)
 	}
 	return bound, nil
+}
+
+// checkRequired reports a call of the core filter or function name whose
+// positional args leave a required parameter without a value, as Twig's
+// "Value for argument is required"; the length of a spread is unknown
+func checkRequired(kind, name string, args []Node, line int) error {
+	var params []param
+	switch kind {
+	case "filter":
+		params = filterParams[name]
+	case "function":
+		params = functionParams[name]
+	}
+	for _, arg := range args {
+		if _, ok := arg.(*SpreadArgNode); ok {
+			return nil
+		}
+	}
+	for i := len(args); i < len(params); i++ {
+		if _, ok := params[i].def.(required); ok {
+			return fmt.Errorf("value for argument %q is required for %s %q at line %d", params[i].name, kind, name, line)
+		}
+	}
+	return nil
 }
 
 // argName normalises an argument name as Twig does: case and underscores do

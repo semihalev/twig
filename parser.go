@@ -1002,9 +1002,10 @@ func (p *Parser) parsePostfix(node Node) (Node, error) {
 				if err != nil {
 					return nil, err
 				}
-				if args, err = bindNamed("filter", filterName, args, token.Line); err != nil {
-					return nil, err
-				}
+			}
+			args, err := bindNamed("filter", filterName, args, token.Line)
+			if err != nil {
+				return nil, err
 			}
 			node = NewFilterNode(node, filterName, args, token.Line)
 

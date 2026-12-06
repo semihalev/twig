@@ -27,9 +27,10 @@ func (p *Parser) parseApply(parser *Parser) (Node, error) {
 			if args, err = parser.parseArguments("filter arguments", applyLine); err != nil {
 				return nil, err
 			}
-			if args, err = bindNamed("filter", name, args, applyLine); err != nil {
-				return nil, err
-			}
+		}
+		args, err := bindNamed("filter", name, args, applyLine)
+		if err != nil {
+			return nil, err
 		}
 		if filterName == "" {
 			filterName, filterArgs = name, args
