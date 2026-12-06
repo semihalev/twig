@@ -42,6 +42,7 @@ type Parser struct {
 	scope      templateScope
 	tags       []string     // The tags the template uses, each once, for the sandbox
 	env        *Environment // The callables a guard tag checks; nil: guard decides when it renders
+	dropping   int          // Inside a guard branch that is dropped, where unknown callables are allowed
 }
 
 // templateScope is what the parser tracks of the template it is in (an
@@ -590,11 +591,12 @@ func (p *Parser) parseTest(node Node, op string, line int) (Node, error) {
 
 		// A name after the test name, not an operator, is its second word
 		// when the environment has that two-word test, as Twig: same as,
-		// divisible by
+		// divisible by. In a dropped guard branch any test is allowed.
 		if p.tokenIndex < len(p.tokens) && p.tokens[p.tokenIndex].Type == TOKEN_NAME &&
 			p.tokens[p.tokenIndex].Value != "not" {
 			two := test + " " + p.tokens[p.tokenIndex].Value
-			if op, _ := p.peekBinaryOperator(); op == "" && (p.env == nil || p.env.tests[two] != nil) {
+			if op, _ := p.peekBinaryOperator(); op == "" &&
+				(p.env == nil || p.dropping > 0 || p.env.tests[two] != nil) {
 				test = two
 				p.tokenIndex++
 			}

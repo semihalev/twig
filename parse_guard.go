@@ -119,7 +119,9 @@ func (p *Parser) parseGuardBranch(keep bool) ([]Node, error) {
 	blocks := maps.Clone(p.scope.blocks)
 	extends := p.scope.extends
 	tags, macros := len(p.tags), len(p.scope.macros)
+	p.dropping++
 	_, err := p.parseOuterTemplate()
+	p.dropping--
 	p.scope.blocks, p.scope.extends, p.tags = blocks, extends, p.tags[:tags]
 	p.scope.macros = p.scope.macros[:macros]
 	return nil, err
