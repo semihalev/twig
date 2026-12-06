@@ -1461,15 +1461,67 @@ func pcreToGo(p string) (string, error) {
 				flags += string(m)
 			}
 		case 'u', 'D', ' ', '\n', '\r':
-			// Go regexps are UTF-8, and $ ends the subject unless m
+			// Go regexps are UTF-8; D is handled below
 		default:
 			return "", fmt.Errorf("unknown modifier '%c'", m)
 		}
 	}
-	if flags != "" {
-		return "(?" + flags + ")" + p[1:end], nil
+	re := p[1:end]
+	if !strings.ContainsAny(p[end+1:], "mD") {
+		re = dollarBeforeNewline(re)
 	}
-	return p[1:end], nil
+	if flags != "" {
+		return "(?" + flags + ")" + re, nil
+	}
+	return re, nil
+}
+
+// dollarBeforeNewline makes each $ of a regular expression outside a
+// character class match before a final newline too, as PCRE's $ does
+// without the m and D modifiers. Only matches uses the patterns, so the
+// newline the $ takes in is never seen; a pattern that matches that
+// newline after the $ (/a$\n/) does not match, unlike PCRE.
+func dollarBeforeNewline(re string) string {
+	if !strings.Contains(re, "$") {
+		return re
+	}
+	var b strings.Builder
+	inClass := false
+	for i := 0; i < len(re); i++ {
+		switch c := re[i]; {
+		case c == '\\' && i+1 < len(re):
+			b.WriteString(re[i : i+2])
+			i++
+			continue
+		case inClass && c == '[' && strings.HasPrefix(re[i+1:], ":"):
+			// A POSIX class such as [:alpha:]
+			if n := strings.Index(re[i:], ":]"); n > 0 {
+				b.WriteString(re[i : i+n+2])
+				i += n + 1
+				continue
+			}
+		case inClass && c == ']':
+			inClass = false
+		case !inClass && c == '[':
+			inClass = true
+			b.WriteByte(c)
+			// A ] first in the class (after a ^) is a literal one
+			if i+1 < len(re) && re[i+1] == '^' {
+				i++
+				b.WriteByte('^')
+			}
+			if i+1 < len(re) && re[i+1] == ']' {
+				i++
+				b.WriteByte(']')
+			}
+			continue
+		case !inClass && c == '$':
+			b.WriteString(`(?:\n?\z)`)
+			continue
+		}
+		b.WriteByte(re[i])
+	}
+	return b.String()
 }
 
 // contains checks if a value is contained in a container (string, slice, array, map)
