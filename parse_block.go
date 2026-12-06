@@ -14,6 +14,14 @@ func (p *Parser) parseBlock(parser *Parser) (Node, error) {
 	blockName := parser.tokens[parser.tokenIndex].Value
 	parser.tokenIndex++
 
+	if line, ok := parser.scope.blocks[blockName]; ok {
+		return nil, fmt.Errorf("block '%s' at line %d is already defined at line %d", blockName, blockLine, line)
+	}
+	if parser.scope.blocks == nil {
+		parser.scope.blocks = make(map[string]int)
+	}
+	parser.scope.blocks[blockName] = blockLine
+
 	// The short form, {% block title page_title|title %}, prints its
 	// expression and has no endblock
 	if parser.tokenIndex < len(parser.tokens) && !isBlockEndToken(parser.tokens[parser.tokenIndex].Type) {
@@ -35,7 +43,9 @@ func (p *Parser) parseBlock(parser *Parser) (Node, error) {
 	parser.tokenIndex++
 
 	// Parse the block body
+	parser.scope.blockDepth++
 	blockBody, err := parser.parseOuterTemplate()
+	parser.scope.blockDepth--
 	if err != nil {
 		return nil, err
 	}

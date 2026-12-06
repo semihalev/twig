@@ -86,7 +86,9 @@ func (p *Parser) parseMacro(parser *Parser) (Node, error) {
 	parser.tokenIndex++
 
 	// Parse the macro body
+	parser.scope.macroDepth++
 	bodyNodes, err := parser.parseOuterTemplate()
+	parser.scope.macroDepth--
 	if err != nil {
 		return nil, err
 	}

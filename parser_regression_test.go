@@ -309,6 +309,35 @@ func TestBlockShorthand(t *testing.T) {
 	}
 }
 
+// A block defined twice and a misplaced extends are parse errors, as in Twig
+func TestInheritanceParseErrors(t *testing.T) {
+	for src, want := range map[string]string{
+		"{% block a %}1{% endblock %}\n{% block a %}2{% endblock %}":                             "block 'a' at line 2 is already defined at line 1",
+		"{% block a %}{% block a 'x' %}{% endblock %}":                                           "block 'a' at line 1 is already defined",
+		"{% extends 'base' %}\n{% extends 'base' %}":                                             "multiple extends tags are forbidden at line 2",
+		"{% block a %}{% extends 'base' %}{% endblock %}":                                        "cannot use extends in a block",
+		"{% macro m() %}{% extends 'base' %}{% endmacro %}":                                      "cannot use extends in a macro",
+		"{% if 0 %}{% extends 'base' %}{% endif %}":                                              "extends must be a top-level tag",
+		"{% for i in [1] %}{% extends 'base' %}{% endfor %}":                                     "extends must be a top-level tag",
+		"{% embed 'base' %}{% extends 'base' %}{% endembed %}":                                   "multiple extends tags are forbidden",
+		"{% embed 'base' %}{% block b %}{% endblock %}{% block b %}{% endblock %}{% endembed %}": "block 'b'",
+	} {
+		_, err := New().ParseTemplate(src)
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: got %v, want %q", src, err, want)
+		}
+	}
+
+	// An embed body is a template of its own: its blocks may have the
+	// names of the outer template's ones
+	e := New()
+	e.RegisterString("base", "[{% block a %}b{% endblock %}]")
+	e.RegisterString("t", "{% extends 'base' %}{% block a %}{% embed 'base' %}{% block a %}e{% endblock %}{% endembed %}{% endblock %}")
+	if got, err := e.Render("t", nil); got != "[[e]]" || err != nil {
+		t.Errorf("embed: got %q, %v", got, err)
+	}
+}
+
 // apply takes a filter chain with arguments, as in Twig
 func TestApplyFilterChain(t *testing.T) {
 	for src, want := range map[string]string{

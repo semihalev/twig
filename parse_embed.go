@@ -110,8 +110,12 @@ func (p *Parser) parseEmbed(parser *Parser) (Node, error) {
 	parser.tokenIndex++
 
 	// The body holds block overrides; as in a child template, nothing
-	// outside them is rendered
+	// outside them is rendered. It is a template of its own that extends
+	// the embedded one.
+	outer := parser.scope
+	parser.scope = templateScope{extends: true}
 	body, err := parser.parseOuterTemplate()
+	parser.scope = outer
 	if err != nil {
 		return nil, err
 	}

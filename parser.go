@@ -38,6 +38,18 @@ type Parser struct {
 	cursor     int
 	line       int
 	uses       []*UseNode // The use tags parsed and not yet found at a template's top level
+	scope      templateScope
+}
+
+// templateScope is what the parser tracks of the template it is in (an
+// embed body is a template of its own) to report Twig's errors: a block
+// defined twice, extends twice or extends inside a block or a macro
+type templateScope struct {
+	blocks     map[string]int // block name to the line it is defined at
+	depth      int            // nesting of tag bodies; 1 at the top level
+	blockDepth int
+	macroDepth int
+	extends    bool
 }
 
 // Token represents a lexical token
@@ -54,6 +66,7 @@ func (p *Parser) Parse(source string) (Node, error) {
 	p.line = 1
 	p.tokenIndex = 0
 	p.uses = nil
+	p.scope = templateScope{}
 
 	// The tokens live in the pooled tokenizer's buffer, so the tokenizer
 	// goes back to the pool only after parsing is done with them
@@ -167,6 +180,8 @@ func processEscapeSequences(s string) string {
 // Parse the outer level of a template (text, print tags, blocks)
 func (p *Parser) parseOuterTemplate() ([]Node, error) {
 	var nodes []Node
+	p.scope.depth++
+	defer func() { p.scope.depth-- }()
 
 	for p.tokenIndex < len(p.tokens) && p.tokens[p.tokenIndex].Type != TOKEN_EOF {
 		token := p.tokens[p.tokenIndex]
