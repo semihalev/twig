@@ -265,3 +265,24 @@ func TestMacroCallAsValue(t *testing.T) {
 		}
 	}
 }
+
+// }} closing a hash inside a variable tag, or in a string, does not end the tag
+func TestTagEndInsideBraces(t *testing.T) {
+	for src, want := range map[string]string{
+		`{{ {a:{b:1}}|length }}`:                  "1",
+		`{{ {a:1, ...{b:2}}|join }}`:              "12",
+		`{{ {a:1}|length}}`:                       "1",
+		`{{ {a:{b:'x'}}.a.b -}} |`:                "x|",
+		`{{ '}}' }}{{ "{" }}`:                     "}}{",
+		`{% set x = {a:{b:1}} %}{{ x.a.b }}`:      "1",
+		`{% set s = '%}' %}{{ s }}`:               "%}",
+		`{{ include('p', {v: {w: 2}}) }}`:         "2",
+		`{% include 'p' with {v: {w: 3}} only %}`: "3",
+	} {
+		engine := New()
+		engine.RegisterLoader(NewArrayLoader(map[string]string{"t": src, "p": "{{ v.w }}"}))
+		if got, err := engine.Render("t", nil); err != nil || got != want {
+			t.Errorf("%s: got %q, %v, want %q", src, got, err, want)
+		}
+	}
+}

@@ -514,8 +514,19 @@ func findTagEnd(source string, startPos int, tagType TagType) int {
 		closing = '%'
 	}
 
+	// Braces of a hash in a variable tag, as in {{ {a: {b: 1}}|length }},
+	// are not the tag's end
+	depth := 0
 	for i := startPos; i < len(source)-1; i++ {
 		switch c := source[i]; c {
+		case '{':
+			depth++
+		case '}':
+			if depth > 0 {
+				depth--
+			} else if closing == '}' && source[i+1] == '}' {
+				return i
+			}
 		case '"', '\'':
 			j := i + 1
 			for j < len(source) && source[j] != c {
@@ -529,13 +540,14 @@ func findTagEnd(source string, startPos int, tagType TagType) int {
 				return FindTagEnd(source, startPos, tagType)
 			}
 			i = j
-		case closing:
-			if source[i+1] == '}' {
+		case '%':
+			if closing == '%' && source[i+1] == '}' {
 				return i
 			}
 		}
 	}
-	return -1
+	// Unbalanced braces: let the expression parser report them
+	return FindTagEnd(source, startPos, tagType)
 }
 
 // findEndVerbatim returns the position of the {% endverbatim %} tag that
