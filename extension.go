@@ -1274,9 +1274,10 @@ func extreme(name string, sign int, args []interface{}) (interface{}, error) {
 		if _, err := eachItem(args[0], func(_, v interface{}) (bool, error) {
 			items = append(items, v)
 			return true, nil
-		}); err == nil {
-			args = items
+		}); err != nil {
+			return nil, fmt.Errorf("%s(): argument #1 ($value) must be of type array, %T given", name, args[0])
 		}
+		args = items
 	}
 	if len(args) == 0 {
 		return nil, fmt.Errorf("%s function requires at least one argument", name)

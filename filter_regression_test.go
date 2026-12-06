@@ -286,9 +286,17 @@ func TestFormatAndAttribute(t *testing.T) {
 	}
 	// As Twig, a core filter or function needs its required arguments
 	for _, src := range []string{`{{ 'abc'|split }}`, `{{ [1]|map }}`, `{{ [1]|slice }}`, `{% apply replace %}a{% endapply %}`,
-		`{{ range(1) }}`, `{{ cycle([1]) }}`, `{{ block() }}`, `{{ range(low=1) }}`, `{{ cycle(values=[1]) }}`} {
+		`{{ range(1) }}`, `{{ cycle([1]) }}`, `{{ block() }}`, `{{ range(low=1) }}`, `{{ cycle(values=[1]) }}`, `{{ max() }}`} {
 		if err := engine.RegisterString("t", src); err == nil || !strings.Contains(err.Error(), "is required for") {
 			t.Errorf("%s: want a required argument error, got %v", src, err)
+		}
+	}
+	// A lone argument of max or min is the array, as PHP's
+	for _, src := range []string{`{{ max(1) }}`, `{{ min('a') }}`, `{{ max([]) }}`} {
+		if err := engine.RegisterString("t", src); err != nil {
+			t.Errorf("%s: %v", src, err)
+		} else if got, err := engine.Render("t", nil); err == nil {
+			t.Errorf("%s: want an error, got %q", src, got)
 		}
 	}
 	// ...but not a macro imported under a core name, nor a filter or function Go code replaced

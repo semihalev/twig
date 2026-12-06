@@ -152,6 +152,8 @@ var functionParams = map[string][]param{
 	"block":                {{"name", required{}}, {"template", nil}},
 	"source":               {{"name", required{}}, {"ignore_missing", false}},
 	"template_from_string": {{"template", required{}}, {"name", nil}},
+	"max":                  {{"value", required{}}},
+	"min":                  {{"value", required{}}},
 }
 
 // bindCall binds the arguments of a call of the filter or function name as

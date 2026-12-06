@@ -80,7 +80,7 @@ func TestNamedArguments(t *testing.T) {
 		{`{% macro m(...r = []) %}{% endmacro %}`, "cannot have a default value"},
 		{`{% macro m(a, ...r, b) %}{% endmacro %}`, "must be the last one"},
 		{`{% macro m(a, ...a) %}{% endmacro %}`, "the same name as another argument"},
-		{`{{ max(a=1) }}`, "does not take named arguments"},
+		{`{{ max(a=1) }}`, `unknown argument "a"`},
 		{`{{ max(...1) }}`, "only a sequence or a hash can be spread"},
 		{`{{ max(...'ab') }}`, "only a sequence or a hash can be spread"},
 		{`{{ [1]|join(...{glue: ','}) }}`, "a hash spreads named arguments"},
