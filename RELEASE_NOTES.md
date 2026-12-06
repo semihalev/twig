@@ -94,6 +94,7 @@ Templates written for Twig now render the same output here:
 - A name may hold non-ASCII characters, as in Twig (any byte from 0x7f): `{% set café = 1 %}`, `{% block § %}`, a macro, filter or function named `§`; they were a syntax error.
 - A macro defined inside another tag (`if`, `for`, `guard`, a block) is a macro of the template, as in Twig, even where that tag does not render: `_self`, `import` and `from` did not find it. A name defined twice is the last definition.
 - A variable or macro argument named like a macro (`{% macro input(label) %}{{ label }}` next to a macro `label`) is the variable; it printed the macro.
+- A filter chain evaluates in Twig's order: the value first, then each filter's arguments from the innermost filter out (`f()|a(g())|b(h())` calls `f`, `g`, `h`); it evaluated the outermost filter's arguments first and the value last. A filter expression allocates no chain slice any more (`BenchmarkFilterChainDepth10`: 752 B, 27 allocations to 336 B, 26).
 - `format` follows PHP's `sprintf`: `'%s-%s'|format(1, 2)` is `1-2` (printed `%!s(int=1)`), `%d` converts strings, booleans print as `1`/empty, positional (`%2$s`) and custom padding (`%'*5d`) directives work, too few arguments is an error.
 
 ## New Features

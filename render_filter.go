@@ -163,40 +163,40 @@ func (ctx *RenderContext) ApplyFilterChain(baseValue interface{}, chain []Filter
 
 // Override for the original FilterNode evaluation in render.go
 func (ctx *RenderContext) evaluateFilterNode(n *FilterNode) (interface{}, error) {
-	// Detect the complete filter chain
-	baseNode, filterChain, err := ctx.DetectFilterChain(n)
-	if err != nil {
-		return nil, err
-	}
+	result, _, err := ctx.filterNodeValue(n)
+	return result, err
+}
 
-	// Evaluate the base value
-	value, err := ctx.EvaluateExpression(baseNode)
-	if err != nil {
-		return nil, err
-	}
-	// A string literal is safe (Twig's constant), so pre-escape skips it
-	if s, ok := value.(string); ok {
-		if _, ok := baseNode.(*LiteralNode); ok {
-			value = SafeString(s)
+// filterNodeValue evaluates a filter node as Twig's nested calls: the base
+// value first, then each filter's arguments, innermost filter first. It
+// returns n's arguments too, which tell whether its output is safe.
+func (ctx *RenderContext) filterNodeValue(n *FilterNode) (interface{}, []interface{}, error) {
+	var value interface{}
+	var err error
+	if inner, ok := n.node.(*FilterNode); ok {
+		var innerArgs []interface{}
+		if value, innerArgs, err = ctx.filterNodeValue(inner); err != nil {
+			return nil, nil, err
+		}
+		value = preEscapeSafe(value, inner.filter, innerArgs)
+	} else {
+		if value, err = ctx.EvaluateExpression(n.node); err != nil {
+			return nil, nil, err
+		}
+		// A string literal is safe (Twig's constant), so pre-escape skips it
+		if s, ok := value.(string); ok {
+			if _, ok := n.node.(*LiteralNode); ok {
+				value = SafeString(s)
+			}
 		}
 	}
 
-	// Log for debugging
-	if IsDebugEnabled() {
-		LogDebug("Evaluating filter chain: %s on value type %T", n.filter, value)
-	}
-
-	// Apply the entire filter chain in a single operation
-	result, err := ctx.ApplyFilterChain(value, filterChain)
+	args, err := ctx.evaluateArgs(n.args, false)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-
-	// Ensure filter chain results are directly usable in for loops
-	// This is especially important for filters like 'sort' that transform arrays
-	// We convert to a []interface{} which is what ForNode.Render expects
-	if IsDebugEnabled() {
-		LogDebug("Filter result type: %T", result)
+	if value, err = ctx.ApplyFilter(n.filter, value, args...); err != nil {
+		return nil, nil, err
 	}
-	return result, nil
+	return value, args, nil
 }

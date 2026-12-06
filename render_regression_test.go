@@ -433,3 +433,22 @@ func TestBlockScope(t *testing.T) {
 		}
 	}
 }
+
+// A filter chain evaluates as Twig's nested calls: the base value first, then
+// each filter's arguments, innermost filter first
+func TestFilterChainEvaluationOrder(t *testing.T) {
+	engine := New()
+	var order []interface{}
+	engine.AddFunction("f", func(args ...interface{}) (interface{}, error) {
+		order = append(order, args[0])
+		return args[0], nil
+	})
+	engine.AddFilter("pass", func(value interface{}, args ...interface{}) (interface{}, error) {
+		return value, nil
+	})
+	engine.RegisterString("t", `{{ f('base')|pass(f('a1'))|pass(f('a2'), f('a3')) }}`)
+	got, err := engine.Render("t", nil)
+	if err != nil || got != "base" || fmt.Sprint(order) != "[base a1 a2 a3]" {
+		t.Errorf("got %q, %v, order %v, want base, order [base a1 a2 a3]", got, err, order)
+	}
+}
