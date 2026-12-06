@@ -115,7 +115,7 @@ func TestParserExpressions(t *testing.T) {
 		{`{{ -12 is same as -12 ? 'y' : 'n' }}{{ 4 is same as 2 ** 2 ? 'y' : 'n' }}{{ 6 is divisible by -3 ? 'y' : 'n' }}`, "yyy"},
 		// starts with and ends with need two strings
 		{`{{ 'foo' ends with 'o' ? 'y' : 'n' }}{{ 1 ends with true ? 'y' : 'n' }}{{ 12 starts with '1' ? 'y' : 'n' }}{{ '' starts with false ? 'y' : 'n' }}`, "ynnn"},
-		{`{% set s %}ab{% endset %}{{ s starts with 'a' ? 'y' : 'n' }}{{ s|trim starts with 'a' ? 'y' : 'n' }}`, "ny"},
+		{`{% set s %}ab{% endset %}{{ s starts with 'a' ? 'y' : 'n' }}{{ s|trim starts with 'a' ? 'y' : 'n' }}{{ s|upper starts with 'A' ? 'y' : 'n' }}`, "nny"},
 		// Dynamic attribute: obj.(expr), macros.(name)(args)
 		{`{% set k = 'name' %}{% set user = {name: 'bob'} %}{{ user.(k) }}{{ user.(k)|upper }}{{ arr.(1) }}{{ arr.(0 + 1) is defined ? 'y' : 'n' }}`, "bobBOB2y"},
 		{`{% import _self as m %}{% set n = 'hel' %}{{ m.(n ~ 'lo')('x') }}{{ _self.(n ~ 'lo')('y') }}{{ m.(n) is defined ? 'y' : 'n' }}{% macro hello(a) %}hi {{ a }}{% endmacro %}`, "hi xhi yn"},

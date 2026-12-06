@@ -15,6 +15,7 @@ func (ctx *RenderContext) ApplyFilter(name string, value interface{}, args ...in
 
 	// Filters see safe strings as plain strings: only the filters in
 	// safeFilters make their output safe again
+	_, wasSafe := value.(SafeString)
 	if s, ok := value.(SafeString); ok {
 		value = string(s)
 	} else if name == "nl2br" || name == "spaceless" {
@@ -35,7 +36,10 @@ func (ctx *RenderContext) ApplyFilter(name string, value interface{}, args ...in
 				return nil, err
 			}
 
-			if s, ok := result.(string); ok && filterIsSafe(name, args, ctx.autoescape) {
+			// A safe string trimmed of the default characters stays safe,
+			// as Twig's trim
+			trimSafe := wasSafe && name == "trim" && (len(args) == 0 || args[0] == nil || args[0] == " \t\n\r\x00\x0B")
+			if s, ok := result.(string); ok && (filterIsSafe(name, args, ctx.autoescape) || trimSafe) {
 				return SafeString(s), nil
 			}
 			return result, nil

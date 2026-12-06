@@ -1469,7 +1469,7 @@ func (n *PrintNode) Line() int {
 
 func (n *PrintNode) Render(w io.Writer, ctx *RenderContext) error {
 	// Evaluate expression and write result
-	result, err := ctx.EvaluateExpression(n.expression)
+	result, literal, err := ctx.evaluateLiteral(n.expression)
 	if err != nil {
 		// Log error if debug is enabled
 		if IsDebugEnabled() {
@@ -1485,7 +1485,7 @@ func (n *PrintNode) Render(w io.Writer, ctx *RenderContext) error {
 	}
 
 	// As in Twig, literals printed directly are never escaped
-	if isLiteralExpression(n.expression) {
+	if literal {
 		_, err = WriteString(w, ctx.ToString(result))
 		return err
 	}
@@ -1494,16 +1494,33 @@ func (n *PrintNode) Render(w io.Writer, ctx *RenderContext) error {
 	return ctx.writeValue(w, result)
 }
 
-// isLiteralExpression reports whether node is a literal, or a ternary whose
-// results are literals
-func isLiteralExpression(node Node) bool {
+// evaluateLiteral evaluates node and reports whether its value is a literal:
+// the node is one, or the branch of ?:, a ?: b or ?? that gave the value is,
+// as Twig escapes each branch on its own
+func (ctx *RenderContext) evaluateLiteral(node Node) (interface{}, bool, error) {
 	switch n := node.(type) {
 	case *LiteralNode:
-		return true
+		return n.value, true, nil
 	case *ConditionalNode:
-		return isLiteralExpression(n.trueExpr) && isLiteralExpression(n.falseExpr)
+		cond, err := ctx.EvaluateExpression(n.condition)
+		if err != nil {
+			return nil, false, err
+		}
+		if ctx.toBool(cond) {
+			return ctx.evaluateLiteral(n.trueExpr)
+		}
+		return ctx.evaluateLiteral(n.falseExpr)
+	case *BinaryNode:
+		if n.operator == "??" {
+			left, literal, err := ctx.evaluateLiteral(n.left)
+			if err != nil || left != nil {
+				return left, literal, err
+			}
+			return ctx.evaluateLiteral(n.right)
+		}
 	}
-	return false
+	v, err := ctx.EvaluateExpression(node)
+	return v, false, err
 }
 
 // Release returns a PrintNode to the pool
