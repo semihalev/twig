@@ -143,6 +143,13 @@ func (ctx *RenderContext) DetectFilterChain(node Node) (Node, []FilterChainItem,
 
 // ApplyFilterChain applies a chain of filters to a value
 func (ctx *RenderContext) ApplyFilterChain(baseValue interface{}, chain []FilterChainItem) (interface{}, error) {
+	_, markup := baseValue.(SafeString)
+	return ctx.applyFilterChain(baseValue, markup, chain)
+}
+
+// applyFilterChain applies chain to a value that is Twig's runtime Markup
+// when markup is set (see applyMarkup)
+func (ctx *RenderContext) applyFilterChain(baseValue interface{}, markup bool, chain []FilterChainItem) (interface{}, error) {
 	// Start with the base value
 	result := baseValue
 	var err error
@@ -152,7 +159,7 @@ func (ctx *RenderContext) ApplyFilterChain(baseValue interface{}, chain []Filter
 		if i > 0 {
 			result = preEscapeSafe(result, chain[i-1].name, chain[i-1].args)
 		}
-		result, err = ctx.ApplyFilter(filter.name, result, filter.args...)
+		result, markup, err = ctx.applyMarkup(filter.name, result, markup, filter.args)
 		if err != nil {
 			return nil, err
 		}
@@ -163,20 +170,46 @@ func (ctx *RenderContext) ApplyFilterChain(baseValue interface{}, chain []Filter
 
 // Override for the original FilterNode evaluation in render.go
 func (ctx *RenderContext) evaluateFilterNode(n *FilterNode) (interface{}, error) {
-	result, _, err := ctx.filterNodeValue(n)
+	result, _, _, err := ctx.filterNodeValue(n)
 	return result, err
+}
+
+// applyMarkup applies a filter of a chain whose input is Twig's runtime
+// Markup when markup is set, and reports whether its output is: raw passes
+// its input on, as default does, and trim keeps a Markup safe, while escape, nl2br and
+// spaceless are safe only at compile time, so x|raw|trim is escaped
+func (ctx *RenderContext) applyMarkup(name string, value interface{}, markup bool, args []interface{}) (interface{}, bool, error) {
+	if s, ok := value.(SafeString); ok && name == "trim" && !markup {
+		value = string(s)
+	}
+	result, err := ctx.ApplyFilter(name, value, args...)
+	_, safe := result.(SafeString)
+	switch name {
+	case "raw":
+		safe = markup
+	case "default":
+		// A Markup that is not empty is default's own value
+		if s, ok := value.(SafeString); ok && markup && result == string(s) {
+			result, safe = s, true
+		}
+	case "escape", "e", "nl2br", "spaceless":
+		safe = false
+	}
+	return result, safe, err
 }
 
 // filterNodeValue evaluates a filter node as Twig's nested calls: the base
 // value first, then each filter's arguments, innermost filter first. It
-// returns n's arguments too, which tell whether its output is safe.
-func (ctx *RenderContext) filterNodeValue(n *FilterNode) (interface{}, []interface{}, error) {
+// returns n's arguments too, which tell whether its output is safe, and
+// whether the output is Twig's runtime Markup (see applyMarkup).
+func (ctx *RenderContext) filterNodeValue(n *FilterNode) (interface{}, []interface{}, bool, error) {
 	var value interface{}
+	var markup bool
 	var err error
 	if inner, ok := n.node.(*FilterNode); ok {
 		var innerArgs []interface{}
-		if value, innerArgs, err = ctx.filterNodeValue(inner); err != nil {
-			return nil, nil, err
+		if value, innerArgs, markup, err = ctx.filterNodeValue(inner); err != nil {
+			return nil, nil, false, err
 		}
 		value = preEscapeSafe(value, inner.filter, innerArgs)
 	} else {
@@ -190,8 +223,9 @@ func (ctx *RenderContext) filterNodeValue(n *FilterNode) (interface{}, []interfa
 			ctx.lenient--
 		}
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, false, err
 		}
+		_, markup = value.(SafeString)
 		// Pre-escape skips a string literal (Twig's constant); only there,
 		// as it is no safe string: '<a>'|trim is escaped
 		if s, ok := value.(string); ok && (n.filter == "nl2br" || n.filter == "spaceless") {
@@ -203,10 +237,10 @@ func (ctx *RenderContext) filterNodeValue(n *FilterNode) (interface{}, []interfa
 
 	args, err := ctx.evaluateArgs(n.args, false)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, false, err
 	}
-	if value, err = ctx.ApplyFilter(n.filter, value, args...); err != nil {
-		return nil, nil, err
+	if value, markup, err = ctx.applyMarkup(n.filter, value, markup, args); err != nil {
+		return nil, nil, false, err
 	}
-	return value, args, nil
+	return value, args, markup, nil
 }

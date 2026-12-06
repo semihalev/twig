@@ -26,6 +26,8 @@ func TestAutoescape(t *testing.T) {
 		{"the literal branch of a ternary", "{{ flag ? '<b>' : html }}|{{ off ? '<b>' : user.name }}|{{ flag ? (off ? html : '<i>') : '' }}", "<b>|&lt;script&gt;|<i>"},
 		{"the literal side of ?: and ??", "{{ '<b>' ?: html }}|{{ off ?: '<i>' }}|{{ missing ?? '<u>' }}|{{ '<s>' ?? html }}|{{ user.name ?? '<u>' }}", "<b>|<i>|<u>|<s>|&lt;script&gt;"},
 		{"trim keeps a safe string safe", "{% set s %} <b>{{ user.name }}</b> {% endset %}{{ s|trim }}|{{ user.name|trim }}|{{ s|trim('x') }}", "<b>&lt;script&gt;</b>|&lt;script&gt;| &lt;b&gt;&amp;lt;script&amp;gt;&lt;/b&gt; "},
+		{"trim keeps only a runtime safe string safe", "{% set s %} <b> {% endset %}{{ s|raw|trim }}|{{ s|e|trim }}|{{ user.name|raw|trim }}|{{ '<a>'|e|trim }}|{{ '<a>'|nl2br|trim }}|{% apply raw|trim %} <i> {% endapply %}|{% apply e|trim %}<i>{% endapply %}", "<b>|&amp;lt;b&amp;gt;|&lt;script&gt;|&amp;lt;a&amp;gt;|&lt;a&gt;|<i>|&amp;lt;i&amp;gt;"},
+		{"default passes a safe string on", "{% set s %}<b>{% endset %}{% set e %}{% endset %}{{ s|default('x') }}|{{ s|default('x')|trim }}|{{ e|default('<i>') }}|{{ user.name|default('x') }}", "<b>|<b>|&lt;i&gt;|&lt;script&gt;"},
 		{"trim of a literal is escaped", "{{ '<a>'|trim }}|{{ ('<a>'|trim) }}|{{ '<a>'|nl2br }}|{{ '<a>'|spaceless }}", "&lt;a&gt;|&lt;a&gt;|<a>|<a>"},
 		{"concatenation", "{{ '<p>' ~ user.name }}", "&lt;p&gt;&lt;script&gt;"},
 		{"SafeString value", "{{ safe }}", "<i>ok</i>"},

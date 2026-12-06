@@ -1381,7 +1381,7 @@ func (n *ApplyNode) Render(w io.Writer, ctx *RenderContext) error {
 
 	// Apply the filter to the content
 	// The body is safe (Twig's captured Markup), so pre-escape skips it
-	result, err := ctx.ApplyFilter(n.filter, SafeString(content), filterArgs...)
+	result, markup, err := ctx.applyMarkup(n.filter, SafeString(content), true, filterArgs)
 	if err != nil {
 		return err
 	}
@@ -1391,7 +1391,7 @@ func (n *ApplyNode) Render(w io.Writer, ctx *RenderContext) error {
 			return err
 		}
 		result = preEscapeSafe(result, n.filter, filterArgs)
-		if result, err = ctx.ApplyFilterChain(result, chain); err != nil {
+		if result, err = ctx.applyFilterChain(result, markup, chain); err != nil {
 			return err
 		}
 	}
