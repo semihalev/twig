@@ -427,6 +427,7 @@ type savedVar struct {
 	name  string
 	value interface{}
 	ok    bool
+	macro bool // a macro imported with from, not a variable
 }
 
 // saveVar saves the variable name set in this context, to restoreVar it
@@ -458,16 +459,53 @@ func (ctx *RenderContext) leaveBlock(mark int) {
 // rendered sets it, so the block's sets end with it, as in Twig
 func (ctx *RenderContext) saveForBlock(name string) {
 	for _, s := range ctx.blockSaved[ctx.blockMark:] {
-		if s.name == name {
+		if s.name == name && !s.macro {
 			return
 		}
 	}
 	ctx.blockSaved = append(ctx.blockSaved, ctx.saveVar(name))
 }
 
+// blockImports runs the top-level import and from tags of template t in a
+// block of t rendered from another template: as in Twig, a template's
+// imports are its own, and they end with the block
+func (ctx *RenderContext) blockImports(t *Template) error {
+	root, ok := t.nodes.(*RootNode)
+	if !ok {
+		return nil
+	}
+	root.templateMacros() // Collects root.imports
+	for _, imp := range root.imports {
+		if err := imp.Render(nil, ctx); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// saveMacroForBlock saves the macro name the first time a from in the block
+// being rendered imports it, so the import ends with the block, as in Twig
+func (ctx *RenderContext) saveMacroForBlock(name string) {
+	for _, s := range ctx.blockSaved[ctx.blockMark:] {
+		if s.name == name && s.macro {
+			return
+		}
+	}
+	macro, ok := ctx.macros[name]
+	ctx.blockSaved = append(ctx.blockSaved, savedVar{name: name, value: macro, ok: ok, macro: true})
+}
+
 // restoreVar sets a saved variable back, or removes it when it was not set
 func (ctx *RenderContext) restoreVar(s savedVar) {
 	if s.name == "" {
+		return
+	}
+	if s.macro {
+		if s.ok {
+			ctx.macros[s.name] = s.value.(Node)
+		} else {
+			delete(ctx.macros, s.name)
+		}
 		return
 	}
 	if s.ok {
@@ -537,6 +575,11 @@ func (n *BlockNode) Render(w io.Writer, ctx *RenderContext) error {
 		ctx.leaveBlock(mark)
 		ctx.currentBlock, ctx.blockLevel, ctx.lastLoadedTemplate = previousBlock, previousLevel, previousTemplate
 	}()
+	if def.template != nil && def.template != previousTemplate {
+		if err := ctx.blockImports(def.template); err != nil {
+			return err
+		}
+	}
 
 	for _, node := range def.body {
 		if err := node.Render(w, ctx); err != nil {
@@ -1048,28 +1091,90 @@ func (n *ImportNode) Render(w io.Writer, ctx *RenderContext) error {
 	return nil
 }
 
-// selfMacros returns the top-level macros of the template being rendered
-func (ctx *RenderContext) selfMacros() map[string]Node {
-	if t := ctx.lastLoadedTemplate; t != nil {
-		if root, ok := t.nodes.(*RootNode); ok {
-			return root.templateMacros()
+// maxExtendsDepth bounds the templates searched for a macro, so a template
+// extending itself ends
+const maxExtendsDepth = 16
+
+// selfMacro returns the macro name of the template being rendered (in a
+// macro, the one defining it), or of a template it extends, as Twig
+func (ctx *RenderContext) selfMacro(name string) (Node, bool) {
+	t := ctx.lastLoadedTemplate
+	for depth := 0; t != nil && depth < maxExtendsDepth; depth++ {
+		root, ok := t.nodes.(*RootNode)
+		if !ok {
+			break
 		}
+		if m, ok := root.templateMacros()[name]; ok {
+			setMacroTemplate(m, t)
+			return m, true
+		}
+		t = ctx.parentOf(t)
+	}
+	return nil, false
+}
+
+// templateMacros returns the macros of template t and of the templates it
+// extends, as Twig: a template's own definition of a name wins
+func (ctx *RenderContext) templateMacros(t *Template) map[string]Node {
+	macros := make(map[string]Node)
+	for depth := 0; t != nil && depth < maxExtendsDepth; depth++ {
+		root, ok := t.nodes.(*RootNode)
+		if !ok {
+			break
+		}
+		for name, m := range root.templateMacros() {
+			if _, ok := macros[name]; !ok {
+				setMacroTemplate(m, t)
+				macros[name] = m
+			}
+		}
+		t = ctx.parentOf(t)
+	}
+	return macros
+}
+
+// parentOf returns the template t extends, or nil
+func (ctx *RenderContext) parentOf(t *Template) *Template {
+	root, ok := t.nodes.(*RootNode)
+	if !ok {
+		return nil
+	}
+	for _, child := range root.children {
+		extends, ok := child.(*ExtendsNode)
+		if !ok {
+			continue
+		}
+		name, err := ctx.EvaluateExpression(extends.parent)
+		if err != nil {
+			return nil
+		}
+		// Relative to t
+		current := ctx.lastLoadedTemplate
+		ctx.lastLoadedTemplate = t
+		parent, err := ctx.loadTemplate(name)
+		ctx.lastLoadedTemplate = current
+		if err != nil {
+			return nil
+		}
+		return parent
 	}
 	return nil
+}
+
+// setMacroTemplate sets the template a macro's _self is: the one defining it
+func setMacroTemplate(m Node, t *Template) {
+	if macro, ok := m.(*MacroNode); ok && macro.template.Load() != t {
+		macro.template.Store(t)
+	}
 }
 
 // importedMacros returns the macros of the template an import names, and
 // its name. _self is the current template.
 func importedMacros(ctx *RenderContext, templateNode Node) (map[string]Node, string, error) {
-	macros := make(map[string]Node)
-
-	// _self: the macros defined at the top level of the current template.
-	// Rendering it to collect them would run its own import again.
+	// _self: the macros of the current template. Rendering it to collect
+	// them would run its own import again.
 	if v, ok := templateNode.(*VariableNode); ok && v.name == "_self" {
-		for name, m := range ctx.selfMacros() {
-			macros[name] = m
-		}
-		return macros, ctx.templateName(), nil
+		return ctx.templateMacros(ctx.lastLoadedTemplate), ctx.templateName(), nil
 	}
 
 	// Get the template name
@@ -1090,21 +1195,8 @@ func importedMacros(ctx *RenderContext, templateNode Node) (map[string]Node, str
 	if err != nil {
 		return nil, "", err
 	}
-	templateName = template.name
-
-	// Its top-level macros, as Twig: the template is not rendered
-	root, ok := template.nodes.(*RootNode)
-	if !ok {
-		return macros, templateName, nil
-	}
-	for name, m := range root.templateMacros() {
-		// A macro's _self is the template that defines it
-		if macro := m.(*MacroNode); macro.template.Load() != template {
-			macro.template.Store(template)
-		}
-		macros[name] = m
-	}
-	return macros, templateName, nil
+	// Its macros, as Twig: the template is not rendered
+	return ctx.templateMacros(template), template.name, nil
 }
 
 // FromImportNode represents a from import directive
@@ -1143,17 +1235,35 @@ func (n *FromImportNode) Render(w io.Writer, ctx *RenderContext) error {
 			targetName = alias
 		}
 
-		// Get the macro from the import context
+		// A macro the template does not define is not defined: as in
+		// Twig, calling it is the error
 		macro, ok := imported[macroName]
 		if !ok {
-			return fmt.Errorf("macro %q is not defined in template %q", macroName, templateName)
+			macro = &undefinedMacro{name: macroName, template: templateName}
 		}
 
-		// Set the macro in the current context
+		// Set the macro in the current context; in a block, for the block
+		if ctx.blockDepth > 0 {
+			ctx.saveMacroForBlock(targetName)
+		}
 		ctx.macros[targetName] = macro
 	}
 
 	return nil
+}
+
+// undefinedMacro is a name a from tag imports that its template does not
+// define: as in Twig, it is not defined, and calling it is the error
+type undefinedMacro struct {
+	name, template string
+}
+
+func (m *undefinedMacro) Render(io.Writer, *RenderContext) error { return m.err() }
+func (m *undefinedMacro) Type() NodeType                         { return NodeMacro }
+func (m *undefinedMacro) Line() int                              { return 0 }
+
+func (m *undefinedMacro) err() error {
+	return fmt.Errorf("macro %q is not defined in template %q", m.name, m.template)
 }
 
 // VerbatimNode represents a raw/verbatim block that passes content through without processing Twig tags

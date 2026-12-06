@@ -151,6 +151,21 @@ func (ctx *RenderContext) Release() {
 	renderContextPool.Put(ctx)
 }
 
+// nameDefined reports whether name is a variable or a macro imported with
+// from, for the defined test
+func (ctx *RenderContext) nameDefined(name string) bool {
+	if _, ok := ctx.lookup(name); ok {
+		return true
+	}
+	for c := ctx; c != nil; c = c.parent {
+		if m, ok := c.macros[name]; ok {
+			_, undefined := m.(*undefinedMacro)
+			return !undefined
+		}
+	}
+	return false
+}
+
 // lookup finds a variable: first the variables set while rendering, then the
 // caller's data, the globals, and finally the parent context.
 func (ctx *RenderContext) lookup(name string) (interface{}, bool) {
@@ -332,8 +347,13 @@ func (ctx *RenderContext) GetMacro(name string) (interface{}, bool) {
 	}
 
 	// The macros of the current template (in a macro, the one defining it)
-	if macro, ok := ctx.selfMacros()[name]; ok {
-		return macro, true
+	// (only its own: finding its parent may call a function, which looks here)
+	if t := ctx.lastLoadedTemplate; t != nil {
+		if root, ok := t.nodes.(*RootNode); ok {
+			if macro, ok := root.templateMacros()[name]; ok {
+				return macro, true
+			}
+		}
 	}
 
 	return nil, false
@@ -463,6 +483,9 @@ func (ctx *RenderContext) CallFunction(name string, args []interface{}) (interfa
 func (ctx *RenderContext) renderMacro(macro interface{}, name string, args []interface{}) (interface{}, error) {
 	macroNode, ok := macro.(*MacroNode)
 	if !ok {
+		if undefined, ok := macro.(*undefinedMacro); ok {
+			return nil, undefined.err()
+		}
 		return nil, fmt.Errorf("'%s' is not a macro", name)
 	}
 	buf := GetBuffer()
@@ -498,6 +521,11 @@ func (ctx *RenderContext) renderParentBlock() (interface{}, error) {
 		ctx.leaveBlock(mark)
 		ctx.blockLevel, ctx.lastLoadedTemplate = level, template
 	}()
+	if def.template != nil && def.template != template {
+		if err := ctx.blockImports(def.template); err != nil {
+			return nil, err
+		}
+	}
 	for _, node := range def.body {
 		if err := node.Render(buf, ctx); err != nil {
 			return nil, err
@@ -701,7 +729,7 @@ func (ctx *RenderContext) EvaluateExpression(node Node) (interface{}, error) {
 
 			// _self.name(): a macro of the current template
 			if v, ok := n.moduleExpr.(*VariableNode); ok && v.name == "_self" {
-				if macro, ok := ctx.selfMacros()[n.name]; ok {
+				if macro, ok := ctx.selfMacro(n.name); ok {
 					args, err := ctx.evaluateArgs(n.args, true)
 					if err != nil {
 						return nil, err
@@ -803,8 +831,7 @@ func (ctx *RenderContext) EvaluateExpression(node Node) (interface{}, error) {
 		if n.test == "not defined" {
 			// Check if it's a variable reference
 			if varNode, ok := n.node.(*VariableNode); ok {
-				_, exists := ctx.lookup(varNode.name)
-				return !exists, nil
+				return !ctx.nameDefined(varNode.name), nil
 			}
 			if call, ok := n.node.(*FunctionNode); ok && call.name == "block" && call.moduleExpr == nil {
 				defined, err := ctx.blockDefined(call)
@@ -825,7 +852,7 @@ func (ctx *RenderContext) EvaluateExpression(node Node) (interface{}, error) {
 					if err != nil {
 						return false, nil
 					}
-					_, exists := ctx.selfMacros()[ctx.ToString(attr)]
+					_, exists := ctx.selfMacro(ctx.ToString(attr))
 					return exists, nil
 				}
 
@@ -888,8 +915,7 @@ func (ctx *RenderContext) EvaluateExpression(node Node) (interface{}, error) {
 
 			// Check for simple variable references
 			if varNode, ok := n.node.(*VariableNode); ok {
-				_, exists := ctx.lookup(varNode.name)
-				return exists, nil
+				return ctx.nameDefined(varNode.name), nil
 			}
 			if call, ok := n.node.(*FunctionNode); ok && call.name == "block" && call.moduleExpr == nil {
 				return ctx.blockDefined(call)

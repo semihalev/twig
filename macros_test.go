@@ -528,3 +528,31 @@ func TestNestedMacroDefinition(t *testing.T) {
 		}
 	}
 }
+
+// Twig's macro fixtures: a template's macros include those of the templates
+// it extends, a from of a missing macro fails only when it is called, and
+// imports are their template's own, a from in a block the block's
+func TestMacrosOfParentsAndImportScope(t *testing.T) {
+	cases := []struct {
+		templates map[string]string
+		want      string
+	}{
+		// from_macros_in_parent, import_macros_in_parent
+		{map[string]string{"index.twig": `{% from "macros" import hello %}{{ hello() }}|{% import "macros" as m %}{{ m.hello() }}`, "macros": `{% extends "parent" %}`, "parent": `{% macro hello() %}Test{% endmacro %}`}, "Test|Test"},
+		// from_self_parent
+		{map[string]string{"index.twig": `{% extends "parent" %}{% block test %}{{ _self.hello() }}{% endblock %}`, "parent": `{% block test %}Hello{% endblock %}{% macro hello() %}Test{% endmacro %}`}, "Test"},
+		// import_same_parent_and_child
+		{map[string]string{"index.twig": `{% extends "parent" %}{% macro anotherThing() %}Do it too{% endmacro %}{% import _self as macros %}{% block content %}{{ parent() }}|{{ macros.anotherThing() }}{% endblock %}`, "parent": `{% macro thing() %}Do it{% endmacro %}{% import _self as macros %}{% block content %}{{ macros.thing() }}{% endblock %}`}, "Do it|Do it too"},
+		// from_local_override
+		{map[string]string{"index.twig": `{% from _self import input %}{% block foo %}{% from "macros" import input %}{{ input() }}{% endblock %}|{% block bar %}{{ input() }}{% endblock %}{% macro input() %}self{% endmacro %}`, "macros": `{% macro input() %}local{% endmacro %}`}, "local|self"},
+		// defined_for_macros
+		{map[string]string{"index.twig": `{% extends 'macros.twig' %}{% import 'macros.twig' as ext %}{% from 'macros.twig' import lol, baz %}{% import _self as macros %}{% from _self import hello, bar %}{% block content %}{{ macros.hello is defined ? 'y' : 'n' }}{{ ext.lol is defined ? 'y' : 'n' }}{{ macros.foo is defined ? 'y' : 'n' }}{{ ext.hello is defined ? 'y' : 'n' }}{{ hello is defined ? 'y' : 'n' }}{{ lol is defined ? 'y' : 'n' }}{{ baz is defined ? 'y' : 'n' }}{{ _self.hello is defined ? 'y' : 'n' }}{{ _self.bar is defined ? 'y' : 'n' }}{{ _self.lol is defined ? 'y' : 'n' }}{% endblock %}{% macro hello(name) %}{% endmacro %}`, "macros.twig": `{% block content %}{% endblock %}{% macro lol(name) %}{% endmacro %}`}, "yynnyynyny"},
+	}
+	for _, c := range cases {
+		engine := New()
+		engine.RegisterLoader(NewArrayLoader(c.templates))
+		if got, err := engine.Render("index.twig", nil); got != c.want || err != nil {
+			t.Errorf("%s: got %q, %v, want %q", c.templates["index.twig"], got, err, c.want)
+		}
+	}
+}
