@@ -404,7 +404,7 @@ func (t *ZeroAllocTokenizer) tokenize() ([]Token, error) {
 	lineTrim := false
 	// A '-' closing a comment (-#}) trims all whitespace after it, and the
 	// first newline after %} or #} is removed, as in Twig
-	commentTrim, skipNewline := false, false
+	commentTrim, skipNewline, endVerbatim := false, false, false
 	skip := func() {
 		start := pos
 		switch {
@@ -516,10 +516,13 @@ func (t *ZeroAllocTokenizer) tokenize() ([]Token, error) {
 		pos = endPos + 2
 		// Only a plain %} or #} takes the newline; after ~%} the spaces go
 		// but the newline stays, as in Twig
-		skipNewline = !lineTrim && !trimEnd && tag.Type != TAG_VAR && tag.Type != TAG_VAR_TRIM
+		skipNewline = !lineTrim && !trimEnd && tag.Type != TAG_VAR && tag.Type != TAG_VAR_TRIM && !endVerbatim
+		endVerbatim = false
 
-		// The body of a verbatim block is raw text up to its endverbatim tag
+		// The body of a verbatim block is raw text up to its endverbatim tag;
+		// neither tag takes the newline after it, as in Twig's lexer
 		if (tag.Type == TAG_BLOCK || tag.Type == TAG_BLOCK_TRIM) && strings.TrimSpace(content) == "verbatim" {
+			skipNewline = false
 			skip()
 			end := findEndVerbatim(src, pos)
 			if end == -1 {
@@ -531,6 +534,7 @@ func (t *ZeroAllocTokenizer) tokenize() ([]Token, error) {
 			}
 			t.addText(body)
 			pos = end
+			endVerbatim = true
 		}
 	}
 

@@ -41,8 +41,8 @@ func TestVerbatimTag(t *testing.T) {
 			template: `First: {% verbatim %}{{ foo }}{% endverbatim %}
                        Second: {% verbatim %}{% if bar %}{% endif %}{% endverbatim %}`,
 			context: map[string]interface{}{"foo": "value1", "bar": true},
-			// The newline after a block tag is removed, as in Twig
-			expected: `First: {{ foo }}                       Second: {% if bar %}{% endif %}`,
+			// Twig's lexer keeps the newline after endverbatim
+			expected: "First: {{ foo }}\n                       Second: {% if bar %}{% endif %}",
 		},
 		{
 			name:     "Verbatim with comments",

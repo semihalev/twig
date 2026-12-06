@@ -473,7 +473,8 @@ func TestNewlineAfterTag(t *testing.T) {
 		"{% if 1 ~%}  \n  x{% endif %}":                  "\n  x",
 		"{# c ~#} \nq":                                   "\nq",
 		"{% verbatim ~%} \n{{ x }}{% endverbatim %}":     "\n{{ x }}",
-		"{% verbatim %}\n{{ x }}\n{% endverbatim %}\ny":  "{{ x }}\ny",
+		"{% verbatim %}\n{{ x }}\n{% endverbatim %}\ny":  "\n{{ x }}\n\ny", // Twig's lexer keeps both newlines
+		"{% verbatim %}\nx\n {%- endverbatim -%}\n y":    "\nxy",
 		"{% for i in [1, 2] %}\n{{ i }}\n{% endfor %}\n": "1\n2\n",
 	} {
 		e := New()
