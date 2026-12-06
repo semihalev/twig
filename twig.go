@@ -318,6 +318,11 @@ func (e *Engine) loadRelative(from *Template, name string) (*Template, error) {
 func (ctx *RenderContext) loadTemplate(name interface{}) (*Template, error) {
 	var names []string
 	switch list := name.(type) {
+	case *Template:
+		if err := ctx.checkTags(list); err != nil {
+			return nil, err
+		}
+		return list, nil
 	case []string:
 		names = list
 	case []interface{}:

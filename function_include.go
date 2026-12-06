@@ -82,6 +82,28 @@ func (ctx *RenderContext) callSourceFunction(args []interface{}) (interface{}, e
 	return SafeString(template.source), nil
 }
 
+// callTemplateFromString parses a template from a string, as Twig's
+// template_from_string(template, name = null): include, extends and embed
+// take it as a template
+func (ctx *RenderContext) callTemplateFromString(args []interface{}) (interface{}, error) {
+	if len(args) == 0 {
+		return nil, errors.New("template_from_string function requires a template")
+	}
+	if ctx.engine == nil {
+		return nil, errors.New("no template engine available to create a template")
+	}
+	source := ctx.ToString(args[0])
+	name := "__string_template__"
+	if len(args) > 1 && args[1] != nil {
+		name = ctx.ToString(args[1])
+	}
+	nodes, err := (&Parser{}).Parse(source)
+	if err != nil {
+		return nil, err
+	}
+	return &Template{name: name, source: source, nodes: nodes, env: ctx.engine.environment, engine: ctx.engine}, nil
+}
+
 // callBlockFunction renders a block, as Twig's block(name, template = null).
 // Without a template, the block is the one the current template renders,
 // with the blocks of templates extending it.

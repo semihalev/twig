@@ -140,14 +140,15 @@ var filterParams = map[string][]param{
 
 // The parameters of the core functions, as in Twig
 var functionParams = map[string][]param{
-	"range":     {{"low", required{}}, {"high", required{}}, {"step", 1}},
-	"date":      {{"date", nil}, {"timezone", nil}},
-	"cycle":     {{"values", required{}}, {"position", required{}}},
-	"constant":  {{"constant", required{}}, {"object", nil}},
-	"attribute": {{"object", required{}}, {"attribute", required{}}, {"arguments", nil}},
-	"include":   {{"template", required{}}, {"variables", nil}, {"with_context", true}, {"ignore_missing", false}, {"sandboxed", false}},
-	"block":     {{"name", required{}}, {"template", nil}},
-	"source":    {{"name", required{}}, {"ignore_missing", false}},
+	"range":                {{"low", required{}}, {"high", required{}}, {"step", 1}},
+	"date":                 {{"date", nil}, {"timezone", nil}},
+	"cycle":                {{"values", required{}}, {"position", required{}}},
+	"constant":             {{"constant", required{}}, {"object", nil}},
+	"attribute":            {{"object", required{}}, {"attribute", required{}}, {"arguments", nil}},
+	"include":              {{"template", required{}}, {"variables", nil}, {"with_context", true}, {"ignore_missing", false}, {"sandboxed", false}},
+	"block":                {{"name", required{}}, {"template", nil}},
+	"source":               {{"name", required{}}, {"ignore_missing", false}},
+	"template_from_string": {{"template", required{}}, {"name", nil}},
 }
 
 // bindNamed puts the named arguments of a call of the core filter or

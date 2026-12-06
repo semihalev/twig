@@ -79,3 +79,26 @@ func TestIncludeAndBlockFunctions(t *testing.T) {
 		t.Errorf("sandbox2: want a json_encode violation, got %v", err)
 	}
 }
+
+// template_from_string makes a template include, extends and embed take, as
+// Twig's
+func TestTemplateFromString(t *testing.T) {
+	engine := New()
+	engine.RegisterString("base", `[{% block b %}base{% endblock %}]`)
+	for src, want := range map[string]string{
+		`{{ include(template_from_string('Hi {{ name }}')) }}`:                                                        "Hi W&lt;",
+		`{% include template_from_string('{{ 1 + 1 }}', 'n') %}`:                                                      "2",
+		`{% extends template_from_string('<{% block b %}{% endblock %}>') %}{% block b %}{{ name }}{% endblock %}`:    "<W&lt;>",
+		`{% embed template_from_string('({% block b %}{% endblock %})') %}{% block b %}e{% endblock %}{% endembed %}`: "(e)",
+		`{{ include(template_from_string('{% extends "base" %}{% block b %}k{% endblock %}')) }}`:                     "[k]",
+	} {
+		engine.RegisterString("t", src)
+		if got, err := engine.Render("t", map[string]interface{}{"name": "W<"}); err != nil || got != want {
+			t.Errorf("%s: got %q, %v, want %q", src, got, err, want)
+		}
+	}
+	engine.RegisterString("t", `{{ include(template_from_string('{{')) }}`)
+	if _, err := engine.Render("t", nil); err == nil {
+		t.Error("want a syntax error")
+	}
+}
