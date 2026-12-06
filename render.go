@@ -915,7 +915,7 @@ func (ctx *RenderContext) EvaluateExpression(node Node) (interface{}, error) {
 			return 0, nil
 		case "-":
 			if num, ok := ctx.toNumber(operand); ok {
-				return -num, nil
+				return 0 - num, nil // 0 - 0 is 0, where -0 would print "-0"
 			}
 			return 0, nil
 		default:

@@ -145,8 +145,10 @@ func TestMatchesUsesGoRegexpClasses(t *testing.T) {
 // null is 0 in arithmetic, so reduce works without an initial value
 func TestNullArithmetic(t *testing.T) {
 	for src, want := range map[string]string{
-		`{{ null + 1 }}`:                          "1",
-		`{{ missing * 2 }}`:                       "0",
+		`{{ null + 1 }}`:    "1",
+		`{{ -missing }}`:    "0",
+		`{{ -0 }}`:          "0",
+		`{{ missing * 2 }}`: "0",
 		`{{ [1, 2, 3]|reduce((c, v) => c + v) }}`: "6",
 		`{{ null < 1 ? 'y' : 'n' }}`:              "y",
 	} {
