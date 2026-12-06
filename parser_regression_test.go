@@ -678,6 +678,24 @@ func TestSameAsGoNumberKinds(t *testing.T) {
 	}
 }
 
+func TestFormatExponentAndUnsigned(t *testing.T) {
+	for src, want := range map[string]string{
+		`{{ '%e|%E|%.2e|%e'|format(1234.5, 0.00012, 1234.5, -1.5e100) }}`:                                  `1.234500e+3|1.200000E-4|1.23e+3|-1.500000e+100`,
+		`[{{ '%12.2e'|format(1234.5) }}][{{ '%-12.2e'|format(1234.5) }}][{{ '%012.2e'|format(-1234.5) }}]`: `[     1.23e+3][1.23e+3     ][-00001.23e+3]`,
+		`{{ "%'*12.2e"|format(1234.5) }}`:                                                                  `*****1.23e+3`,
+		`{{ '%x|%X|%o|%b|%u|%d|%5x'|format(-1, 255, 8, 5, -1, -1, 255) }}`:                                 `ffffffffffffffff|FF|10|101|18446744073709551615|-1|   ff`,
+	} {
+		e := New()
+		if err := e.RegisterString("t", src); err != nil {
+			t.Errorf("%q: %v", src, err)
+			continue
+		}
+		if got, err := e.Render("t", nil); got != want || err != nil {
+			t.Errorf("%q: got %q, %v, want %q", src, got, err, want)
+		}
+	}
+}
+
 func TestUrlEncodeQueryAndReverseNumber(t *testing.T) {
 	for src, want := range map[string]string{
 		`{{ {a: 'x y', b: [1, 2], c: {d: true, e: false, f: none}}|url_encode|raw }}`: `a=x%20y&b%5B0%5D=1&b%5B1%5D=2&c%5Bd%5D=1&c%5Be%5D=0`,

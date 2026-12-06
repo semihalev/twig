@@ -2858,6 +2858,7 @@ func phpSprintf(format string, args []interface{}) (string, error) {
 			spec.WriteByte(format[j])
 			j++
 		}
+		flags := spec.String()
 		widthStart := j
 		for j < len(format) && format[j] >= '0' && format[j] <= '9' {
 			j++
@@ -2901,11 +2902,40 @@ func phpSprintf(format string, args []interface{}) (string, error) {
 			s = fmt.Sprintf(spec.String()+"s", toString(arg))
 		case 'd', 'u', 'b', 'o', 'x', 'X', 'c':
 			f, _ := toFloat64(arg)
-			if verb == 'u' {
-				verb = 'd'
+			switch verb {
+			case 'd', 'c':
+				s = fmt.Sprintf(spec.String()+string(verb), int64(f))
+			default:
+				// PHP prints these as unsigned: %x of -1 is ffffffffffffffff
+				if verb == 'u' {
+					verb = 'd'
+				}
+				s = fmt.Sprintf(spec.String()+string(verb), uint64(int64(f)))
 			}
-			s = fmt.Sprintf(spec.String()+string(verb), int64(f))
-		case 'f', 'F', 'e', 'E', 'g', 'G':
+		case 'e', 'E':
+			// PHP writes the exponent without padding: 1.2e+3, not 1.2e+03,
+			// so the width is applied after that
+			f, _ := toFloat64(arg)
+			s = fmt.Sprintf(flags+format[precStart:j]+string(verb), f)
+			k := strings.LastIndexAny(s, "eE") + 2
+			for k < len(s)-1 && s[k] == '0' {
+				s = s[:k] + s[k+1:]
+			}
+			if n := width - len(s); pad == 0 && n > 0 {
+				switch {
+				case leftAlign:
+					s += strings.Repeat(" ", n)
+				case strings.Contains(flags, "0"):
+					sign := 0
+					if s[0] == '-' || s[0] == '+' || s[0] == ' ' {
+						sign = 1
+					}
+					s = s[:sign] + strings.Repeat("0", n) + s[sign:]
+				default:
+					s = strings.Repeat(" ", n) + s
+				}
+			}
+		case 'f', 'F', 'g', 'G':
 			f, _ := toFloat64(arg)
 			if verb == 'F' {
 				verb = 'f'
