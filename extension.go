@@ -1905,10 +1905,11 @@ func formatPHPDate(t time.Time, format string) string {
 			b.WriteString(t.Format("PM"))
 		case 'B':
 			// Swatch Internet time, as PHP: beats of the day in UTC+1
-			beat := (t.Unix()%86400 + 3600) * 10 / 864
-			for beat < 0 {
-				beat += 1000
+			beat := (t.Unix()%86400 + 3600) * 10
+			if beat < 0 {
+				beat += 864000
 			}
+			beat /= 864
 			s := strconv.FormatInt(beat%1000, 10)
 			b.WriteString(strings.Repeat("0", 3-len(s)) + s)
 		case 'g':
