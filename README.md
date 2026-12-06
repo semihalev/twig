@@ -13,15 +13,16 @@
 
 <p align="center">
   A fast, memory-efficient Twig template engine implementation for Go.<br>
-  Provides full support for the Twig template language in a Go-native way.
+  Renders templates as Twig 3 for PHP does, in a Go-native way.
 </p>
 
-Twig for Go is a comprehensive template engine that implements the Twig syntax popularized in PHP, but designed specifically for Go applications. It offers exceptional performance with minimal memory usage while providing a rich feature set including template inheritance, macros, filters, and more. Whether you're building a website, API responses, or any text generation system, Twig makes template management elegant and maintainable.
+Twig for Go is a comprehensive template engine that implements the Twig syntax popularized in PHP, but designed specifically for Go applications. It renders a template as Twig 3 does: the same output, the same errors and the same syntax. Run with strict variables, 447 of the 475 template fixtures of Twig 3.31 pass. It offers template inheritance, macros, autoescaping, a sandbox, filters and more, with few allocations. Whether you're building a website, API responses, or any text generation system, Twig makes template management elegant and maintainable.
 
 ## Why Choose Twig?
 
-- **Superior Performance**: Benchmarks show Twig is up to 57× faster than Go's standard template engine for complex templates
-- **Memory Efficiency**: Uses up to 90% less memory than standard Go templates while being significantly faster
+- **Twig Compatible**: Templates written for Twig 3 render the same; see [Compatibility](#compatibility)
+- **Performance**: About 2× faster than Go's `html/template` on the benchmark templates
+- **Memory Efficiency**: Allocates about 70% fewer bytes than Go's `html/template` while rendering the same page
 - **Powerful Features**: Template inheritance, macros, filters, and imports create a robust ecosystem for template reuse
 - **Developer Friendly**: Clean, readable syntax with clear error messages that help debug template issues
 - **Zero Dependencies**: No external Go dependencies means easy integration in any project
@@ -33,6 +34,7 @@ Twig for Go is a comprehensive template engine that implements the Twig syntax p
 - [Installation](#installation)
 - [Basic Usage](#basic-usage)
 - [Supported Twig Syntax](#supported-twig-syntax)
+- [Autoescaping and Strict Variables](#autoescaping-and-strict-variables)
 - [Filter Support](#filter-support)
 - [Custom Filter and Function Registration](#custom-filter-and-function-registration)
 - [Macros and Reusability](#macros-and-reusability)
@@ -49,6 +51,8 @@ Twig for Go is a comprehensive template engine that implements the Twig syntax p
 - [Versioning Policy](#versioning-policy)
 - [Security Considerations](#security-considerations)
 - [Contributing](#contributing)
+- [Security: Sandbox Mode](#security-sandbox-mode)
+- [Parent Function](#parent-function)
 - [Roadmap](#roadmap)
 - [Community & Support](#community--support)
 - [License](#license)
@@ -56,8 +60,11 @@ Twig for Go is a comprehensive template engine that implements the Twig syntax p
 ## Features
 
 - Zero-allocation rendering where possible
-- Full Twig syntax support including macros, imports, and includes
+- Twig 3 syntax and output, checked against Twig's own template fixtures
+- Macros, imports, includes, embeds and horizontal reuse (`use`)
 - Template inheritance
+- HTML autoescaping on by default, and strict variables as an option
+- Sandbox mode with a security policy for tags, filters and functions
 - Extensible with filters, functions, tests, and operators
 - Multiple loader types (filesystem, in-memory, compiled)
 - Template compilation for maximum performance
@@ -120,22 +127,63 @@ func main() {
 
 ## Supported Twig Syntax
 
-- Variable printing: `{{ variable }}`
-- Control structures: `{% if %}`, `{% for %}`, etc.
-- Filters: `{{ variable|filter }}`
-- Functions: `{{ function(args) }}`
-- Template inheritance: `{% extends %}`, `{% block %}`
-- Includes: `{% include %}`
-- Macros: `{% macro name(args) %}...{% endmacro %}`
-- Imports: `{% import "template.twig" as alias %}`
-- Selective imports: `{% from "template.twig" import macro1, macro2 as alias %}`
-- Apply filters to blocks: `{% apply filter %}...{% endapply %}`
+- Variable printing: `{{ variable }}`, `{{ user.name }}`, `{{ user['name'] }}`, `{{ user?.address?.city }}`
+- Comments: `{# comment #}`, and `# comment` to the end of the line inside an expression
+- Filters: `{{ variable|filter }}`, `{{ name|default('Guest')|upper }}`
+- Functions: `{{ function(args) }}`, with named arguments: `{{ range(low: 1, high: 5) }}`
+- Literals: strings with interpolation (`"Hello #{name}"`), numbers, `true`, `false`, `null`, sequences `[1, 2, 3]` and hashes `{ a: 1, (key): 2 }`
+- Spread: `[...a, ...b]`, `{ ...defaults, ...options }` and `fn(...args)`
+- Arrow functions: `items|filter(i => i.active)|map(i => i.name)`
+- Operators:
+  - Math: `+`, `-`, `*`, `/`, `//`, `%`, `**`
+  - Comparison: `==`, `!=`, `===`, `!==`, `<`, `>`, `<=`, `>=`, `<=>`
+  - Logic: `and`, `or`, `xor`, `not`, and the bitwise `b-and`, `b-or`, `b-xor`
+  - Strings and sequences: `~`, `..`, `in`, `not in`, `matches`, `starts with`, `ends with`, `has some`, `has every`
+  - Conditionals: `a ? b : c`, `a ?: b`, `a ?? b`
+  - Tests: `is` and `is not`, as `{% if x is defined %}` or `{% if n is divisible by(3) %}`
+- Assignment: `{% set a = 1 %}`, `{% set a, b = 1, 2 %}`, the block form `{% set html %}...{% endset %}`, and `{% do [a, b] = pair %}`
+- Control structures: `{% if %}`/`{% elseif %}`/`{% else %}`, and `{% for %}` with `loop`, keys and `else`
+- Template inheritance: `{% extends %}`, `{% block %}`, `parent()`, `block()`, and `{% use %}`
+- Includes: `{% include %}` and `include()`, with `with`, `only`, `ignore missing` and template lists; `{% embed %}`; `source()`
+- Macros: `{% macro name(args) %}...{% endmacro %}`, `{% import "template.twig" as alias %}` and `{% from "template.twig" import macro1, macro2 as alias %}`
+- Scopes: `{% with %}`
+- Escaping: `{% autoescape %}`, `|escape`, `|raw`
+- Filters on blocks: `{% apply upper|trim %}...{% endapply %}`
 - Verbatim content: `{% verbatim %}...{% endverbatim %}`
-- Comments: `{# comment #}`
-- Array literals: `[1, 2, 3]`
-- Conditional expressions: `condition ? true_expr : false_expr`
+- Other tags: `{% sandbox %}`, `{% guard %}`, `{% deprecated %}`, `{% types %}`, `{% flush %}`, `{% do %}`, `{% spaceless %}`
+- Whitespace control: `{{- ... -}}`, `{%~ ... ~%}`
 - String escape sequences: `\n`, `\"`, `\\`, `\{`, etc.
-- And more...
+
+## Autoescaping and Strict Variables
+
+As in Twig, every printed value is HTML escaped by default (a string literal written in the template is not):
+
+```twig
+{% set html = '<b>bold</b>' %}
+{{ html }}                                             {# Output: &lt;b&gt;bold&lt;/b&gt; #}
+{{ html|raw }}                                         {# Output: <b>bold</b> #}
+{% autoescape 'js' %}{{ html }}{% endautoescape %}     {# Output: <b>bold<\/b> #}
+{% autoescape false %}{{ html }}{% endautoescape %}    {# Output: <b>bold</b> #}
+```
+
+`|raw` marks a value safe only where it is printed: `{% set s = x|raw %}{{ s }}` is escaped. To pass trusted HTML from Go, give a `twig.SafeString`. To turn autoescaping off for the whole engine:
+
+```go
+engine.SetAutoescape(false)
+```
+
+By default an undefined variable, attribute or item prints nothing. With strict variables, as Twig's `strict_variables`, it is an error, except where `is defined`, `??` or `default` asks for it:
+
+```go
+engine.SetStrictVars(true)
+```
+
+```twig
+{{ missing }}                    {# error: variable "missing" does not exist at line 1 #}
+{{ missing ?? 'fallback' }}      {# Output: fallback #}
+{{ missing|default('none') }}    {# Output: none #}
+{% if missing is defined %}yes{% else %}no{% endif %}  {# Output: no #}
+```
 
 ## Filter Support
 
@@ -147,33 +195,52 @@ Twig filters allow you to modify variables and expressions. Filters are applied 
 
 ### Supported Filters
 
-This implementation supports many standard Twig filters:
+The filters give the results Twig's PHP filters give:
 
-- `upper`: Converts a string to uppercase
-- `lower`: Converts a string to lowercase
-- `capitalize`: Capitalizes a string
-- `trim`: Removes whitespace from both sides of a string
-- `slice`: Extracts a slice of a string or array
-- `default`: Returns a default value if the variable is empty or undefined
-- `join`: Joins array elements with a delimiter
-- `split`: Splits a string by a delimiter
-- `length` / `count`: Returns the length of a string, array, or collection
-- `replace`: Replaces occurrences of a substring
-- `escape` / `e`: HTML-escapes a string
+- `upper`, `lower`, `capitalize`, `title`: Change the case of a string
+- `trim`: Removes whitespace, or the given characters, from one or both sides of a string
+- `slice`: Extracts a slice of a string, sequence or hash
+- `default`: Returns a default value if the variable is undefined, null or empty
+- `join`: Joins items with a delimiter, and an optional last delimiter
+- `split`: Splits a string by a delimiter, or into chunks
+- `length` / `count`: Returns the length of a string, sequence, hash or countable value
+- `replace`: Replaces substrings, given as a hash: `'hello'|replace({'e': 'a'})`
+- `format`: Formats a string as PHP's `sprintf`
+- `escape` / `e`: Escapes for the `html`, `js`, `css`, `url` or `html_attr` strategy
 - `raw`: Marks the value as safe (no escaping)
-- `first`: Returns the first element of an array or first character of a string
-- `last`: Returns the last element of an array or last character of a string
-- `reverse`: Reverses a string or array
-- `sort`: Sorts an array
-- `keys`: Returns the keys of an array or map
-- `merge`: Merges arrays or maps
-- `date`: Formats a date
-- `number_format`: Formats a number
-- `abs`: Returns the absolute value of a number
-- `round`: Rounds a number
+- `first`, `last`: Return the first or last item of a sequence, or character of a string
+- `reverse`, `shuffle`: Reverse or shuffle a string, sequence or hash
+- `sort`: Sorts a sequence or hash, keeping keys, optionally with an arrow function
+- `keys`: Returns the keys of a sequence or hash
+- `merge`: Merges sequences or hashes
+- `batch`: Splits a sequence into chunks of a given size, filling the last one
+- `column`: Returns the values of one key of each item
+- `map`, `filter`, `reduce`, `find`: Apply an arrow function to the items
+- `invoke`: Calls an arrow function with arguments
+- `date`, `date_modify`: Format or change a date, with PHP's format characters
+- `number_format`, `abs`, `round`: Format and round numbers
+- `json_encode`: Encodes a value as JSON, as PHP's `json_encode`
+- `url_encode`: Encodes a string or a hash as a URL query
+- `convert_encoding`: Converts a string from one charset to another
 - `striptags`: Strips HTML tags from a string
-- `nl2br`: Replaces newlines with HTML line breaks
+- `nl2br`: Inserts HTML line breaks before newlines
 - `spaceless`: Removes whitespace between HTML tags
+
+### Supported Functions
+
+- `range(low, high, step)`: A sequence of numbers or letters, as `low..high`
+- `max`, `min`: The largest or smallest value, compared as PHP compares
+- `random`: A random number, character or item
+- `cycle(values, position)`: The value at a position, cycling
+- `date`: A date from a string, a timestamp or now
+- `constant`: The value of a PHP constant such as `PHP_EOL`, `PHP_INT_MAX` or `M_PI`
+- `attribute(object, name)`: An attribute with a dynamic name
+- `include`, `source`, `block`, `parent`: Render or read other templates and blocks
+- `dump`: Prints its arguments for debugging
+
+### Supported Tests
+
+`defined`, `empty`, `null` / `none`, `even`, `odd`, `iterable`, `sequence`, `mapping`, `same as`, `divisible by`, `constant`, `true`, used as `{% if x is not empty %}`. The operators `in`, `matches`, `starts with` and `ends with` compare strings and sequences.
 
 ### Filter Usage Examples
 
@@ -188,7 +255,7 @@ This implementation supports many standard Twig filters:
 ```twig
 {{ 'hello world'|slice(0, 5) }}              {# Output: hello #}
 {{ [1, 2, 3]|join('-') }}                    {# Output: 1-2-3 #}
-{{ 'hello'|replace('e', 'a') }}              {# Output: hallo #}
+{{ 'hello'|replace({'e': 'a'}) }}            {# Output: hallo #}
 ```
 
 **Chained filters:**
@@ -215,8 +282,7 @@ engine := twig.New()
 
 // Add a simple filter that reverses words in a string
 engine.AddFilter("reverse_words", func(value interface{}, args ...interface{}) (interface{}, error) {
-    s := toString(value)
-    words := strings.Fields(s)
+    words := strings.Fields(fmt.Sprint(value))
     
     // Reverse the order of words
     for i, j := 0, len(words)-1; i < j; i, j = i+1, j-1 {
@@ -232,6 +298,8 @@ result, _ := template.Render(nil)
 // Result: "world hello"
 ```
 
+A filter's result is escaped when printed, as any value. To return trusted HTML, return a `twig.SafeString`.
+
 ### Adding Custom Functions
 
 ```go
@@ -241,13 +309,12 @@ engine.AddFunction("repeat", func(args ...interface{}) (interface{}, error) {
         return "", nil
     }
     
-    text := toString(args[0])
-    count, err := toInt(args[1])
-    if err != nil {
-        return "", err
+    count, ok := args[1].(int)
+    if !ok {
+        return "", fmt.Errorf("repeat: count must be an integer")
     }
     
-    return strings.Repeat(text, count), nil
+    return strings.Repeat(fmt.Sprint(args[0]), count), nil
 })
 
 // Use it in a template
@@ -264,10 +331,8 @@ You can also create a custom extension with multiple filters and functions:
 // Create and register a custom extension
 engine.RegisterExtension("my_extension", func(ext *twig.CustomExtension) {
     // Add a filter
-    ext.Filters["shuffle"] = func(value interface{}, args ...interface{}) (interface{}, error) {
-        s := toString(value)
-        runes := []rune(s)
-        // Simple shuffle algorithm
+    ext.Filters["scramble"] = func(value interface{}, args ...interface{}) (interface{}, error) {
+        runes := []rune(fmt.Sprint(value))
         rand.Shuffle(len(runes), func(i, j int) {
             runes[i], runes[j] = runes[j], runes[i]
         })
@@ -280,11 +345,10 @@ engine.RegisterExtension("my_extension", func(ext *twig.CustomExtension) {
             return 0, nil
         }
         
-        a, errA := toFloat64(args[0])
-        b, errB := toFloat64(args[1])
-        
-        if errA != nil || errB != nil {
-            return 0, nil
+        a, okA := args[0].(int)
+        b, okB := args[1].(int)
+        if !okA || !okB {
+            return nil, fmt.Errorf("add: arguments must be integers")
         }
         
         return a + b, nil
@@ -451,13 +515,13 @@ engine.SetDebug(true)
 
 ### Performance Considerations
 
-According to our benchmarks, imported macros perform 27% better than direct macro usage due to optimizations in the caching system:
+According to our benchmarks, imported macros perform about 14% better than direct macro usage due to optimizations in the caching system:
 
 | Macro Usage Type | Time (µs/op) | Relative Performance |
 |------------------|--------------|----------------------|
-| Direct           | 3.16         | 1.00x                |
-| Imported         | 2.30         | 0.73x (27% faster)   |
-| Nested           | 2.98         | 0.94x (6% faster)    |
+| Direct           | 2.63         | 1.00x                |
+| Imported         | 2.26         | 0.86x (14% faster)   |
+| Nested           | 2.33         | 0.89x (11% faster)   |
 
 For high-performance applications:
 - Prefer imported macros over direct macro usage
@@ -622,7 +686,7 @@ Example usages:
 {% endapply %}
 
 {# Replace content #}
-{% apply replace('e', 'a') %}
+{% apply replace({'e': 'a'}) %}
     Hello there
 {% endapply %}
 {# Result: Hallo thara #}
@@ -662,6 +726,9 @@ Using these modifiers:
 - `{%- ... %}`: Removes whitespace before the block tag
 - `{% ... -%}`: Removes whitespace after the block tag
 - `{%- ... -%}`: Removes whitespace both before and after
+- `{{~ ... ~}}`, `{%~ ... ~%}`: Remove spaces and tabs, but not newlines
+
+As in Twig, the first newline after a `{% ... %}` tag or a comment is removed, so a tag alone on its line leaves no blank line.
 
 This feature helps you create cleaner output, especially when generating HTML with proper indentation in templates but needing compact output for production.
 
@@ -679,31 +746,31 @@ The library is designed with performance in mind:
 
 ### Benchmark Results
 
-Twig consistently outperforms other Go template engines, especially for complex templates:
+Measured with `go run complex_comparison.go` in the `benchmark` directory (v1.1.0, Go 1.27, Apple M5):
 
 | Engine      | Simple (µs/op) | Medium (µs/op) | Complex (µs/op) |
 |-------------|----------------|----------------|-----------------|
-| Twig        | 0.28           | 0.14           | 0.14            |
-| Go Template | 0.90           | 0.94           | 7.98            |
-| Pongo2      | 0.86           | 0.91           | 4.57            |
-| Stick       | 4.00           | 15.85          | 54.56           |
+| Twig        | 0.34           | 0.25           | 2.49            |
+| Go Template | 0.86           | 0.71           | 5.42            |
+| Pongo2      | 0.89           | 0.74           | 2.99            |
+| Stick       | 4.26           | 12.69          | 45.93           |
 
 For complex templates, Twig is:
-- **57x faster** than Go's standard library
-- **33x faster** than Pongo2
-- **390x faster** than Stick
+- **2.2x faster** than Go's standard library
+- **1.2x faster** than Pongo2
+- **18x faster** than Stick
 
-Twig also uses approximately **90% less memory** than Go's standard library while being **57x faster**.
+In `memory_benchmark.go`, Twig allocates about **70% fewer bytes** than Go's standard library (15.5 MB against 51.8 MB for 10,000 renders).
 
 ### Macro Performance
 
 | Macro Usage Type | Time (µs/op) | Relative Performance |
 |------------------|--------------|----------------------|
-| Direct           | 3.16         | 1.00x                |
-| Imported         | 2.30         | 0.73x (27% faster)   |
-| Nested           | 2.98         | 0.94x (6% faster)    |
+| Direct           | 2.63         | 1.00x                |
+| Imported         | 2.26         | 0.86x (14% faster)   |
+| Nested           | 2.33         | 0.89x (11% faster)   |
 
-See [full benchmark results](benchmark/BENCHMARK_RESULTS.md) for detailed comparison.
+The programs in the [benchmark](benchmark/) directory reproduce these numbers.
 
 ## Examples
 
@@ -714,13 +781,11 @@ The repository includes several example applications demonstrating various featu
 A basic example showing how to use Twig templates:
 
 ```go
-// From examples/simple/main.go
 package main
 
 import (
     "fmt"
     "github.com/semihalev/twig"
-    "os"
 )
 
 func main() {
@@ -729,7 +794,7 @@ func main() {
     
     // Load templates from memory
     template := "Hello, {{ name }}!"
-    engine.AddTemplateString("greeting", template)
+    engine.RegisterString("greeting", template)
     
     // Render the template
     context := map[string]interface{}{
@@ -755,7 +820,6 @@ package main
 import (
     "fmt"
     "github.com/semihalev/twig"
-    "os"
 )
 
 func main() {
@@ -834,7 +898,7 @@ func main() {
     {{ lorem(3) }}
     `
     
-    engine.AddTemplateString("example", template)
+    engine.RegisterString("example", template)
     
     // Render the template
     context := map[string]interface{}{
@@ -972,7 +1036,7 @@ See the `examples/compiled_templates` directory for a complete example.
 
 ## Installation Requirements
 
-- Go 1.18 or higher
+- Go 1.24 or higher
 - No external dependencies required (all dependencies are included in Go's standard library)
 
 ## Running Tests
@@ -992,14 +1056,11 @@ go tool cover -html=coverage.out
 
 ## Compatibility
 
-This implementation aims to be compatible with Twig PHP version 3.x syntax and features. While we strive for full compatibility, there may be some minor differences due to the nature of the Go language compared to PHP.
+This implementation renders templates as Twig 3 for PHP does: the same output, the same errors and the same syntax. Run with strict variables, as Twig's own test suite runs, 447 of the 475 template fixtures of Twig 3.31 pass; the others need Twig's PHP test extension, or test behavior Twig 4 removes. What is PHP-only, such as calling PHP classes or class constants, is not supported.
 
 ## Versioning Policy
 
-This project follows Semantic Versioning:
-- MAJOR version for incompatible API changes
-- MINOR version for backwards-compatible functionality additions
-- PATCH version for backwards-compatible bug fixes
+Releases are tagged `vX.Y.Z` and the import path stays `github.com/semihalev/twig`. Patch releases fix bugs. v1.1.0 changed what many templates render, to match Twig; read [Upgrading](RELEASE_NOTES.md#upgrading) in the release notes before you update from v1.0.x.
 
 ## Security Considerations
 
@@ -1007,7 +1068,8 @@ When using Twig or any template engine:
 
 - Never allow untrusted users to modify or create templates directly
 - Be cautious with user-provided variables in templates
-- Consider using the HTML escaping filters (`escape` or `e`) for user-provided content
+- Keep autoescaping on (the default), and use `|raw` or `twig.SafeString` only for HTML you trust
+- Use the sandbox for templates you do not fully trust
 - In sandbox mode (if implementing custom functions/filters), carefully validate inputs
 
 ## Contributing
@@ -1114,45 +1176,17 @@ The `parent()` function is especially useful for:
 - Extending headers or footers without duplicating content
 - Building complex layout hierarchies
 
-## Whitespace Control
-
-Twig provides fine-grained control over whitespace in templates using the dash (`-`) modifier:
-
-```twig
-<div>
-    {{- value -}}   {# Trims whitespace before and after output #}
-</div>
-
-{# Output: <div>value</div> (no whitespace between the tags and value) #}
-```
-
-Whitespace control modifiers can be applied to any tag:
-
-- `{{- ... }}`: Removes whitespace before the output
-- `{{ ... -}}`: Removes whitespace after the output 
-- `{%- ... %}`: Removes whitespace before the block tag
-- `{% ... -%}`: Removes whitespace after the block tag
-
-This allows for clean, readable template code without producing unwanted whitespace in the output:
-
-```twig
-{% for item in items -%}
-    {{ item }}
-{%- endfor %}
-
-{# No whitespace between items #}
-```
-
 ## Roadmap
 
 ✅ Features already implemented:
-- Full macro functionality with imports
+- Twig 3 syntax and output, checked against Twig's template fixtures
+- Full macro functionality with imports and `from ... import`
 - Comprehensive benchmarking including memory usage
-- Template inheritance and includes
-- Filters and functions
-- HTML escaping and safety
+- Template inheritance, includes, embeds and `use`
+- Filters, functions and tests, including arrow functions
+- HTML autoescaping and strict variables
 - Sandbox mode for enhanced security
-- Whitespace control with dash modifiers
+- Whitespace control with dash and tilde modifiers
 - Parent function for block inheritance
 
 Future development plans include:
@@ -1160,7 +1194,6 @@ Future development plans include:
 - Additional optimization techniques for macro evaluation
 - Template profiling tools for performance analysis
 - Additional loader types
-- Enhanced from ... import syntax for selective macro imports
 - Support for lazy-loading templates
 - Test coverage improvements
 - Plugin system for third-party extensions
