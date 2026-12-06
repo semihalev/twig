@@ -52,6 +52,7 @@ type Environment struct {
 	debug          bool
 	sandbox        bool
 	securityPolicy SecurityPolicy // Security policy for sandbox mode
+	strictVars     bool           // Twig's strict_variables
 
 	// The filters, functions and tests whose name has a *, in the order added
 	dynamicFilters, dynamicFunctions, dynamicTests []dynamicName
@@ -92,9 +93,12 @@ func (e *Engine) SetAutoReload(autoReload bool) {
 	e.autoReload = autoReload
 }
 
-// SetStrictVars sets whether strict variable access is enabled
+// SetStrictVars sets whether strict variable access is enabled: as Twig's
+// strict_variables, an undefined variable or a missing attribute or item is
+// an error, except where `is defined`, `??` or `default` asks for it
 func (e *Engine) SetStrictVars(strictVars bool) {
 	e.strictVars = strictVars
+	e.environment.strictVars = strictVars
 }
 
 // SetAutoescape sets whether printed values are HTML escaped by default

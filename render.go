@@ -38,6 +38,64 @@ type RenderContext struct {
 	imports            []Node            // A macro's template's top-level imports, not resolved yet
 	modules            map[string]string // The variables import set: the template each names
 	importsOf          *Template         // The template whose top-level imports are in effect
+	lenient            int               // Evaluating the operand of ?? or default: strict variables do not fail
+}
+
+// strict reports whether a missing variable, attribute or item is an error
+func (ctx *RenderContext) strict() bool {
+	return ctx.env != nil && ctx.env.strictVars && ctx.lenient == 0
+}
+
+// isVariableChain reports whether node is a variable or an attribute or item
+// of one: Twig's ?? and default do not fail on it with strict variables
+func isVariableChain(node Node) bool {
+	switch node.(type) {
+	case *VariableNode, *GetAttrNode, *GetItemNode, *nullSafeNode:
+		return true
+	}
+	return false
+}
+
+// missingError is the strict variables error for reading what (an
+// attribute, a key or a method) name of obj, which does not have it, as
+// Twig's getAttribute
+func (ctx *RenderContext) missingError(obj interface{}, name, what string, line int) error {
+	verb := "access"
+	if what == "a method" {
+		verb = "invoke"
+	}
+	v := reflect.ValueOf(obj)
+	if obj == nil || v.Kind() == reflect.Pointer && v.IsNil() {
+		return fmt.Errorf("impossible to %s %s (%q) on a null variable at line %d", verb, what, name, line)
+	}
+	// A scalar is named as PHP's get_debug_type names it
+	scalar := ""
+	switch v.Kind() {
+	case reflect.String:
+		scalar = "string"
+	case reflect.Bool:
+		scalar = "bool"
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
+		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		scalar = "int"
+	case reflect.Float32, reflect.Float64:
+		scalar = "float"
+	}
+	if scalar != "" {
+		return fmt.Errorf("impossible to %s %s (%q) on a %s variable (%q) at line %d", verb, what, name, scalar, ctx.ToString(obj), line)
+	}
+	if _, ok := obj.(*Hash); !ok && v.Kind() != reflect.Map && v.Kind() != reflect.Slice && v.Kind() != reflect.Array {
+		return fmt.Errorf("%s %q does not exist on %T at line %d", what, name, obj, line)
+	}
+	if what == "a method" {
+		return fmt.Errorf("impossible to invoke a method (%q) on a sequence/mapping at line %d", name, line)
+	}
+	keys, _ := (&CoreExtension{}).filterKeys(obj)
+	if n, _ := length(keys); n == 0 {
+		return fmt.Errorf("key %q does not exist as the sequence/mapping is empty at line %d", name, line)
+	}
+	joined, _ := (&CoreExtension{}).filterJoin(keys, ", ")
+	return fmt.Errorf("key %q for sequence/mapping with keys %q does not exist at line %d", name, ctx.ToString(joined), line)
 }
 
 // templateName is the name of the template being rendered
@@ -585,6 +643,9 @@ func (ctx *RenderContext) EvaluateExpression(node Node) (interface{}, error) {
 		if macro, ok := ctx.GetMacro(n.name); ok {
 			return macro, nil
 		}
+		if ctx.strict() {
+			return nil, fmt.Errorf("variable %q does not exist at line %d", n.name, n.line)
+		}
 		return nil, nil // Undefined is null, as GetVariable
 
 	case *GetAttrNode:
@@ -607,7 +668,11 @@ func (ctx *RenderContext) EvaluateExpression(node Node) (interface{}, error) {
 			}
 		}
 
-		return ctx.getAttribute(obj, attrStr)
+		value, err := ctx.getAttribute(obj, attrStr)
+		if err == nil && value == nil && ctx.strict() && !ctx.attrDefined(obj, attrStr) {
+			return nil, ctx.missingError(obj, attrStr, "an attribute", n.line)
+		}
+		return value, err
 
 	case *GetItemNode:
 		// Evaluate the container (array, slice, map)
@@ -622,11 +687,23 @@ func (ctx *RenderContext) EvaluateExpression(node Node) (interface{}, error) {
 			return nil, err
 		}
 
-		return ctx.getItem(container, index)
+		value, err := ctx.getItem(container, index)
+		if err == nil && value == nil && ctx.strict() && !ctx.itemExists(container, index) {
+			return nil, ctx.missingError(container, ctx.ToString(index), "a key", n.line)
+		}
+		return value, err
 
 	case *BinaryNode:
-		// First, evaluate the left side of the expression
+		// First, evaluate the left side of the expression; the left of ??
+		// may be undefined, even with strict variables
+		lenient := n.operator == "??" && isVariableChain(n.left)
+		if lenient {
+			ctx.lenient++
+		}
 		left, err := ctx.EvaluateExpression(n.left)
+		if lenient {
+			ctx.lenient--
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -788,16 +865,12 @@ func (ctx *RenderContext) EvaluateExpression(node Node) (interface{}, error) {
 				}
 			}
 
-			// Fallback - try calling it like a regular function
-			if IsDebugEnabled() && debugger.level >= DebugVerbose {
-				LogVerbose("Fallback - calling '%s' as a regular function", n.name)
+			// A method the value does not have is null, as in Twig, or an
+			// error with strict variables
+			if ctx.strict() {
+				return nil, ctx.missingError(moduleObj, n.name, "a method", n.line)
 			}
-			result, err := ctx.CallFunction(n.name, args)
-			if err != nil {
-				return nil, err
-			}
-
-			return result, nil
+			return nil, nil
 		}
 
 		// Check if it's a macro call
@@ -881,35 +954,7 @@ func (ctx *RenderContext) EvaluateExpression(node Node) (interface{}, error) {
 					return false, nil
 				}
 
-				attrName := ctx.ToString(attrNameNode)
-
-				// For maps, directly check if the key exists
-				if objMap, ok := obj.(map[string]interface{}); ok {
-					_, exists := objMap[attrName]
-					return exists, nil
-				}
-				if h, ok := obj.(*Hash); ok {
-					_, exists := h.Get(attrName)
-					return exists, nil
-				}
-				// A sequence has the item, as Twig: items.3 of two items is not
-				// Another name is a method of a slice type, which getAttribute
-				// finds; a missing one is null without an error
-				if k := reflect.ValueOf(obj).Kind(); k == reflect.Slice || k == reflect.Array {
-					if _, isIndex := seqIndex(attrName); isIndex {
-						return ctx.itemExists(obj, attrName), nil
-					}
-					v, err := ctx.getAttribute(obj, attrName)
-					return err == nil && v != nil, nil
-				}
-
-				// For other types, the attribute is there and reading it
-				// gives no error
-				if !attributeExists(obj, attrName) {
-					return false, nil
-				}
-				_, err = ctx.getAttribute(obj, attrName)
-				return err == nil, nil
+				return ctx.attrDefined(obj, ctx.ToString(attrNameNode)), nil
 			}
 
 			// An item that exists is defined even when its value is null
@@ -1105,6 +1150,41 @@ func seqIndex(key interface{}) (int, bool) {
 	}
 	f, err := toFloat64(key)
 	return int(f), err == nil
+}
+
+// attrDefined reports whether obj has the attribute attrName, as Twig's
+// `obj.attrName is defined`
+func (ctx *RenderContext) attrDefined(obj interface{}, attrName string) bool {
+	if obj == nil {
+		return false
+	}
+	// For maps, directly check if the key exists
+	if objMap, ok := obj.(map[string]interface{}); ok {
+		_, exists := objMap[attrName]
+		return exists
+	}
+	if h, ok := obj.(*Hash); ok {
+		_, exists := h.Get(attrName)
+		return exists
+	}
+	// A sequence has the item, as Twig: items.3 of two items is not
+	// Another name is a method of a slice type, which getAttribute
+	// finds; a missing one is null without an error
+	if k := reflect.ValueOf(obj).Kind(); k == reflect.Slice || k == reflect.Array {
+		if _, isIndex := seqIndex(attrName); isIndex {
+			return ctx.itemExists(obj, attrName)
+		}
+		v, err := ctx.getAttribute(obj, attrName)
+		return err == nil && v != nil
+	}
+
+	// For other types, the attribute is there and reading it
+	// gives no error
+	if !attributeExists(obj, attrName) {
+		return false
+	}
+	_, err := ctx.getAttribute(obj, attrName)
+	return err == nil
 }
 
 // itemExists reports whether container has the item index, as PHP's

@@ -180,7 +180,16 @@ func (ctx *RenderContext) filterNodeValue(n *FilterNode) (interface{}, []interfa
 		}
 		value = preEscapeSafe(value, inner.filter, innerArgs)
 	} else {
-		if value, err = ctx.EvaluateExpression(n.node); err != nil {
+		// The value of default may be undefined, even with strict variables
+		lenient := n.filter == "default" && isVariableChain(n.node)
+		if lenient {
+			ctx.lenient++
+		}
+		value, err = ctx.EvaluateExpression(n.node)
+		if lenient {
+			ctx.lenient--
+		}
+		if err != nil {
 			return nil, nil, err
 		}
 		// A string literal is safe (Twig's constant), so pre-escape skips it

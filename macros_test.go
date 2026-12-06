@@ -587,3 +587,15 @@ func TestChildImportsRunOnce(t *testing.T) {
 		t.Errorf("6 more blocks cost %v allocations with imports, %v without", with, without)
 	}
 }
+
+// An import in a for loop's body is the template's: it stays after the loop,
+// as Twig's import_in_body fixture
+func TestImportInLoopBody(t *testing.T) {
+	e := New()
+	e.SetStrictVars(true)
+	e.RegisterString("t", `{% macro hello(name) %}Hello {{ name }}{% endmacro %}`+
+		`{% for name in ['Fabien'] %}{% import _self as macros %}{{ macros.hello(name) }}, {% endfor %}{{ macros.hello('Twig') }}`)
+	if got, err := e.Render("t", nil); err != nil || got != "Hello Fabien, Hello Twig" {
+		t.Errorf("got %q, %v", got, err)
+	}
+}

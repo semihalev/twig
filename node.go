@@ -1088,8 +1088,12 @@ func (n *ImportNode) Render(w io.Writer, ctx *RenderContext) error {
 		macros[name] = macro
 	}
 
-	// Set the module variable in the current context
+	// Set the module variable in the current context; an import is the
+	// template's, as in Twig, so it does not end with a for loop
+	loopDepth := ctx.loopDepth
+	ctx.loopDepth = 0
 	ctx.SetVariable(n.module, macros)
+	ctx.loopDepth = loopDepth
 	if ctx.modules == nil {
 		ctx.modules = make(map[string]string)
 	}
@@ -1644,7 +1648,15 @@ func (ctx *RenderContext) evaluateLiteral(node Node) (interface{}, bool, error) 
 		return ctx.evaluateLiteral(n.falseExpr)
 	case *BinaryNode:
 		if n.operator == "??" {
+			// The left of ?? may be undefined, even with strict variables
+			lenient := isVariableChain(n.left)
+			if lenient {
+				ctx.lenient++
+			}
 			left, literal, err := ctx.evaluateLiteral(n.left)
+			if lenient {
+				ctx.lenient--
+			}
 			if err != nil || left != nil {
 				return left, literal, err
 			}
