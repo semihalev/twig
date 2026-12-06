@@ -1648,6 +1648,12 @@ func (ctx *RenderContext) evaluateLiteral(node Node) (interface{}, bool, error) 
 		return ctx.evaluateLiteral(n.falseExpr)
 	case *BinaryNode:
 		if n.operator == "??" {
+			if missing, err := ctx.missingBlock(n.left); missing || err != nil {
+				if err != nil {
+					return nil, false, err
+				}
+				return ctx.evaluateLiteral(n.right)
+			}
 			// The left of ?? may be undefined, even with strict variables
 			lenient := isVariableChain(n.left)
 			if lenient {

@@ -112,3 +112,14 @@ func TestTemplateFromString(t *testing.T) {
 		t.Error("want a syntax error")
 	}
 }
+
+// block() ?? x is x when the block does not exist, as Twig: ?? tests that
+// it is defined; an empty block is defined
+func TestBlockNullCoalesce(t *testing.T) {
+	engine := New()
+	src := `{% block a %}A{% endblock %}{% block e %}{% endblock %}|{{ block('nope') ?? 'd' }}|{{ block('a') ?? 'd' }}|{{ block('nope', 't') ?? 'd2' }}|{{ block('e') ?? 'd3' }}|{{ (block('nope') ?? 'd4')|upper }}|{% set x = block('nope') ?? 'd5' %}{{ x }}`
+	engine.RegisterString("t", src)
+	if got, err := engine.Render("t", nil); err != nil || got != "A|d|A|d2||D4|d5" {
+		t.Errorf("got %q, %v, want %q", got, err, "A|d|A|d2||D4|d5")
+	}
+}

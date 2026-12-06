@@ -219,6 +219,17 @@ func (ctx *RenderContext) blockDefined(call *FunctionNode) (bool, error) {
 	return ok, err
 }
 
+// missingBlock reports whether node is a block() call whose block does not
+// exist: block('x') ?? 'd' is then d, as Twig's ?? tests it is defined
+func (ctx *RenderContext) missingBlock(node Node) (bool, error) {
+	call, ok := node.(*FunctionNode)
+	if !ok || call.name != "block" || call.moduleExpr != nil {
+		return false, nil
+	}
+	defined, err := ctx.blockDefined(call)
+	return !defined, err
+}
+
 // renderToString renders nodes into a string that is already escaped
 func renderToString(ctx *RenderContext, nodes ...Node) (interface{}, error) {
 	buf := NewStringBuffer()

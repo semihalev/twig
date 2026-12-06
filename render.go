@@ -694,6 +694,14 @@ func (ctx *RenderContext) EvaluateExpression(node Node) (interface{}, error) {
 		return value, err
 
 	case *BinaryNode:
+		if n.operator == "??" {
+			if missing, err := ctx.missingBlock(n.left); missing || err != nil {
+				if err != nil {
+					return nil, err
+				}
+				return ctx.EvaluateExpression(n.right)
+			}
+		}
 		// First, evaluate the left side of the expression; the left of ??
 		// may be undefined, even with strict variables
 		lenient := n.operator == "??" && isVariableChain(n.left)
