@@ -74,6 +74,7 @@ func NewFileSystemLoader(paths []string) *FileSystemLoader {
 func (l *FileSystemLoader) find(name string) (string, os.FileInfo, error) {
 	l.mu.RLock()
 	filePath, ok := l.templatePaths[name]
+	suffix := l.suffix
 	l.mu.RUnlock()
 	if ok {
 		if info, err := os.Stat(filePath); err == nil {
@@ -94,8 +95,8 @@ func (l *FileSystemLoader) find(name string) (string, os.FileInfo, error) {
 		}
 
 		// Add suffix if not already present
-		if !strings.HasSuffix(filePath, l.suffix) {
-			filePath += l.suffix
+		if !strings.HasSuffix(filePath, suffix) {
+			filePath += suffix
 		}
 
 		if info, err := os.Stat(filePath); err == nil && !info.IsDir() {
