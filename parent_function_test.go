@@ -142,70 +142,55 @@ func TestSimpleMultiLevelParentFunction(t *testing.T) {
 	inOrderCheck(t, output, "Base content", "Middle content")
 }
 
+// parent() renders the next definition up the chain, at any depth
 func TestThreeLevelParentFunction(t *testing.T) {
-	t.Skip("Multi-level parent() inheritance not yet implemented")
-	// Let's try a simpler approach to debug the issue
-	engine := New()
-
-	// Enable debug mode
-	SetDebugLevel(DebugInfo)
-	engine.SetDebug(true)
-
-	// Create a more basic version with just one middle parent() call
-	baseTemplate := `<!-- BASE TEMPLATE -->
-{% block content %}
-<div>Base content</div>
-{% endblock %}
-`
-
-	// Middle template with parent() call
-	middleTemplate := `<!-- MIDDLE TEMPLATE -->
-{% extends "base.twig" %}
-{% block content %}
-<div class="middle">
-    <p>Middle content before parent</p>
-    {{ parent() }}
-    <p>Middle content after parent</p>
-</div>
-{% endblock %}
-`
-
-	// Child template that just extends middle, no parent() call
-	childTemplate := `<!-- CHILD TEMPLATE -->
-{% extends "middle.twig" %}
-{% block content %}
-<div class="child">
-    <h1>Child content</h1>
-    {{ parent() }}
-</div>
-{% endblock %}
-`
-
-	// Register the templates
-	engine.RegisterString("base.twig", baseTemplate)
-	engine.RegisterString("middle.twig", middleTemplate)
-	engine.RegisterString("child.twig", childTemplate)
-
-	// Render the child template which should access both parent and grandparent
-	output, err := engine.Render("child.twig", nil)
-	if err != nil {
-		t.Fatalf("Failed to render template: %v", err)
+	templates := map[string]string{
+		"base":   `[{% block t %}base{% endblock %}]`,
+		"middle": `{% extends "base" %}{% block t %}mid {{ parent() }}{% endblock %}`,
+		"plain":  `{% extends "base" %}{% block t %}plain{% endblock %}`,
+		"empty":  `{% extends "base" %}{% block t %}{% endblock %}`,
+		"show":   `[{% block t %}{{ v }}{% endblock %}]`,
+		"again":  `[{% block t %}b{% endblock %}]{{ block('t') }}`,
+		"nested": `[{% block t %}base{% block inner %}I{% endblock %}{% endblock %}]`,
+		"outer":  `{% extends "nested" %}{% block t %}o{{ parent() }}{% endblock %}`,
+		"spl":    `{% spaceless %}[{% block t %}base{% endblock %}]{% endspaceless %}`,
 	}
-
-	// Print the output for debugging
-	t.Logf("Rendered output:\n%s", output)
-
-	// Test the output
-	mustContain(t, output, "BASE TEMPLATE")
-	mustContain(t, output, "Base content")
-	mustContain(t, output, "Middle content")
-	mustContain(t, output, "Child header")
-	mustContain(t, output, "Child footer")
-
-	// Check order of content - should nest properly
-	inOrderCheck(t, output, "Child header", "Base content")
-	inOrderCheck(t, output, "Base content", "Middle content")
-	inOrderCheck(t, output, "Middle content", "Child footer")
+	cases := []struct{ name, tpl, want string }{
+		{"middle uses parent", `{% extends "middle" %}`, "[mid base]"},
+		{"both use parent", `{% extends "middle" %}{% block t %}p {{ parent() }}{% endblock %}`, "[p mid base]"},
+		{"parent twice", `{% extends "middle" %}{% block t %}{{ parent() }}|{{ parent() }}{% endblock %}`, "[mid base|mid base]"},
+		{"middle without parent", `{% extends "plain" %}{% block t %}p {{ parent() }}{% endblock %}`, "[p plain]"},
+		{"filtered", `{% extends "middle" %}{% block t %}{{ parent()|upper }}{% endblock %}`, "[MID BASE]"},
+		{"in a loop", `{% extends "middle" %}{% block t %}{% for i in [1, 2] %}{{ i }}{{ parent() }}{% endfor %}{% endblock %}`, "[1mid base2mid base]"},
+		{"sees variables", `{% extends "show" %}{% block t %}{% set v = 'x' %}{{ parent() }}{% endblock %}`, "[x]"},
+		{"empty override", `{% extends "empty" %}`, "[]"},
+		{"empty override, parent", `{% extends "empty" %}{% block t %}p{{ parent() }}{% endblock %}`, "[p]"},
+		{"block() function", `{% extends "again" %}{% block t %}p{{ parent() }}{% endblock %}`, "[pb]pb"},
+		{"nested block", `{% extends "nested" %}{% block inner %}n{{ parent() }}{% endblock %}`, "[basenI]"},
+		{"nested block, two levels", `{% extends "outer" %}{% block inner %}2{{ parent() }}{% endblock %}`, "[obase2I]"},
+		{"in spaceless", `{% extends "spl" %}{% block t %}s{{ parent() }}{% endblock %}`, "[sbase]"},
+		{"escaped once", `{% extends "base" %}{% block t %}<{{ parent() }}>{% endblock %}`, "[<base>]"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			e := New()
+			for name, src := range templates {
+				if err := e.RegisterString(name, src); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := e.RegisterString("page", c.tpl); err != nil {
+				t.Fatal(err)
+			}
+			got, err := e.Render("page", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got != c.want {
+				t.Errorf("got %q, want %q", got, c.want)
+			}
+		})
+	}
 }
 
 func TestParentFunctionErrors(t *testing.T) {

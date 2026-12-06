@@ -535,49 +535,22 @@ func (n *BlockNode) Release() {
 
 // Render renders the block node
 func (n *BlockNode) Render(w io.Writer, ctx *RenderContext) error {
-	// Determine which content to use - from context blocks or default
-	var content []Node
-
-	// Store the current block content as parent content if needed
-	// This is critical for multi-level inheritance
-	if _, exists := ctx.parentBlocks[n.name]; !exists {
-		// First time we've seen this block - store its original content
-		// This needs to happen for any block, not just in extending templates
-		if blockContent, ok := ctx.blocks[n.name]; ok && len(blockContent) > 0 {
-			// Store the content from blocks
-			ctx.parentBlocks[n.name] = blockContent
-		} else {
-			// Otherwise store the default body
-			ctx.parentBlocks[n.name] = n.body
-		}
-	}
-
-	// Now get the content to render
-	if blockContent, ok := ctx.blocks[n.name]; ok && len(blockContent) > 0 {
-		content = blockContent
-	} else {
-		// Otherwise, use the default content from this block node
+	// The most derived definition, even an empty one, else this one
+	content, ok := ctx.blocks[n.name]
+	if !ok {
 		content = n.body
 	}
 
-	// Save the current block for parent() function support
-	previousBlock := ctx.currentBlock
-	ctx.currentBlock = n
+	// parent() in it renders parentBlocks[n.name][0]
+	previousBlock, previousLevel := ctx.currentBlock, ctx.blockLevel
+	ctx.currentBlock, ctx.blockLevel = n.name, 0
+	defer func() { ctx.currentBlock, ctx.blockLevel = previousBlock, previousLevel }()
 
-	// Create an isolated context for rendering this block
-	// This prevents parent() from accessing the wrong block context
-	blockCtx := ctx
-
-	// Render the appropriate content
 	for _, node := range content {
-		err := node.Render(w, blockCtx)
-		if err != nil {
+		if err := node.Render(w, ctx); err != nil {
 			return err
 		}
 	}
-
-	// Restore the previous block
-	ctx.currentBlock = previousBlock
 	return nil
 }
 
@@ -642,23 +615,10 @@ func (n *ExtendsNode) Render(w io.Writer, ctx *RenderContext) error {
 	// Ensure the context is released even if an error occurs
 	defer parentCtx.Release()
 
-	// First, copy any existing parent blocks to maintain the inheritance chain
-	// This allows for multi-level parent() calls to work properly
-	for name, nodes := range ctx.parentBlocks {
-		// Copy to the new context to preserve the inheritance chain
-		parentCtx.parentBlocks[name] = nodes
-	}
-
-	// Extract blocks from the parent template and store them as parent blocks
-	// for any blocks defined in the child but not yet in the parent chain
-	if rootNode, ok := parentTemplate.nodes.(*RootNode); ok {
-		// Use recursive collection to find all blocks in parent template
-		// Store parent blocks that we don't already have
-		for blockName, blockBody := range rootNode.templateBlocks() {
-			if _, exists := parentCtx.parentBlocks[blockName]; !exists {
-				parentCtx.parentBlocks[blockName] = blockBody
-			}
-		}
+	// Copy the overridden definitions collected so far; the parent template
+	// adds its own when it renders
+	for name, defs := range ctx.parentBlocks {
+		parentCtx.parentBlocks[name] = defs
 	}
 
 	// Finally, copy all block definitions from the child context
@@ -1359,8 +1319,11 @@ func (n *ApplyNode) Render(w io.Writer, ctx *RenderContext) error {
 func collectBlocks(node Node, blocks map[string][]Node) {
 	switch n := node.(type) {
 	case *BlockNode:
-		// Found a block - register it
+		// Found a block - register it, and the blocks nested in it
 		blocks[n.name] = n.body
+		for _, child := range n.body {
+			collectBlocks(child, blocks)
+		}
 	case *RootNode:
 		// Recursively collect from all children
 		for _, child := range n.children {
@@ -1401,6 +1364,10 @@ func collectBlocks(node Node, blocks map[string][]Node) {
 		for _, child := range n.body {
 			collectBlocks(child, blocks)
 		}
+	case *SpacelessNode:
+		for _, child := range n.body {
+			collectBlocks(child, blocks)
+		}
 	case *MacroNode:
 		// Collect blocks from macro body
 		for _, child := range n.body {
@@ -1416,23 +1383,17 @@ func collectBlocks(node Node, blocks map[string][]Node) {
 func (n *RootNode) Render(w io.Writer, ctx *RenderContext) error {
 	// First pass: collect blocks and check for extends
 	var extendsNode *ExtendsNode
-	var hasChildBlocks bool
 
-	// Check if this is being rendered as a parent template (ctx.extending is true)
-	// In that case, we should NOT override block definitions
-	if ctx.extending {
-		hasChildBlocks = true
-	}
-
-	// First register all blocks in this template before processing extends
-	// Needed to ensure all blocks are available for parent() calls
-	// Use recursive collection to find blocks at all levels
-	// Register collected blocks
+	// Register this template's blocks before processing extends. Rendered
+	// as a parent (ctx.extending), a block a child already defines is not
+	// replaced: this definition goes after the child's ones, for parent().
+	// Rendered on its own, its blocks start a new chain.
 	for blockName, blockBody := range n.templateBlocks() {
-		// Only register blocks that haven't been defined by a child template
-		if !hasChildBlocks || ctx.blocks[blockName] == nil {
-			// Register the block
+		if _, defined := ctx.blocks[blockName]; ctx.extending && defined {
+			ctx.parentBlocks[blockName] = append(ctx.parentBlocks[blockName], blockBody)
+		} else {
 			ctx.blocks[blockName] = blockBody
+			delete(ctx.parentBlocks, blockName)
 		}
 	}
 
@@ -1518,19 +1479,6 @@ func (n *PrintNode) Render(w io.Writer, ctx *RenderContext) error {
 			message := fmt.Sprintf("Error evaluating print expression at line %d", n.line)
 			LogError(err, message)
 		}
-		return err
-	}
-
-	// Handle special case for parent() function which returns func(*RenderContext)(interface{}, error)
-	if parentFunc, ok := result.(func(*RenderContext) (interface{}, error)); ok {
-		// This is the parent function - execute it with the current context
-		parentResult, err := parentFunc(ctx)
-		if err != nil {
-			return err
-		}
-
-		// Write the parent result
-		_, err = WriteString(w, ctx.ToString(parentResult))
 		return err
 	}
 

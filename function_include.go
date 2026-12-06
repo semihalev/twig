@@ -71,6 +71,7 @@ func (ctx *RenderContext) callBlockFunction(args []interface{}) (interface{}, er
 
 	template := ctx.lastLoadedTemplate
 	content, ok := ctx.blocks[name]
+	inChain := ok // The block of this render: parent() in it works
 	if len(args) > 1 && args[1] != nil {
 		if ctx.engine == nil {
 			return nil, errors.New("no template engine available to load a template")
@@ -80,7 +81,7 @@ func (ctx *RenderContext) callBlockFunction(args []interface{}) (interface{}, er
 		if err != nil {
 			return nil, err
 		}
-		ok = false
+		ok, inChain = false, false
 	}
 	if !ok && template != nil {
 		if root, isRoot := template.nodes.(*RootNode); isRoot {
@@ -94,6 +95,10 @@ func (ctx *RenderContext) callBlockFunction(args []interface{}) (interface{}, er
 	blockCtx := ctx.Clone()
 	defer blockCtx.Release()
 	blockCtx.lastLoadedTemplate = template
+	blockCtx.currentBlock, blockCtx.blockLevel = "", 0
+	if inChain {
+		blockCtx.currentBlock = name
+	}
 	return renderToString(blockCtx, content...)
 }
 

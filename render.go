@@ -20,16 +20,16 @@ type RenderContext struct {
 	data               map[string]interface{} // Caller's variables, read only (never written to)
 	context            map[string]interface{} // Variables set while rendering; shadow data
 	blocks             map[string][]Node
-	parentBlocks       map[string][]Node // Original block content from parent templates
+	parentBlocks       map[string][][]Node // The definitions a block's rendered one overrides, nearest first
 	macros             map[string]Node
 	parent             *RenderContext
-	engine             *Engine    // Reference to engine for loading templates
-	extending          bool       // Whether this template extends another
-	currentBlock       *BlockNode // Current block being rendered (for parent() function)
-	inParentCall       bool       // Flag to indicate if we're currently rendering a parent() call
-	sandboxed          bool       // Flag indicating if this context is sandboxed
-	autoescape         string     // Escaping strategy for printed values, "" for none
-	lastLoadedTemplate *Template  // The template that created this context (for resolving relative paths)
+	engine             *Engine   // Reference to engine for loading templates
+	extending          bool      // Whether this template extends another
+	currentBlock       string    // Name of the block being rendered, "" outside blocks (for parent())
+	blockLevel         int       // parentBlocks[currentBlock] index parent() renders
+	sandboxed          bool      // Flag indicating if this context is sandboxed
+	autoescape         string    // Escaping strategy for printed values, "" for none
+	lastLoadedTemplate *Template // The template that created this context (for resolving relative paths)
 }
 
 // renderContextPool is a sync.Pool for RenderContext objects. A pooled
@@ -39,7 +39,7 @@ var renderContextPool = sync.Pool{
 		return &RenderContext{
 			context:      make(map[string]interface{}, 8),
 			blocks:       make(map[string][]Node, 8),
-			parentBlocks: make(map[string][]Node, 8),
+			parentBlocks: make(map[string][][]Node, 8),
 			macros:       make(map[string]Node, 8),
 		}
 	},
@@ -228,6 +228,11 @@ func (ctx *RenderContext) Clone() *RenderContext {
 	for name, nodes := range ctx.blocks {
 		newCtx.blocks[name] = nodes
 	}
+	for name, defs := range ctx.parentBlocks {
+		newCtx.parentBlocks[name] = defs
+	}
+	newCtx.currentBlock = ctx.currentBlock
+	newCtx.blockLevel = ctx.blockLevel
 
 	// Copy macros by reference (no need to deep copy)
 	for name, macro := range ctx.macros {
@@ -292,15 +297,13 @@ func (ctx *RenderContext) CallMacro(w io.Writer, name string, args []interface{}
 
 // CallFunction calls a function with the given arguments
 func (ctx *RenderContext) CallFunction(name string, args []interface{}) (interface{}, error) {
+	if name == "parent" {
+		return ctx.renderParentBlock()
+	}
+
 	// Check if it's a function in the environment
 	if ctx.env != nil {
 		if fn, ok := ctx.env.functions[name]; ok {
-			// Special case for parent() function which needs access to the RenderContext
-			if name == "parent" {
-				return fn(args...)
-			}
-
-			// Regular function call
 			result, err := fn(args...)
 			if s, ok := result.(string); ok && err == nil && safeFunctions[name] {
 				return SafeString(s), nil
@@ -344,6 +347,31 @@ func (ctx *RenderContext) renderMacro(macro interface{}, name string, args []int
 	defer buf.Release()
 	if err := macroNode.CallMacro(buf, ctx, args...); err != nil {
 		return nil, err
+	}
+	return SafeString(buf.String()), nil
+}
+
+// renderParentBlock implements parent(): it renders the definition that the
+// one of the current block being rendered overrides, with the current
+// variables, and a parent() in it renders the next one up
+func (ctx *RenderContext) renderParentBlock() (interface{}, error) {
+	if ctx.currentBlock == "" {
+		return nil, errors.New("parent() function can only be used within a block")
+	}
+	name, level := ctx.currentBlock, ctx.blockLevel
+	defs := ctx.parentBlocks[name]
+	if level >= len(defs) {
+		return nil, fmt.Errorf("no parent block content found for block '%s'", name)
+	}
+
+	buf := GetBuffer()
+	defer buf.Release()
+	ctx.blockLevel = level + 1
+	defer func() { ctx.blockLevel = level }()
+	for _, node := range defs[level] {
+		if err := node.Render(buf, ctx); err != nil {
+			return nil, err
+		}
 	}
 	return SafeString(buf.String()), nil
 }

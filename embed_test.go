@@ -10,6 +10,7 @@ func TestEmbed(t *testing.T) {
 		"card":   `<{% block title %}T{% endblock %}|{% block body %}B{% endblock %}|{{ name }}>`,
 		"base":   `[{% block title %}base{% endblock %}]`,
 		"middle": `{% extends "base" %}{% block title %}mid{% endblock %}`,
+		"midp":   `{% extends "base" %}{% block title %}mid {{ parent() }}{% endblock %}`,
 	}
 	cases := []struct{ name, tpl, want string }{
 		{"default blocks", `{% embed "card" %}{% endembed %}`, "<T|B|bob>"},
@@ -20,6 +21,13 @@ func TestEmbed(t *testing.T) {
 		{"ignore missing", `a{% embed "nope" ignore missing %}{% endembed %}b`, "ab"},
 		{"twice", `{% embed "card" %}{% block body %}1{% endblock %}{% endembed %}{% embed "card" %}{% block body %}2{% endblock %}{% endembed %}`, "<T|1|bob><T|2|bob>"},
 		{"embedded extends", `{% embed "middle" %}{% endembed %}`, "[mid]"},
+		{"embedded extends with parent", `{% embed "midp" %}{% block title %}e {{ parent() }}{% endblock %}{% endembed %}`, "[e mid base]"},
+		{
+			// Outer definitions of the same block are not in the embed's chain
+			"outer chain",
+			`{% block title %}O{% endblock %}{% embed "midp" %}{% endembed %}`,
+			"O[mid base]",
+		},
 		{"trim", `{%- embed "card" -%} {%- block body -%} y {%- endblock -%} {%- endembed -%}`, "<T|y|bob>"},
 		{
 			// The outer template's block of the same name does not leak in,

@@ -30,6 +30,7 @@ Templates written for Twig now render the same output here:
 - Attributes of Go values work the Twig way: `user.name` reads the field `Name` or the methods `Name()`, `GetName()`, `IsName()`, `HasName()`; embedded fields, typed maps (`map[string]string`), `items.0`, `obj['attr']` and method calls with arguments (`obj.method(1, 'a')`) are supported.
 - No panic on a null key into a typed map (`intMap[missing]`) nor on `in` over a list of more than 50 maps.
 - `matches` accepts Go regexp classes such as `[\d]` and caches compiled patterns.
+- `parent()` works at any depth of inheritance (a middle template's `parent()` failed), in loops and filters (`parent()|upper`), and sees the block's variables; an empty block override renders empty instead of the parent's content. Rendering a child template is about twice as fast, with 12 → 4 allocations.
 - New operators: `??`, `**`, `//`, `..` and `?:`.
 - A macro call used as a value (`[_self.m(1)]|join`, `_self.m(1) == '...'`, in a filter argument) is its output, marked safe; it printed a function pointer.
 - `null` is 0 in arithmetic and comparisons (`null + 1` was an error), so `reduce` works without an initial value. `null == 0`, `null == ''` and `null == []` are true, as in PHP 8.
