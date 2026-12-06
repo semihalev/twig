@@ -850,8 +850,14 @@ func (ctx *RenderContext) EvaluateExpression(node Node) (interface{}, error) {
 					return exists, nil
 				}
 				// A sequence has the item, as Twig: items.3 of two items is not
+				// Another name is a method of a slice type, which getAttribute
+				// finds; a missing one is null without an error
 				if k := reflect.ValueOf(obj).Kind(); k == reflect.Slice || k == reflect.Array {
-					return ctx.itemExists(obj, attrName), nil
+					if _, isIndex := seqIndex(attrName); isIndex {
+						return ctx.itemExists(obj, attrName), nil
+					}
+					v, err := ctx.getAttribute(obj, attrName)
+					return err == nil && v != nil, nil
 				}
 
 				// For other types, try to get the attribute but catch the error
