@@ -76,47 +76,107 @@ func (e *CoreExtension) GetName() string {
 // GetFilters returns the core filters
 func (e *CoreExtension) GetFilters() map[string]FilterFunc {
 	return map[string]FilterFunc{
-		"default":       e.filterDefault,
-		"escape":        e.filterEscape,
-		"e":             e.filterEscape, // alias for escape
-		"upper":         e.filterUpper,
-		"lower":         e.filterLower,
-		"trim":          e.filterTrim,
-		"raw":           e.filterRaw,
-		"length":        e.filterLength,
-		"count":         e.filterLength, // alias for length
-		"join":          e.filterJoin,
-		"split":         e.filterSplit,
-		"date":          e.filterDate,
-		"date_modify":   e.filterDateModify,
-		"url_encode":    e.filterUrlEncode,
-		"capitalize":    e.filterCapitalize,
-		"title":         e.filterTitle, // Title case filter
-		"first":         e.filterFirst,
-		"last":          e.filterLast,
-		"slice":         e.filterSlice,
-		"reverse":       e.filterReverse,
-		"sort":          e.filterSort,
-		"keys":          e.filterKeys,
-		"shuffle":       e.filterShuffle,
-		"invoke":        e.filterInvoke,
-		"batch":         e.filterBatch,
-		"column":        e.filterColumn,
-		"map":           e.filterMap,
-		"filter":        e.filterFilter,
-		"reduce":        e.filterReduce,
-		"find":          e.filterFind,
-		"merge":         e.filterMerge,
-		"replace":       e.filterReplace,
-		"striptags":     e.filterStripTags,
-		"number_format": e.filterNumberFormat,
-		"abs":           e.filterAbs,
-		"round":         e.filterRound,
-		"nl2br":         e.filterNl2Br,
-		"format":        e.filterFormat,
-		"json_encode":   e.filterJsonEncode,
-		"spaceless":     e.filterSpaceless,
+		"default":          e.filterDefault,
+		"escape":           e.filterEscape,
+		"e":                e.filterEscape, // alias for escape
+		"upper":            e.filterUpper,
+		"lower":            e.filterLower,
+		"trim":             e.filterTrim,
+		"raw":              e.filterRaw,
+		"length":           e.filterLength,
+		"count":            e.filterLength, // alias for length
+		"join":             e.filterJoin,
+		"split":            e.filterSplit,
+		"date":             e.filterDate,
+		"date_modify":      e.filterDateModify,
+		"url_encode":       e.filterUrlEncode,
+		"capitalize":       e.filterCapitalize,
+		"title":            e.filterTitle, // Title case filter
+		"first":            e.filterFirst,
+		"last":             e.filterLast,
+		"slice":            e.filterSlice,
+		"reverse":          e.filterReverse,
+		"sort":             e.filterSort,
+		"keys":             e.filterKeys,
+		"shuffle":          e.filterShuffle,
+		"invoke":           e.filterInvoke,
+		"batch":            e.filterBatch,
+		"column":           e.filterColumn,
+		"map":              e.filterMap,
+		"filter":           e.filterFilter,
+		"reduce":           e.filterReduce,
+		"find":             e.filterFind,
+		"merge":            e.filterMerge,
+		"replace":          e.filterReplace,
+		"striptags":        e.filterStripTags,
+		"number_format":    e.filterNumberFormat,
+		"abs":              e.filterAbs,
+		"round":            e.filterRound,
+		"nl2br":            e.filterNl2Br,
+		"format":           e.filterFormat,
+		"json_encode":      e.filterJsonEncode,
+		"spaceless":        e.filterSpaceless,
+		"convert_encoding": e.filterConvertEncoding,
 	}
+}
+
+// encodingName gives the name filterConvertEncoding knows a charset by
+func encodingName(name string) string {
+	switch strings.ToUpper(name) {
+	case "UTF-8", "UTF8":
+		return "UTF-8"
+	case "ISO-8859-1", "ISO8859-1", "LATIN1":
+		return "ISO-8859-1"
+	case "ASCII", "US-ASCII":
+		return "ASCII"
+	}
+	return ""
+}
+
+// filterConvertEncoding converts a string from one charset to another, as
+// Twig's iconv: UTF-8, ISO-8859-1 and ASCII only. An unknown charset, an
+// invalid string or a character the target charset lacks gives an empty
+// string, as iconv's false does
+func (e *CoreExtension) filterConvertEncoding(value interface{}, args ...interface{}) (interface{}, error) {
+	if len(args) < 2 {
+		return nil, fmt.Errorf("convert_encoding filter requires the to and from charsets")
+	}
+	s := toString(value)
+	to, from := encodingName(toString(args[0])), encodingName(toString(args[1]))
+	if to == "" || from == "" || from == "UTF-8" && !utf8.ValidString(s) {
+		return "", nil
+	}
+
+	// Decode to runes
+	var runes []rune
+	if from == "UTF-8" {
+		runes = []rune(s)
+	} else {
+		runes = make([]rune, len(s))
+		for i := 0; i < len(s); i++ {
+			if from == "ASCII" && s[i] >= 0x80 {
+				return "", nil
+			}
+			runes[i] = rune(s[i])
+		}
+	}
+
+	// Encode in the target charset
+	if to == "UTF-8" {
+		return string(runes), nil
+	}
+	limit := rune(0xFF)
+	if to == "ASCII" {
+		limit = 0x7F
+	}
+	b := make([]byte, len(runes))
+	for i, r := range runes {
+		if r > limit {
+			return "", nil
+		}
+		b[i] = byte(r)
+	}
+	return string(b), nil
 }
 
 // GetFunctions returns the core functions

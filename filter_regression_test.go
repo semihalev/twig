@@ -556,6 +556,7 @@ func TestDateModify(t *testing.T) {
 		{`{{ '2020-03-15'|date_modify('1 month ago')|date('Y-m-d') }}`, "2020-02-15"},
 		{`{{ '2020-03-15 10:30'|date_modify('+1year -1sec')|date('Y-m-d H:i:s') }}`, "2021-03-15 10:29:59"},
 		{`{{ '2020-03-15 10:30'|date_modify('tomorrow')|date('Y-m-d H:i') }}`, "2020-03-16 00:00"},
+		{`{{ 'é'|convert_encoding('ISO-8859-1', 'UTF-8')|length }}|{{ 'é'|convert_encoding('latin1', 'utf8')|convert_encoding(from='ISO-8859-1', to='UTF-8') }}|{{ 'é'|convert_encoding('ASCII', 'UTF-8') }}|{{ 'a'|convert_encoding('FOO', 'UTF-8') }}|{{ 5|convert_encoding('ASCII', 'UTF-8') }}`, "1|é|||5"},
 		{`{{ '2020-03-15 10:30'|date_modify(modifier='noon')|date('H:i') }}`, "12:00"},
 		{`{{ date('+1 day')|date('Y-m-d') }}`, tomorrow},
 		{`{{ 'tomorrow'|date('Y-m-d') }}`, tomorrow},
