@@ -228,6 +228,9 @@ func TestGuardTag(t *testing.T) {
 		`{% guard filter nope %}{{ 'a'|nope }}{% else %}n{% endguard %}`:                           "n",
 		`{% guard test odd %}{{ 1 is odd }}{% endguard %}`:                                         "1",
 		`{% guard test nope %}y{% else %}n{% endguard %}`:                                          "n",
+		`{% guard test same as %}y{% else %}n{% endguard %}`:                                       "y",
+		`{% guard test divisible by %}y{% else %}n{% endguard %}`:                                  "y",
+		`{% guard test same is %}y{% else %}n{% endguard %}`:                                       "n",
 		`{% guard function block %}y{% endguard %}`:                                                "y",
 		`{% for i in 1..2 %}{% guard function nope %}y{% else %}{{ i }}{% endguard %}{% endfor %}`: "12",
 	} {
