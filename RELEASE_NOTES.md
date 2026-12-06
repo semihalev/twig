@@ -1,5 +1,31 @@
 # Unreleased
 
+This release makes the engine render templates as Twig 3 for PHP does: the same output, the same errors and the same syntax. Run with strict variables as Twig's own test suite runs, 447 of the 475 template fixtures of Twig 3.31 pass; the others need Twig's PHP test extension, or test behavior Twig 4 removes. Many templates render differently than before, so read [Upgrading](#upgrading) first.
+
+Highlights:
+
+- Twig 3 syntax: the null-safe operator `?.`, assignment and destructuring (`{% do [a, b] = items %}`), `===`, `??`, `**`, `..`, `?:`, arrow functions (`map`, `filter`, `reduce`, `find`, `sort`, `has some`), the spread operator, named arguments, string interpolation and inline comments.
+- Tags: `use`, `embed`, `with`, `guard`, `apply` with filter chains, the block form of `set`, `sandbox`, and template lists in `extends` and `include`.
+- Autoescaping on by default, with Twig's rules for safe values; `SetStrictVars(true)` now works, as Twig's `strict_variables`.
+- Filters and functions that give PHP's results: `date`, `format`, `number_format`, `round`, `json_encode`, `escape`, `sort`, `merge`, `slice`, `split`, `url_encode`, `random`, `cycle` and more, with new ones such as `batch`, `column`, `shuffle`, `convert_encoding`, `date_modify`, `include()`, `block()`, `source()` and `constant()`.
+- Fixes for concurrent renders, cached templates rendering empty output, names that escape `FileSystemLoader`'s paths, and filters a sandboxed template could use without the policy allowing them.
+- Fewer allocations: a child template renders with 4 allocations instead of 12, `import` is about 5 times faster, and integer arithmetic, filter chains and `Buffer.WriteFloat` allocate less or nothing.
+
+## Upgrading
+
+These changes are the most likely to change what an existing template renders. Each is described under [Breaking Changes](#breaking-changes-twig-compatibility).
+
+- Output is HTML escaped by default. Mark trusted HTML with `|raw` or a `twig.SafeString`, or call `engine.SetAutoescape(false)` for the old behavior. `|raw` keeps a value safe only where it is printed: `{% set s = x|raw %}{{ s }}` is escaped.
+- The newline after a `{% ... %}` tag or a comment is removed, so a tag alone on its line leaves no blank line.
+- `{{ true }}` prints `1` and `{{ false }}` prints nothing; a sequence or hash printed as a string is `Array`; floats print with PHP's 14 significant digits.
+- A hash keeps the order its keys are written in, and `sort` keeps the keys of the items it sorts, as PHP's `asort`.
+- A macro sees only its arguments, the globals and its template's imports, not the caller's variables. A variable set in a block or first set in a loop ends with it.
+- In a sandbox, tags are checked against `AllowedTags`; add the tags your sandboxed templates use.
+- `null` given to `sort`, `map`, `filter`, `reduce`, `batch` or `column` is an error: write `(items ?? [])|sort`.
+- `date` without a format prints `F j, Y H:i`, and a date it cannot parse is an error.
+- `capitalize` lowers the rest of the string, `nl2br` keeps the newline, `join` joins with an empty string, `url_encode` writes a space as `%20`, and `default` and `empty` no longer treat `0` as empty.
+- For Go code: the tests `same_as` and `divisible_by` are named `same as` and `divisible by`; `NewIncludeNode` and `GetIncludeNode` take the variables as one `Node`; calling a method a value does not have is null instead of calling a function of the same name.
+
 ## Breaking Changes (Twig compatibility)
 
 Templates written for Twig now render the same output here:
