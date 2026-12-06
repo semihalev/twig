@@ -1914,7 +1914,12 @@ func length(v interface{}) (int, error) {
 		}
 	}
 
-	// As Twig's for an object: a Stringable's string length, else 1
+	// As Twig's for an object: a Stringable's string length, else 1. A date
+	// is PHP's DateTime, which is not Stringable
+	switch v.(type) {
+	case time.Time, *time.Time:
+		return 1, nil
+	}
 	if s, ok := v.(fmt.Stringer); ok {
 		return utf8.RuneCountInString(s.String()), nil
 	}

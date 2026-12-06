@@ -622,11 +622,15 @@ func (t *lengthTestText) String() string { return t.s }
 func TestLengthOfObject(t *testing.T) {
 	var none *lengthTestText
 	src := `{{ o|length }}{{ o is empty ? 'y':'n' }}|{{ s|length }}{{ s is empty ? 'y':'n' }}|` +
-		`{{ e|length }}{{ e is empty ? 'y':'n' }}|{{ n|length }}{{ n is empty ? 'y':'n' }}|{{ length(o) }}`
+		`{{ e|length }}{{ e is empty ? 'y':'n' }}|{{ n|length }}{{ n is empty ? 'y':'n' }}|{{ length(o) }}|` +
+		`{{ d|length }}{{ d is empty ? 'y':'n' }}{{ pd|length }}`
+	day := time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)
 	got := renderString(t, src, map[string]interface{}{
 		"o": &attrTestObject{Name: "x"}, "s": &lengthTestText{"héllo"}, "e": &lengthTestText{}, "n": none,
+		"d": day, "pd": &day,
 	})
-	if want := "1n|5n|0y|0y|1"; got != want {
+	// A date is PHP's DateTime, not Stringable: its length is 1
+	if want := "1n|5n|0y|0y|1|1n1"; got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
 }
