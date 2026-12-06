@@ -556,6 +556,26 @@ func TestSelfName(t *testing.T) {
 	}
 }
 
+// keys of a sequence, shuffle and invoke, as Twig
+func TestKeysShuffleInvoke(t *testing.T) {
+	for src, want := range map[string]string{
+		"{{ [5, 6]|keys|join(',') }}":                       "0,1",
+		"{{ [3, 1, 2]|shuffle|sort|join }}":                 "123",
+		"{{ {a: 1, b: 2}|shuffle|sort|join }}":              "12",
+		"{{ 'aab'|shuffle|split('')|sort|join }}":           "aab",
+		"{% set f = (a, b) => a + b %}{{ f|invoke(1, 2) }}": "3",
+	} {
+		e := New()
+		if err := e.RegisterString("t", src); err != nil {
+			t.Errorf("%q: %v", src, err)
+			continue
+		}
+		if got, err := e.Render("t", nil); got != want || err != nil {
+			t.Errorf("%q: got %q, %v, want %q", src, got, err, want)
+		}
+	}
+}
+
 // String escapes are those of Twig's lexer
 func TestStringEscapes(t *testing.T) {
 	for src, want := range map[string]string{

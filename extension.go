@@ -97,6 +97,8 @@ func (e *CoreExtension) GetFilters() map[string]FilterFunc {
 		"reverse":       e.filterReverse,
 		"sort":          e.filterSort,
 		"keys":          e.filterKeys,
+		"shuffle":       e.filterShuffle,
+		"invoke":        e.filterInvoke,
 		"batch":         e.filterBatch,
 		"column":        e.filterColumn,
 		"map":           e.filterMap,
@@ -2034,7 +2036,45 @@ func (e *CoreExtension) filterKeys(value interface{}, args ...interface{}) (inte
 		return e.filterKeys(rv.Elem().Interface(), args...)
 	}
 
+	// A sequence's keys are its indexes
+	if rv.Kind() == reflect.Slice || rv.Kind() == reflect.Array {
+		keys := make([]interface{}, rv.Len())
+		for i := range keys {
+			keys[i] = i
+		}
+		return keys, nil
+	}
+
 	return nil, fmt.Errorf("cannot get keys from %T, expected map", value)
+}
+
+// filterShuffle returns the items, or the characters of a string, in a
+// random order, as Twig's shuffle
+func (e *CoreExtension) filterShuffle(value interface{}, args ...interface{}) (interface{}, error) {
+	if s, ok := value.(string); ok {
+		runes := []rune(s)
+		rand.Shuffle(len(runes), func(i, j int) { runes[i], runes[j] = runes[j], runes[i] })
+		return string(runes), nil
+	}
+	items := []interface{}{}
+	if _, err := eachItem(value, func(_, val interface{}) (bool, error) {
+		items = append(items, val)
+		return true, nil
+	}); err != nil {
+		return nil, err
+	}
+	rand.Shuffle(len(items), func(i, j int) { items[i], items[j] = items[j], items[i] })
+	return items, nil
+}
+
+// filterInvoke calls an arrow function with the arguments: f|invoke(1, 2),
+// as Twig's invoke
+func (e *CoreExtension) filterInvoke(value interface{}, args ...interface{}) (interface{}, error) {
+	fn, err := arrowArg("invoke", []interface{}{value})
+	if err != nil {
+		return nil, err
+	}
+	return fn(args...)
 }
 
 // filterBatch splits items into rows of size items: items|batch(size, fill,
