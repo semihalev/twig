@@ -291,6 +291,14 @@ func (t *ZeroAllocTokenizer) TokenizeExpression(expr string) []Token {
 		case isWhitespace(c):
 			pos++
 
+		case c == '#':
+			// Inline comment, to the end of the line
+			if j := strings.IndexByte(expr[pos:], '\n'); j >= 0 {
+				pos += j
+			} else {
+				pos = len(expr)
+			}
+
 		case c == '"' || c == '\'':
 			// String literal; the value keeps escape sequences for the parser
 			end, interpolated := scanString(expr, pos)
@@ -593,6 +601,13 @@ func findTagEnd(source string, startPos int, tagType TagType) int {
 				return FindTagEnd(source, startPos, tagType)
 			}
 			i = j
+		case '#':
+			// An inline comment runs to the end of the line, as in Twig
+			j := strings.IndexByte(source[i:], '\n')
+			if j < 0 {
+				return FindTagEnd(source, startPos, tagType)
+			}
+			i += j
 		case '%':
 			if closing == '%' && source[i+1] == '}' {
 				return i

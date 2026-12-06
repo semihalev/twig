@@ -70,6 +70,7 @@ Templates written for Twig now render the same output here:
 - Named arguments, `name=value` or `name: value`, for macros and the core filters and functions (`range(low=1, high=3)`, `join(and=' and ')`, `forms.input(name='x')`); a skipped parameter gets its default value. A macro's extra positional arguments are in `varargs`.
 - Tests `sequence`, `mapping` (a hash, a map or a struct), `true` and `false`.
 - `_context` (the current variables and globals as a hash: `{{ include('x', _context) }}`, `_context[name]`) and `_charset` (`UTF-8`), as in Twig.
+- Inline comments in expressions: `#` to the end of the line (`{{ 1 # one⏎ + 2 }}`), as in Twig 3.15.
 - `loop.parent` in a for loop is the context the loop started in: `{{ loop.parent.loop.index }}` in a nested loop, as in Twig.
 - Hash shorthand `{a, b}` for `{a: a, b: b}`, as in Twig 3.
 - `arr.1` and slices `x[1:2]`, `x[:2]`; number literals `1e3`, `1_000`.

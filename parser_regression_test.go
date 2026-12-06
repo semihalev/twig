@@ -476,6 +476,30 @@ func TestNewlineAfterTag(t *testing.T) {
 	}
 }
 
+// # starts a comment to the end of the line in an expression, as in Twig 3.15
+func TestInlineComment(t *testing.T) {
+	for src, want := range map[string]string{
+		"{{ 1 # one\n + 2 }}":                                 "3",
+		"{{ 1 # it's }} not the end\n }}":                     "1",
+		"{% set a = [\n 1, # first\n 2 # }\n] %}{{ a|join }}": "12",
+		"{% if true # yes %}\n %}y{% endif %}":                "y",
+		"{{ 'a#b' ~ \"#{1}\" }}":                              "a#b1",
+	} {
+		e := New()
+		if err := e.RegisterString("t", src); err != nil {
+			t.Errorf("%q: %v", src, err)
+			continue
+		}
+		if got, err := e.Render("t", nil); got != want || err != nil {
+			t.Errorf("%q: got %q, %v, want %q", src, got, err, want)
+		}
+	}
+	// Line numbers count the comment's newline
+	if err := New().RegisterString("t", "{{ 1 # c\n + }}"); err == nil || !strings.Contains(err.Error(), "line 2") {
+		t.Errorf("got %v, want an error at line 2", err)
+	}
+}
+
 // String escapes are those of Twig's lexer
 func TestStringEscapes(t *testing.T) {
 	for src, want := range map[string]string{
