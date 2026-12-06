@@ -95,6 +95,7 @@ Templates written for Twig now render the same output here:
 - Tests `sequence`, `mapping` (a hash, a map or a struct), `true` and `false`.
 - `divisible by` and `same as` take their argument without parentheses: `{{ 6 is divisible by 3 }}`, `{{ x is same as -12 }}`, as in Twig.
 - Operators `===` and `!==`, as `same as` and `not same as`.
+- Dynamic attributes: `user.(key)`, `macros.(name)(args)`, `macros.(name) is defined`, as in Twig.
 - `_context` (the current variables and globals as a hash: `{{ include('x', _context) }}`, `_context[name]`) and `_charset` (`UTF-8`), as in Twig.
 - Inline comments in expressions: `#` to the end of the line (`{{ 1 # one⏎ + 2 }}`), as in Twig 3.15.
 - `source(name, ignore_missing = false)` returns a template's source unescaped, as in Twig.

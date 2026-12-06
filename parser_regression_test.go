@@ -116,6 +116,9 @@ func TestParserExpressions(t *testing.T) {
 		// starts with and ends with need two strings
 		{`{{ 'foo' ends with 'o' ? 'y' : 'n' }}{{ 1 ends with true ? 'y' : 'n' }}{{ 12 starts with '1' ? 'y' : 'n' }}{{ '' starts with false ? 'y' : 'n' }}`, "ynnn"},
 		{`{% set s %}ab{% endset %}{{ s starts with 'a' ? 'y' : 'n' }}{{ s|trim starts with 'a' ? 'y' : 'n' }}`, "ny"},
+		// Dynamic attribute: obj.(expr), macros.(name)(args)
+		{`{% set k = 'name' %}{% set user = {name: 'bob'} %}{{ user.(k) }}{{ user.(k)|upper }}{{ arr.(1) }}{{ arr.(0 + 1) is defined ? 'y' : 'n' }}`, "bobBOB2y"},
+		{`{% import _self as m %}{% set n = 'hel' %}{{ m.(n ~ 'lo')('x') }}{{ _self.(n ~ 'lo')('y') }}{{ m.(n) is defined ? 'y' : 'n' }}{% macro hello(a) %}hi {{ a }}{% endmacro %}`, "hi xhi yn"},
 		// has some, has every
 		{`{{ ([1, 2] has some v => v > 1) ? 'y' : 'n' }}{{ ([1, 2] has every v => v > 1) ? 'y' : 'n' }}`, "yn"},
 		{`{{ ([] has some v => v) ? 'y' : 'n' }}{{ ([] has every v => v) ? 'y' : 'n' }}`, "ny"},

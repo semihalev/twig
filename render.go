@@ -493,10 +493,7 @@ func (ctx *RenderContext) EvaluateExpression(node Node) (interface{}, error) {
 			return nil, err
 		}
 
-		attrStr, ok := attrName.(string)
-		if !ok {
-			return nil, fmt.Errorf("attribute name must be a string")
-		}
+		attrStr := ctx.ToString(attrName) // obj.(expr) may give a number
 
 		// Check if obj is a map containing macros (from import)
 		if moduleMap, ok := obj.(map[string]interface{}); ok {
@@ -628,6 +625,15 @@ func (ctx *RenderContext) EvaluateExpression(node Node) (interface{}, error) {
 		return result, nil
 
 	case *FunctionNode:
+		if n.nameExpr != nil {
+			name, err := ctx.EvaluateExpression(n.nameExpr)
+			if err != nil {
+				return nil, err
+			}
+			call := *n
+			call.name, call.nameExpr = ctx.ToString(name), nil
+			return ctx.EvaluateExpression(&call)
+		}
 		// Check if this is a module.function() call (moduleExpr will be non-nil)
 		if n.moduleExpr != nil {
 			if IsDebugEnabled() && debugger.level >= DebugVerbose {
@@ -768,10 +774,7 @@ func (ctx *RenderContext) EvaluateExpression(node Node) (interface{}, error) {
 					return false, nil
 				}
 
-				attrName, ok := attrNameNode.(string)
-				if !ok {
-					return false, nil
-				}
+				attrName := ctx.ToString(attrNameNode)
 
 				// For maps, directly check if the key exists
 				if objMap, ok := obj.(map[string]interface{}); ok {

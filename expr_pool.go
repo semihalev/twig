@@ -279,6 +279,7 @@ func ReleaseFunctionNode(node *FunctionNode) {
 	node.name = ""
 	node.args = nil
 	node.moduleExpr = nil
+	node.nameExpr = nil
 	FunctionNodePool.Put(node)
 }
 

@@ -68,6 +68,7 @@ type FunctionNode struct {
 	name       string
 	args       []Node
 	moduleExpr Node // Optional module for module.function() calls
+	nameExpr   Node // module.(expr)(): the name is evaluated
 }
 
 // FilterNode represents a filter application
@@ -244,10 +245,7 @@ func (n *GetAttrNode) Render(w io.Writer, ctx *RenderContext) error {
 		return err
 	}
 
-	attrStr, ok := attrName.(string)
-	if !ok {
-		return fmt.Errorf("attribute name must be a string")
-	}
+	attrStr := ctx.ToString(attrName)
 
 	value, err := ctx.getAttribute(obj, attrStr)
 	if err != nil {

@@ -798,6 +798,30 @@ func (p *Parser) parsePostfix(node Node) (Node, error) {
 				}
 				continue
 			}
+			if p.isPunct("(") {
+				// obj.(expr) and obj.(expr)(args): a dynamic attribute
+				p.tokenIndex++
+				name, err := p.parseExpression()
+				if err != nil {
+					return nil, err
+				}
+				if err := p.expectPunct(")", "after dynamic attribute", token.Line); err != nil {
+					return nil, err
+				}
+				if p.isPunct("(") {
+					args, err := p.parseArguments("method arguments", token.Line)
+					if err != nil {
+						return nil, err
+					}
+					fn := NewFunctionNode("", args, token.Line)
+					fn.moduleExpr = node
+					fn.nameExpr = name
+					node = fn
+				} else {
+					node = NewGetAttrNode(node, name, token.Line)
+				}
+				continue
+			}
 			if p.tokenIndex >= len(p.tokens) || p.tokens[p.tokenIndex].Type != TOKEN_NAME {
 				return nil, fmt.Errorf("expected attribute name at line %d, found %s", token.Line, p.describeToken())
 			}
