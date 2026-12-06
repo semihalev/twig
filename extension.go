@@ -665,8 +665,18 @@ var unixDate = regexp.MustCompile(`^@(-?\d+)(?:\.\d*)?$`)
 // zoneOffset is a UTC offset written after a date: +0200, +02:00, -05
 var zoneOffset = regexp.MustCompile(`^([+-])(\d{2}):?(\d{2})?$`)
 
-// parseDateZone parses a date followed by a space and a UTC offset or a
-// timezone name ("2020-01-01 10:00 +0200", "... Europe/Paris"), in that zone
+// zoneAbbreviations are the offsets, in hours, of the common timezone
+// abbreviations PHP takes after a date, in any case: a fixed offset, as PHP
+var zoneAbbreviations = map[string]int{
+	"UTC": 0, "GMT": 0, "Z": 0, "WET": 0, "WEST": 1, "BST": 1, "CET": 1, "CEST": 2,
+	"EET": 2, "EEST": 3, "IST": 2, "MSK": 3, "JST": 9, "AEST": 10,
+	"EST": -5, "EDT": -4, "CST": -6, "CDT": -5, "MST": -7, "MDT": -6,
+	"PST": -8, "PDT": -7, "AKST": -9, "AKDT": -8, "HST": -10,
+}
+
+// parseDateZone parses a date followed by a space and a UTC offset, a
+// timezone abbreviation or name ("2020-01-01 10:00 +0200", "... pst",
+// "... Europe/Paris"), in that zone
 func parseDateZone(s string) (time.Time, bool) {
 	i := strings.LastIndexByte(s, ' ')
 	if i < 0 {
@@ -681,7 +691,10 @@ func parseDateZone(s string) (time.Time, bool) {
 		if m[1] == "-" {
 			offset = -offset
 		}
-		loc = time.FixedZone(zone, offset)
+		// Nameless, so that "e" prints it as +02:00
+		loc = time.FixedZone("", offset)
+	} else if hours, ok := zoneAbbreviations[strings.ToUpper(zone)]; ok {
+		loc = time.FixedZone(strings.ToUpper(zone), hours*3600)
 	} else if strings.Contains(zone, "/") || zone == strings.ToUpper(zone) {
 		l, err := time.LoadLocation(zone)
 		if err != nil {

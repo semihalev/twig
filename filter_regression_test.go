@@ -171,8 +171,10 @@ func TestDateConversion(t *testing.T) {
 		// month names, am/pm
 		`{{ '@1600000000'|date('Y-m-d H:i', 'UTC') }} {{ '@-86400'|date('Y-m-d', 'UTC') }}`:                            "2020-09-13 12:26 1969-12-31",
 		`{{ '2020-01-01 10:00 +0200'|date('H:i', 'UTC') }} {{ '2020-01-01 10:00 Europe/Paris'|date('H:i P', false) }}`: "08:00 10:00 +01:00",
-		`{{ '2020/01/02 10:30'|date('Y-m-d H:i') }} {{ '2020-01-02 3:30pm'|date('H:i') }}`:                             "2020-01-02 10:30 15:30",
-		`{{ '10 September 2000'|date('Y-m-d') }} {{ '1 feb 2020'|date('Y-m-d') }} {{ 'Feb 1, 2020'|date('Y-m-d') }}`:   "2000-09-10 2020-02-01 2020-02-01",
+		// a timezone abbreviation in any case is a fixed offset, as PHP
+		`{{ '2020-07-01 10:00 pst'|date('P e', false) }}|{{ '2020-07-01 10:00 utc'|date('P e', false) }}|{{ '2020-07-01 10:00 Z'|date('P e', false) }}|{{ '2020-07-01 10:00 CET'|date('P e', false) }}|{{ '2020-07-01 10:00 +0200'|date('P e', false) }}`: "-08:00 PST|+00:00 UTC|+00:00 Z|+01:00 CET|+02:00 +02:00",
+		`{{ '2020/01/02 10:30'|date('Y-m-d H:i') }} {{ '2020-01-02 3:30pm'|date('H:i') }}`:                           "2020-01-02 10:30 15:30",
+		`{{ '10 September 2000'|date('Y-m-d') }} {{ '1 feb 2020'|date('Y-m-d') }} {{ 'Feb 1, 2020'|date('Y-m-d') }}`: "2000-09-10 2020-02-01 2020-02-01",
 	} {
 		if got := renderString(t, src, ctx); got != want {
 			t.Errorf("%s: got %q, want %q", src, got, want)
