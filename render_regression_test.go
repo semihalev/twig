@@ -370,6 +370,7 @@ func TestMacroScope(t *testing.T) {
 		"import": `{% import 'forms' as forms %}{% macro m() %}{{ forms.input('x') }}{% endmacro %}{{ _self.m() }}`,
 		"from":   `{% from 'forms' import input %}{% macro m() %}{{ input('y') }}{% endmacro %}{{ _self.m() }}`,
 		"other":  `{% import 'lib' as lib %}{% set g = 'caller' %}{{ lib.wrap('z') }}`,
+		"arg":    `{% import 'forms' as forms %}{% macro m(forms) %}{{ forms }}{{ missing ?? '-' }}{{ forms }}{% endmacro %}{{ _self.m('P') }}`,
 		"set":    `{% macro m(a) %}{% set a = a ~ '!' %}{{ a }}{% endmacro %}{% set a = 'outer' %}{{ _self.m('in') }}{{ a }}`,
 		"loop": `{% import 'forms' as forms %}{% from 'forms' import input %}` +
 			`{% macro m() %}{% for i in 1..2 %}{{ forms.input(i) }}{% endfor %}{{ forms.input('e') }}{{ input('f') }}{% endmacro %}{{ _self.m() }}`,
@@ -379,6 +380,7 @@ func TestMacroScope(t *testing.T) {
 		"import": "<x>",
 		"from":   "<y>",
 		"other":  "<z><z>none",
+		"arg":    "P-P",
 		"set":    "in!outer",
 		"loop":   "<1><2><e><f>",
 	} {

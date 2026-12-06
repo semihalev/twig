@@ -49,6 +49,12 @@ func (ctx *RenderContext) resolveImports() bool {
 	loopDepth := ctx.loopDepth
 	ctx.loopDepth = 0
 	for _, imp := range imports {
+		// An argument or a variable set in the macro wins over an import
+		if i, ok := imp.(*ImportNode); ok {
+			if _, set := ctx.context[i.module]; set {
+				continue
+			}
+		}
 		// An import that fails leaves its name undefined
 		_ = imp.Render(io.Discard, ctx)
 	}
