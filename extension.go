@@ -1217,9 +1217,44 @@ func (e *CoreExtension) functionDump(args ...interface{}) (interface{}, error) {
 	return result.String(), nil
 }
 
+// phpConstants are the PHP constants constant() knows: the json_encode flags
+// it honours and the date formats
+var phpConstants = map[string]interface{}{
+	"JSON_HEX_TAG":           jsonHexTag,
+	"JSON_HEX_AMP":           jsonHexAmp,
+	"JSON_HEX_APOS":          jsonHexApos,
+	"JSON_HEX_QUOT":          jsonHexQuot,
+	"JSON_UNESCAPED_SLASHES": jsonUnescapedSlashes,
+	"JSON_PRETTY_PRINT":      jsonPrettyPrint,
+	"JSON_UNESCAPED_UNICODE": jsonUnescapedUnicode,
+	"DATE_ATOM":              `Y-m-d\TH:i:sP`,
+	"DATE_COOKIE":            "l, d-M-Y H:i:s T",
+	"DATE_ISO8601":           `Y-m-d\TH:i:sO`,
+	"DATE_RFC822":            "D, d M y H:i:s O",
+	"DATE_RFC850":            "l, d-M-y H:i:s T",
+	"DATE_RFC1036":           "D, d M y H:i:s O",
+	"DATE_RFC1123":           "D, d M Y H:i:s O",
+	"DATE_RFC2822":           "D, d M Y H:i:s O",
+	"DATE_RFC3339":           `Y-m-d\TH:i:sP`,
+	"DATE_RFC3339_EXTENDED":  `Y-m-d\TH:i:s.vP`,
+	"DATE_RSS":               "D, d M Y H:i:s O",
+	"DATE_W3C":               `Y-m-d\TH:i:sP`,
+}
+
+// functionConstant is Twig's constant(name): the value of a PHP constant
+// in phpConstants; a class constant (an object argument) has no Go form
 func (e *CoreExtension) functionConstant(args ...interface{}) (interface{}, error) {
-	// Not applicable in Go, but included for compatibility
-	return nil, errors.New("constant function not supported in Go")
+	if len(args) == 0 {
+		return nil, errors.New("constant function requires a name")
+	}
+	if len(args) > 1 && args[1] != nil {
+		return nil, errors.New("constant function: class constants are not supported")
+	}
+	name := toString(args[0])
+	if v, ok := phpConstants[name]; ok {
+		return v, nil
+	}
+	return nil, fmt.Errorf("constant %q is undefined", name)
 }
 
 // Test implementations
@@ -1365,9 +1400,14 @@ func (e *CoreExtension) testDivisibleBy(value interface{}, args ...interface{}) 
 	return dividend%divisor == 0, nil
 }
 
+// testConstant is Twig's "is constant(name)": the value is identical (===)
+// to the constant
 func (e *CoreExtension) testConstant(value interface{}, args ...interface{}) (bool, error) {
-	// Not applicable in Go, but included for compatibility
-	return false, errors.New("constant test not supported in Go")
+	c, err := e.functionConstant(args...)
+	if err != nil {
+		return false, err
+	}
+	return identical(value, c), nil
 }
 
 func (e *CoreExtension) testEqualTo(value interface{}, args ...interface{}) (bool, error) {

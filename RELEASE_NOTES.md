@@ -103,6 +103,7 @@ Templates written for Twig now render the same output here:
 - `include(template, variables, with_context, ignore_missing, sandboxed)` and `block(name[, template])` functions, as in Twig (`include()` used to report an error); `block('name') is defined` tells whether a block exists.
 - `include_only(template, variables, ignore_missing)` function, as in Twig: `include()` without the current context. `{% guard function %}` finds it, `source` and `template_from_string` (it took their else branch).
 - `extends`, `include`, `embed` and `include()` take a list of templates (`{% include ['custom.twig', 'default.twig'] %}`): the first that exists is used.
+- `constant(name)` function and `is constant(name)` test, as in Twig, for the PHP constants a template needs: the `json_encode` flags (`JSON_PRETTY_PRINT`, `JSON_UNESCAPED_SLASHES`, `JSON_UNESCAPED_UNICODE`, `JSON_HEX_TAG`, `JSON_HEX_AMP`, `JSON_HEX_APOS`, `JSON_HEX_QUOT`, combined with `b-or`) and the `DATE_*` formats (`date(constant('DATE_ATOM'))`). Another name is an undefined constant, an error, and class constants (`constant('NAME', object)`) are not supported (both were always an error).
 - `join` of a hash joins its values, in key order.
 - `batch(size, fill, preserve_keys)` and `column(name, index)` filters, as in Twig.
 - `date_modify` filter, and relative dates in `date` and `date()` (`'+1 day'`, `'-2 weeks 3 hours'`, `'1 month ago'`, `'tomorrow'`, `'noon'`, `'2020-01-31 +1 day'`, `'next monday'`, `'last friday'`, `'next month'`, `'last day of next month'`): PHP's common relative formats.

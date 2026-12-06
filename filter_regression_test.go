@@ -99,6 +99,11 @@ func TestFilterRegressions(t *testing.T) {
 		{`{{ "a b"|url_encode }}`, "a%20b"},
 		{`{{ "a,;b;c"|split(",;")|join("|") }}`, "a|b;c"},
 		{"{{ \"a\\nb\"|nl2br|raw }}", "a<br />\nb"},
+		// constant() gives PHP's json_encode flags and date formats
+		{"{{ {a: [1]}|json_encode(constant('JSON_PRETTY_PRINT'))|raw }}", "{\n    \"a\": [\n        1\n    ]\n}"},
+		{`{{ 'é/'|json_encode(constant('JSON_UNESCAPED_UNICODE') b-or constant('JSON_UNESCAPED_SLASHES'))|raw }}|{{ 'é/'|json_encode|raw }}`, "\"é/\"|\"\\u00e9\\/\""},
+		{`{{ "2020-03-04 05:06:07"|date(constant('DATE_RFC3339_EXTENDED'), "UTC") }}`, "2020-03-04T05:06:07.000+00:00"},
+		{`{{ 128 is constant('JSON_PRETTY_PRINT') ? 'y' : 'n' }}{{ '128' is constant('JSON_PRETTY_PRINT') ? 'y' : 'n' }}`, "yn"},
 	}
 
 	for _, c := range cases {
@@ -278,6 +283,23 @@ func TestEscapeUnknownStrategy(t *testing.T) {
 	}
 	if _, err := engine.Render("t", nil); err == nil {
 		t.Fatal("want error for unknown escaping strategy")
+	}
+}
+
+// constant() of an unknown name or of a class errors, as Twig
+func TestConstantErrors(t *testing.T) {
+	for src, want := range map[string]string{
+		`{{ constant('NOPE') }}`:                  `constant "NOPE" is undefined`,
+		`{{ 1 is constant('NOPE') }}`:             `constant "NOPE" is undefined`,
+		`{{ constant('JSON_HEX_TAG', 'Class') }}`: "class constants are not supported",
+	} {
+		engine := New()
+		if err := engine.RegisterString("t", src); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := engine.Render("t", nil); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: got %v, want %q", src, err, want)
+		}
 	}
 }
 
