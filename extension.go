@@ -1841,24 +1841,32 @@ func (e *CoreExtension) filterTitle(value interface{}, args ...interface{}) (int
 		return "", nil
 	}
 
-	// Upper case each word's first character, keeping the whitespace as is
+	// As PHP's mb_convert_case TITLE: a letter is title cased unless the
+	// last character before it that is not case ignorable is cased
 	var b strings.Builder
 	b.Grow(len(s))
-	wordStart := true
+	afterCased := false
 	for _, r := range s {
-		if unicode.IsSpace(r) {
-			wordStart = true
-			b.WriteRune(r)
-			continue
-		}
-		if wordStart {
-			b.WriteRune(unicode.ToUpper(r))
-			wordStart = false
-		} else {
+		if afterCased {
 			b.WriteRune(unicode.ToLower(r))
+		} else {
+			b.WriteRune(unicode.ToTitle(r))
+		}
+		if !caseIgnorable(r) {
+			afterCased = unicode.IsUpper(r) || unicode.IsLower(r) || unicode.IsTitle(r)
 		}
 	}
 	return b.String(), nil
+}
+
+// caseIgnorable reports Unicode's Case_Ignorable: marks, format
+// characters, modifiers, and the apostrophes, period and colon inside words
+func caseIgnorable(r rune) bool {
+	switch r {
+	case '\'', '.', ':', '^', '`', 0xB7, 0x2018, 0x2019, 0x2024, 0x2027:
+		return true
+	}
+	return r > 0x7f && unicode.In(r, unicode.Mn, unicode.Me, unicode.Cf, unicode.Lm, unicode.Sk)
 }
 
 func (e *CoreExtension) filterFirst(value interface{}, args ...interface{}) (interface{}, error) {

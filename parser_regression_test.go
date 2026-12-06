@@ -299,7 +299,7 @@ func TestBlockShorthand(t *testing.T) {
 	}
 	for name, want := range map[string]string{
 		"base":  "[B|<u>]",
-		"child": "[My &lt;page&gt;|<u>!]",
+		"child": "[My &lt;Page&gt;|<u>!]",
 		"esc":   "my &lt;page&gt;my &lt;page&gt;",
 	} {
 		got, err := e.Render(name, map[string]interface{}{"title": "my <page>"})
@@ -830,4 +830,16 @@ func TestConcurrentParse(t *testing.T) {
 		}()
 	}
 	wg.Wait()
+}
+
+func TestTitleAsPHP(t *testing.T) {
+	src := `{{ "mc-donald o'neil hello123world a.b ǆemal éCOLE"|title }}`
+	e := New()
+	if err := e.RegisterString("t", src); err != nil {
+		t.Fatal(err)
+	}
+	want := "Mc-Donald O&#039;neil Hello123World A.b ǅemal École"
+	if got, err := e.Render("t", nil); got != want || err != nil {
+		t.Errorf("got %q, %v, want %q", got, err, want)
+	}
 }
