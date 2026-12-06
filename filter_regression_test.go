@@ -49,6 +49,11 @@ func TestFilterRegressions(t *testing.T) {
 		// split with an empty delimiter makes chunks
 		{`{{ "aabbcc"|split("", 2)|join("|") }}`, "aa|bb|cc"},
 		{`{{ "héllo"|split("")|join("|") }}`, "h|é|l|l|o"},
+		{`{{ ""|split("")|length }}{{ ""|split("", 2)|length }}`, "11"},
+		// spaceless trims the whole, as Twig
+		{`[{{ " x "|spaceless }}][{{ "\n<p>\n</p>\n"|spaceless }}]`, "[x][<p></p>]"},
+		// A number is a string to slice, first and last, as Twig
+		{`{{ 12345|slice(1, 2) }}|{{ 12345|first }}|{{ 12345|last }}|{{ 1.5|slice(1) }}|{{ true|first }}`, "23|1|5|.5|1"},
 		// strings are counted and sliced by character, not byte
 		{`{{ "héllo"|length }}`, "5"},
 		{`{{ "héllo"|first }}`, "h"},
@@ -203,6 +208,9 @@ func TestFormatAndAttribute(t *testing.T) {
 		{`{{ "%05.1f|%d"|format(3.14159, "7") }}`, "003.1|7"},
 		{`{{ "100%% %s"|format("sure") }}`, "100% sure"},
 		{`{{ "a %%"|format }}|{{ "plain"|format }}`, "a %|plain"},
+		// Padding as PHP: zeros after the sign, %d and %u aligned left pad
+		// with spaces, %c has no width, space is a padding character
+		{`{{ "%'05d|%05.1f|%+'05d|%'05s|%-05d|%-05u|%-05x|%-'05.1f|%5c|% d|%+u|%+05.1f|%'x5d"|format(-5, -2.5, 5, '-a', -5, 5, 255, 2.5, 65, 5, 5, 2.5, -5) }}`, "-0005|-02.5|+0005|000-a|-5   |5    |ff000|2.500|A|5|5|+02.5|xxx-5"},
 		{`{{ "%x %c %-3s|"|format(255, 65, "a") }}`, "ff A a  |"},
 		{`{{ "%2$s %1$s %2$s"|format("a", "b") }}`, "b a b"},
 		{`{{ "%'*5d|%-'.4s|"|format(42, "x") }}`, "***42|x...|"},

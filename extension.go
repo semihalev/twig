@@ -571,8 +571,12 @@ func (e *CoreExtension) filterSplit(value interface{}, args ...interface{}) (int
 
 	s := toString(value)
 
-	// An empty delimiter splits into chunks of limit characters (default 1)
+	// An empty delimiter splits into chunks of limit characters (default 1);
+	// an empty string is one empty part, as Twig
 	if delimiter == "" {
+		if s == "" {
+			return []string{""}, nil
+		}
 		size := limit
 		if size < 1 {
 			size = 1
@@ -1636,6 +1640,18 @@ func length(v interface{}) (int, error) {
 	return 0, fmt.Errorf("cannot get length of %T", v)
 }
 
+// scalarString returns a number's or a bool's string, as PHP's (string): the
+// string filters take a scalar as its string, as Twig (12345|first is 1)
+func scalarString(v interface{}) (string, bool) {
+	switch reflect.ValueOf(v).Kind() {
+	case reflect.Bool, reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
+		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Float32, reflect.Float64:
+		var ctx *RenderContext // its conversions use no render state
+		return ctx.ToString(v), true
+	}
+	return "", false
+}
+
 // toSlice returns the items of a slice or array, or nil for other values
 func toSlice(v interface{}) []interface{} {
 	switch s := v.(type) {
@@ -2175,6 +2191,9 @@ func (e *CoreExtension) filterFirst(value interface{}, args ...interface{}) (int
 		return nil, nil
 	}
 
+	if s, ok := scalarString(value); ok {
+		return e.filterFirst(s)
+	}
 	return nil, fmt.Errorf("cannot get first element of %T", value)
 }
 
@@ -2222,6 +2241,9 @@ func (e *CoreExtension) filterLast(value interface{}, args ...interface{}) (inte
 		return nil, nil
 	}
 
+	if s, ok := scalarString(value); ok {
+		return e.filterLast(s)
+	}
 	return nil, fmt.Errorf("cannot get last element of %T", value)
 }
 
@@ -2378,6 +2400,9 @@ func (e *CoreExtension) filterSlice(value interface{}, args ...interface{}) (int
 		return result.Interface(), nil
 	}
 
+	if s, ok := scalarString(value); ok {
+		return e.filterSlice(s, args...)
+	}
 	return nil, fmt.Errorf("cannot slice %T", value)
 }
 
@@ -3095,34 +3120,36 @@ func phpSprintf(format string, args []interface{}) (string, error) {
 			argNum--
 			j = k + 1
 		}
-		var spec strings.Builder
-		spec.WriteByte('%')
-		var pad byte
-		leftAlign := false
+		// As PHP: '0', ' ' and 'c set the padding character; the padding
+		// is applied below, not by fmt
+		pad := byte(' ')
+		leftAlign, plus := false, false
+	flags:
 		for j < len(format) {
-			if format[j] == '\'' && j+1 < len(format) {
-				pad = format[j+1]
-				j += 2
-				continue
-			}
-			if strings.IndexByte("-+ 0", format[j]) < 0 {
-				break
-			}
-			if format[j] == '-' {
+			switch format[j] {
+			case '\'':
+				if j+1 < len(format) {
+					pad = format[j+1]
+					j++
+				}
+			case '0', ' ':
+				pad = format[j]
+			case '-':
 				leftAlign = true
+			case '+':
+				plus = true
+			default:
+				break flags
 			}
-			spec.WriteByte(format[j])
 			j++
 		}
-		flags := spec.String()
 		widthStart := j
 		for j < len(format) && format[j] >= '0' && format[j] <= '9' {
 			j++
 		}
 		width, _ := strconv.Atoi(format[widthStart:j])
-		if pad == 0 {
-			spec.WriteString(format[widthStart:j])
-		}
+		var spec strings.Builder
+		spec.WriteByte('%')
 		precStart := j
 		if j < len(format) && format[j] == '.' {
 			j++
@@ -3133,8 +3160,11 @@ func phpSprintf(format string, args []interface{}) (string, error) {
 		if j >= len(format) {
 			return "", fmt.Errorf("format: incomplete directive %q", format[i:])
 		}
-		spec.WriteString(format[precStart:j])
 		verb := format[j]
+		if plus && strings.IndexByte("dfF", verb) >= 0 {
+			spec.WriteByte('+')
+		}
+		spec.WriteString(format[precStart:j])
 		i = j
 
 		if argNum < 0 {
@@ -3156,11 +3186,15 @@ func phpSprintf(format string, args []interface{}) (string, error) {
 				}
 			}
 			s = fmt.Sprintf(spec.String()+"s", toString(arg))
-		case 'd', 'u', 'b', 'o', 'x', 'X', 'c':
+		case 'c':
+			// PHP's %c ignores the width
+			b.WriteRune(rune(int64(sprintfNumber(arg))))
+			continue
+		case 'd', 'u', 'b', 'o', 'x', 'X':
 			f := sprintfNumber(arg)
 			switch verb {
-			case 'd', 'c':
-				s = fmt.Sprintf(spec.String()+string(verb), int64(f))
+			case 'd':
+				s = fmt.Sprintf(spec.String()+"d", int64(f))
 			default:
 				// PHP prints these as unsigned: %x of -1 is ffffffffffffffff
 				if verb == 'u' {
@@ -3169,15 +3203,18 @@ func phpSprintf(format string, args []interface{}) (string, error) {
 				s = fmt.Sprintf(spec.String()+string(verb), uint64(int64(f)))
 			}
 		case 'e', 'E', 'g', 'G':
-			// PHP writes the exponent without padding: 1.2e+3, not 1.2e+03,
-			// so the width is applied after that. %g has a precision of 6
-			// and a mantissa of 1.0, not 1, as PHP's
+			// PHP writes the exponent without padding: 1.2e+3, not 1.2e+03.
+			// %g has a precision of 6 and a mantissa of 1.0, not 1, as PHP's
 			f := sprintfNumber(arg)
 			prec := format[precStart:j]
 			if prec == "" && (verb == 'g' || verb == 'G') {
 				prec = ".6"
 			}
-			s = fmt.Sprintf(flags+prec+string(verb), f)
+			sign := ""
+			if plus {
+				sign = "+"
+			}
+			s = fmt.Sprintf("%"+sign+prec+string(verb), f)
 			if e := strings.LastIndexAny(s, "eE"); e >= 0 {
 				k := e + 2
 				for k < len(s)-1 && s[k] == '0' {
@@ -3187,37 +3224,25 @@ func phpSprintf(format string, args []interface{}) (string, error) {
 					s = s[:e] + ".0" + s[e:]
 				}
 			}
-			if n := width - len(s); pad == 0 && n > 0 {
-				switch {
-				case leftAlign:
-					s += strings.Repeat(" ", n)
-				case strings.Contains(flags, "0"):
-					sign := 0
-					if s[0] == '-' || s[0] == '+' || s[0] == ' ' {
-						sign = 1
-					}
-					s = s[:sign] + strings.Repeat("0", n) + s[sign:]
-				default:
-					s = strings.Repeat(" ", n) + s
-				}
-			}
 		case 'f', 'F':
-			f := sprintfNumber(arg)
-			if verb == 'F' {
-				verb = 'f'
-			}
-			s = fmt.Sprintf(spec.String()+string(verb), f)
+			s = fmt.Sprintf(spec.String()+"f", sprintfNumber(arg))
 		default:
 			return "", fmt.Errorf("format: unknown directive %%%c", verb)
 		}
 
-		// A custom padding character pads up to the width here
-		if n := width - utf8.RuneCountInString(s); pad != 0 && n > 0 {
-			padding := strings.Repeat(string(pad), n)
-			if leftAlign {
-				s += padding
-			} else {
-				s = padding + s
+		// Pad up to the width in bytes, as PHP: zeros go after the sign, and
+		// %d and %u aligned left pad with spaces, not zeros
+		if n := width - len(s); n > 0 {
+			switch {
+			case leftAlign:
+				if pad == '0' && (verb == 'd' || verb == 'u') {
+					pad = ' '
+				}
+				s += strings.Repeat(string(pad), n)
+			case pad == '0' && verb != 's' && (s[0] == '-' || s[0] == '+'):
+				s = s[:1] + strings.Repeat("0", n) + s[1:]
+			default:
+				s = strings.Repeat(string(pad), n) + s
 			}
 		}
 		b.WriteString(s)
@@ -3398,6 +3423,7 @@ func (e *CoreExtension) filterSpaceless(value interface{}, args ...interface{}) 
 		return "", nil
 	}
 
-	// Remove whitespace between a closing and an opening tag
-	return spacelessRegexp.ReplaceAllString(str, "><"), nil
+	// Remove whitespace between a closing and an opening tag, and around
+	// the whole, as Twig
+	return strings.Trim(spacelessRegexp.ReplaceAllString(str, "><"), " \t\n\r\x00\x0B"), nil
 }
