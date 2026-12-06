@@ -1620,6 +1620,23 @@ func integerOperand(val interface{}) (int, bool) {
 	return 0, false
 }
 
+// numericString parses s as a PHP 8 numeric string: a decimal number with
+// whitespace allowed around it (" 1" and "1e3" are numeric; "inf", "0x1A"
+// and "1_000" are not)
+func numericString(s string) (float64, bool) {
+	s = strings.Trim(s, " \t\n\r\v\f")
+	if s == "" {
+		return 0, false
+	}
+	for _, c := range s {
+		if !(c >= '0' && c <= '9' || c == '.' || c == 'e' || c == 'E' || c == '+' || c == '-') {
+			return 0, false
+		}
+	}
+	f, err := strconv.ParseFloat(s, 64)
+	return f, err == nil || errors.Is(err, strconv.ErrRange)
+}
+
 // toNumber converts a value to a float64, returning ok=false if not possible
 func (ctx *RenderContext) toNumber(val interface{}) (float64, bool) {
 	if val == nil {
@@ -1652,11 +1669,7 @@ func (ctx *RenderContext) toNumber(val interface{}) (float64, bool) {
 	case float64:
 		return v, true
 	case string:
-		// Try to parse as float64
-		if f, err := strconv.ParseFloat(v, 64); err == nil {
-			return f, true
-		}
-		return 0, false
+		return numericString(v)
 	case bool:
 		if v {
 			return 1, true

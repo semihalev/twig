@@ -613,6 +613,19 @@ func TestCompareAsPHP8(t *testing.T) {
 	}
 }
 
+func TestNumericStringsAsPHP8(t *testing.T) {
+	src := `{{ ' 1' == 1 }}|{{ '1 ' == 1 }}|{{ "\n2" < 3 }}|{{ '1e3' == '1000' }}|{{ ' 1' + 1 }}|` +
+		`{{ '0x1A' == 26 ? 'y' : 'n' }}|{{ 'inf' == 'INF' ? 'y' : 'n' }}|{{ '1_0' == 10 ? 'y' : 'n' }}`
+	e := New()
+	if err := e.RegisterString("t", src); err != nil {
+		t.Fatal(err)
+	}
+	want := "1|1|1|1|2|n|n|n"
+	if got, err := e.Render("t", nil); got != want || err != nil {
+		t.Errorf("got %q, %v, want %q", got, err, want)
+	}
+}
+
 func TestUrlEncodeQueryAndReverseNumber(t *testing.T) {
 	for src, want := range map[string]string{
 		`{{ {a: 'x y', b: [1, 2], c: {d: true, e: false, f: none}}|url_encode|raw }}`: `a=x%20y&b%5B0%5D=1&b%5B1%5D=2&c%5Bd%5D=1&c%5Be%5D=0`,
