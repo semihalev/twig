@@ -394,3 +394,29 @@ func TestMacroScope(t *testing.T) {
 		}
 	}
 }
+
+// TestBlockScope checks that variables a block sets end with it, as in Twig
+func TestBlockScope(t *testing.T) {
+	engine := New()
+	engine.RegisterLoader(NewArrayLoader(map[string]string{
+		"new":      `{% block x %}{% set q = 1 %}{{ q }}{% endblock %}{{ q ?? 'n' }}`,
+		"existing": `{% set q = 0 %}{% block x %}{{ q }}{% set q = 1 %}{{ q }}{% endblock %}{{ q }}`,
+		"nested":   `{% block a %}{% set q = 1 %}{% block b %}{% set q = 2 %}{{ q }}{% endblock %}{{ q }}{% endblock %}{{ q ?? 'n' }}`,
+		"loop":     `{% block a %}{% for i in 1..2 %}{% set q = i %}{% endfor %}{% set r = 1 %}{{ q ?? 'n' }}{% endblock %}{{ r ?? 'n' }}`,
+		"inloop":   `{% set q = 0 %}{% for i in 1..2 %}{% block a %}{% set q = q + i %}{{ q }}{% endblock %}{% endfor %}{{ q }}`,
+		"base":     `{% block a %}{% set p = 1 %}{% endblock %}{{ q ?? 'n' }}{{ p ?? 'n' }}`,
+		"child":    `{% extends 'base' %}{% block a %}{% set q = 1 %}{{ parent() }}{{ p ?? 'n' }}{{ q }}{% endblock %}`,
+	}))
+	for name, want := range map[string]string{
+		"new":      "1n",
+		"existing": "010",
+		"nested":   "21n",
+		"loop":     "nn",
+		"inloop":   "120",
+		"child":    "n1nn",
+	} {
+		if got, err := engine.Render(name, nil); err != nil || got != want {
+			t.Errorf("%s: got %q, %v, want %q", name, got, err, want)
+		}
+	}
+}

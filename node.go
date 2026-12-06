@@ -417,6 +417,36 @@ func (ctx *RenderContext) saveVar(name string) savedVar {
 	return savedVar{name: name, value: value, ok: ok}
 }
 
+// enterBlock starts the variable scope of a block: the variables it sets end
+// with it, as in Twig. It returns the mark leaveBlock takes.
+func (ctx *RenderContext) enterBlock() int {
+	mark := ctx.blockMark
+	ctx.blockMark = len(ctx.blockSaved)
+	ctx.blockDepth++
+	return mark
+}
+
+// leaveBlock restores the variables the block set and ends its scope
+func (ctx *RenderContext) leaveBlock(mark int) {
+	for i := len(ctx.blockSaved) - 1; i >= ctx.blockMark; i-- {
+		ctx.restoreVar(ctx.blockSaved[i])
+	}
+	ctx.blockSaved = ctx.blockSaved[:ctx.blockMark]
+	ctx.blockMark = mark
+	ctx.blockDepth--
+}
+
+// saveForBlock saves the variable name the first time the block being
+// rendered sets it, so the block's sets end with it, as in Twig
+func (ctx *RenderContext) saveForBlock(name string) {
+	for _, s := range ctx.blockSaved[ctx.blockMark:] {
+		if s.name == name {
+			return
+		}
+	}
+	ctx.blockSaved = append(ctx.blockSaved, ctx.saveVar(name))
+}
+
 // restoreVar sets a saved variable back, or removes it when it was not set
 func (ctx *RenderContext) restoreVar(s savedVar) {
 	if s.name == "" {
@@ -484,7 +514,9 @@ func (n *BlockNode) Render(w io.Writer, ctx *RenderContext) error {
 	if def.template != nil {
 		ctx.lastLoadedTemplate = def.template
 	}
+	mark := ctx.enterBlock()
 	defer func() {
+		ctx.leaveBlock(mark)
 		ctx.currentBlock, ctx.blockLevel, ctx.lastLoadedTemplate = previousBlock, previousLevel, previousTemplate
 	}()
 

@@ -20,6 +20,7 @@ Templates written for Twig now render the same output here:
 - `date` without a format uses Twig's default `F j, Y H:i` (was `Y-m-d H:i:s`). A date string it cannot parse is an error (it printed the current time); `0` is the Unix epoch, not the current time. Date strings and timestamps are in the local timezone (strings were parsed as UTC).
 - Floats print as PHP does, with 14 significant digits: `0.1 + 0.2` is `0.3` (was `0.30000000000000004`), `1 / 3` is `0.33333333333333`, `1e20` is `1.0E+20` and `0.00001` is `1.0E-5`.
 - A macro sees only its arguments, the globals and the `import`/`from` imports of the template that defines it, as in Twig; it no longer sees the variables of the template that calls it (pass them as arguments).
+- Variables set in a block (and in a block `parent()` renders) end with it, as in Twig: `{% block x %}{% set q = 1 %}{% endblock %}{{ q ?? 'n' }}` prints `n` (was `1`), and a variable the block changes gets its earlier value back.
 
 ## Bug Fixes
 
