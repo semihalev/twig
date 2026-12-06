@@ -80,6 +80,9 @@ func TestFilterRegressions(t *testing.T) {
 		{`{{ "a b"|escape("url")|raw }}`, "a%20b"},
 		{`{{ "a\"b"|escape("js")|raw }}`, "a\\" + "u0022b"},
 		{`{{ "a b"|escape("html_attr")|raw }}`, "a&#x20;b"},
+		{"{{ \"a/b\\\\c\n\t\"|escape(\"js\")|raw }}", `a\/b\\c\n\t`},
+		{"{{ \"é\x01\t\x7f\u0080Ω\"|escape(\"html_attr\")|raw }}", "&#x00E9;&#xFFFD;&#x09;&#xFFFD;&#x0080;&#x03A9;"},
+		{`{{ "v:[a]@b c"|escape("html_attr_relaxed")|raw }}`, "v:[a]@b&#x20;c"},
 		// url_encode of a map builds a query string
 		{`{{ {"a":"b","c":1}|url_encode|raw }}`, "a=b&c=1"},
 		// Twig compatibility (poll 1)
@@ -103,6 +106,17 @@ func TestFilterRegressions(t *testing.T) {
 		}
 		if got != c.want {
 			t.Errorf("%s: got %q, want %q", c.src, got, c.want)
+		}
+	}
+}
+
+// The js, css and html_attr strategies refuse invalid UTF-8, as Twig
+func TestEscapeInvalidUTF8(t *testing.T) {
+	for _, strategy := range []string{"js", "css", "html_attr", "html_attr_relaxed"} {
+		engine := New()
+		engine.RegisterString("t", "{{ v|e('"+strategy+"') }}")
+		if _, err := engine.Render("t", map[string]interface{}{"v": "a\xffb"}); err == nil {
+			t.Errorf("%s: want an error", strategy)
 		}
 	}
 }

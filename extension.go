@@ -292,17 +292,26 @@ func (e *CoreExtension) filterEscape(value interface{}, args ...interface{}) (in
 	switch strategy {
 	case "html":
 		return escapeHTML(s), nil
-	case "html_attr", "js", "css":
+	case "html_attr", "html_attr_relaxed", "js", "css":
+		if !utf8.ValidString(s) {
+			return nil, errors.New("the string to escape is not a valid UTF-8 string")
+		}
 		return escapeASCIIOnly(s, strategy), nil
 	case "url":
 		return rawURLEncode(s), nil
 	}
-	return nil, fmt.Errorf("invalid escaping strategy %q (valid: html, js, css, url, html_attr)", strategy)
+	return nil, fmt.Errorf("invalid escaping strategy %q (valid: html, js, url, css, html_attr, html_attr_relaxed)", strategy)
+}
+
+// jsShortEscapes are the characters the js strategy writes with a short
+// escape, as JSON and JavaScript both read them
+var jsShortEscapes = map[rune]string{
+	'\\': `\\`, '/': `\/`, '\b': `\b`, '\f': `\f`, '\n': `\n`, '\r': `\r`, '\t': `\t`,
 }
 
 // escapeASCIIOnly escapes every character except ASCII letters and digits
 // (and, per strategy, a few safe punctuation characters) the way Twig's
-// html_attr, js and css strategies do.
+// html_attr, html_attr_relaxed, js and css strategies do.
 func escapeASCIIOnly(s, strategy string) string {
 	var b strings.Builder
 	b.Grow(len(s) * 2)
@@ -312,25 +321,33 @@ func escapeASCIIOnly(s, strategy string) string {
 			continue
 		}
 		switch strategy {
-		case "html_attr":
-			switch r {
-			case ',', '.', '-', '_':
+		case "html_attr", "html_attr_relaxed":
+			switch {
+			case r == ',' || r == '.' || r == '-' || r == '_',
+				strategy == "html_attr_relaxed" && (r == ':' || r == '@' || r == '[' || r == ']'):
 				b.WriteRune(r)
-			case '"':
+			case r <= 0x1F && r != '\t' && r != '\n' && r != '\r', r == 0x7F:
+				// Characters undefined in HTML
+				b.WriteString("&#xFFFD;")
+			case r == '"':
 				b.WriteString("&quot;")
-			case '&':
+			case r == '&':
 				b.WriteString("&amp;")
-			case '<':
+			case r == '<':
 				b.WriteString("&lt;")
-			case '>':
+			case r == '>':
 				b.WriteString("&gt;")
-			default:
+			case r < utf8.RuneSelf:
 				fmt.Fprintf(&b, "&#x%02X;", r)
+			default:
+				fmt.Fprintf(&b, "&#x%04X;", r)
 			}
 		case "js":
 			switch {
 			case r == ',' || r == '.' || r == '_':
 				b.WriteRune(r)
+			case jsShortEscapes[r] != "":
+				b.WriteString(jsShortEscapes[r])
 			case r < 0x10000:
 				fmt.Fprintf(&b, "\\u%04X", r)
 			default:

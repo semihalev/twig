@@ -20,7 +20,8 @@ var safeFilters = map[string]string{
 }
 
 // filterIsSafe reports whether the output of the filter name with args needs
-// no escaping for strategy, as Twig's is_safe
+// no escaping for strategy, as Twig's is_safe; html_attr output is safe for
+// html_attr_relaxed and html, and html_attr_relaxed output for html
 func filterIsSafe(name string, args []interface{}, want string) bool {
 	strategy := safeFilters[name]
 	if name == "escape" || name == "e" {
@@ -29,7 +30,9 @@ func filterIsSafe(name string, args []interface{}, want string) bool {
 			strategy = toString(args[0])
 		}
 	}
-	return strategy == "all" || (strategy != "" && strategy == want)
+	return strategy == "all" || (strategy != "" && strategy == want) ||
+		strategy == "html_attr" && (want == "html" || want == "html_attr_relaxed") ||
+		strategy == "html_attr_relaxed" && want == "html"
 }
 
 // preEscapeSafe marks value safe when the filter name with args made it safe
