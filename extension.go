@@ -1331,24 +1331,48 @@ func (e *CoreExtension) testIterable(value interface{}, args ...interface{}) (bo
 
 // testSequence reports whether the value is a list: a slice or an array
 func (e *CoreExtension) testSequence(value interface{}, args ...interface{}) (bool, error) {
-	if value == nil {
-		return false, nil
-	}
-	k := reflect.ValueOf(value).Kind()
-	return k == reflect.Slice || k == reflect.Array, nil
+	array, list := phpArrayKind(value)
+	return array && list, nil
 }
 
-// testMapping reports whether the value is a hash or an object: a map or a
-// struct
+// testMapping reports whether the value is a hash whose keys are not
+// 0, 1, 2... in order, or an object (a struct), as Twig
 func (e *CoreExtension) testMapping(value interface{}, args ...interface{}) (bool, error) {
-	if value == nil {
-		return false, nil
+	if array, list := phpArrayKind(value); array {
+		return !list, nil
 	}
 	v := reflect.ValueOf(value)
 	if v.Kind() == reflect.Ptr {
 		v = v.Elem()
 	}
-	return v.Kind() == reflect.Map || v.Kind() == reflect.Struct, nil
+	return v.Kind() == reflect.Struct, nil
+}
+
+// phpArrayKind reports whether a value is a PHP array (a slice, an array, a
+// Hash or a map) and whether it is a list (array_is_list): its keys are
+// 0, 1, 2... in order, so an empty hash is a list
+func phpArrayKind(value interface{}) (array, list bool) {
+	if h, ok := value.(*Hash); ok {
+		i := 0
+		h.Each(func(k string, _ interface{}) bool {
+			if k != strconv.Itoa(i) {
+				return false
+			}
+			i++
+			return true
+		})
+		return true, i == h.Len()
+	}
+	if value == nil {
+		return false, false
+	}
+	switch v := reflect.ValueOf(value); v.Kind() {
+	case reflect.Slice, reflect.Array:
+		return true, true
+	case reflect.Map:
+		return true, v.Len() == 0
+	}
+	return false, false
 }
 
 func (e *CoreExtension) testTrue(value interface{}, args ...interface{}) (bool, error) {

@@ -240,14 +240,18 @@ func TestSequenceMappingTrueFalseTests(t *testing.T) {
 	type user struct{ Name string }
 	ctx := map[string]interface{}{
 		"list": []string{"a"}, "hash": map[string]int{"a": 1}, "user": user{"x"}, "ptr": &user{"y"},
-		"t": true, "f": false, "n": nil, "s": "a", "zero": 0,
+		"t": true, "f": false, "n": nil, "s": "a", "zero": 0, "empty": map[string]int{},
 	}
 	for src, want := range map[string]string{
 		`{{ [] is sequence }}{{ list is sequence }}{{ hash is sequence }}{{ s is sequence }}{{ n is sequence }}`:     "11",
 		`{{ {a: 1} is mapping }}{{ hash is mapping }}{{ user is mapping }}{{ ptr is mapping }}{{ list is mapping }}`: "1111",
 		`{{ n is mapping }}{{ s is mapping }}`: "",
-		`{{ t is true }}{{ 1 is true }}{{ f is true }}{{ f is false }}{{ zero is false }}{{ n is false }}`:         "11",
-		`{{ t is not true ? 'y' : 'n' }}{{ (1 == 1) is true ? 'y' : 'n' }}{% guard test mapping %}g{% endguard %}`: "nyg",
+		// as Twig's array_is_list: an empty hash or one keyed 0, 1, 2... in
+		// order is a sequence, not a mapping
+		`{{ {} is sequence ? 'y':'n' }}{{ {0: 1, 1: 2} is sequence ? 'y':'n' }}{{ {1: 1} is sequence ? 'y':'n' }}{{ {} is mapping ? 'y':'n' }}{{ {0: 1} is mapping ? 'y':'n' }}{{ {1: 1} is mapping ? 'y':'n' }}`: "yynnny",
+		`{{ empty is sequence ? 'y':'n' }}{{ empty is mapping ? 'y':'n' }}{{ [1, 2]|filter(v => v > 1) is sequence ? 'y':'n' }}`:                                                                                  "ynn",
+		`{{ t is true }}{{ 1 is true }}{{ f is true }}{{ f is false }}{{ zero is false }}{{ n is false }}`:                                                                                                        "11",
+		`{{ t is not true ? 'y' : 'n' }}{{ (1 == 1) is true ? 'y' : 'n' }}{% guard test mapping %}g{% endguard %}`:                                                                                                "nyg",
 	} {
 		if got := renderString(t, src, ctx); got != want {
 			t.Errorf("%s: got %q, want %q", src, got, want)
