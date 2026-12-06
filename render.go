@@ -926,6 +926,10 @@ func (ctx *RenderContext) EvaluateExpression(node Node) (interface{}, error) {
 				defined, err := ctx.blockDefined(call)
 				return !defined, err
 			}
+			if call, ok := n.node.(*FunctionNode); ok && call.name == "constant" && call.moduleExpr == nil {
+				defined, err := ctx.constantDefined(call)
+				return !defined, err
+			}
 
 			// For non-variable nodes, assume defined
 			return false, nil
@@ -984,6 +988,9 @@ func (ctx *RenderContext) EvaluateExpression(node Node) (interface{}, error) {
 			}
 			if call, ok := n.node.(*FunctionNode); ok && call.name == "block" && call.moduleExpr == nil {
 				return ctx.blockDefined(call)
+			}
+			if call, ok := n.node.(*FunctionNode); ok && call.name == "constant" && call.moduleExpr == nil {
+				return ctx.constantDefined(call)
 			}
 		}
 

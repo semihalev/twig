@@ -106,6 +106,8 @@ func TestFilterRegressions(t *testing.T) {
 		{`{{ 'é/'|json_encode(constant('JSON_UNESCAPED_UNICODE') b-or constant('JSON_UNESCAPED_SLASHES'))|raw }}|{{ 'é/'|json_encode|raw }}`, "\"é/\"|\"\\u00e9\\/\""},
 		{`{{ "2020-03-04 05:06:07"|date(constant('DATE_RFC3339_EXTENDED'), "UTC") }}`, "2020-03-04T05:06:07.000+00:00"},
 		{`{{ 128 is constant('JSON_PRETTY_PRINT') ? 'y' : 'n' }}{{ '128' is constant('JSON_PRETTY_PRINT') ? 'y' : 'n' }}`, "yn"},
+		// constant(name) is defined is PHP's defined(name); keys of a scalar is []
+		{`{{ constant('NOPE') is defined ? 1 : 0 }}|{{ constant('DATE_ATOM') is not defined ? 1 : 0 }}|{{ constant('PHP_INT_MAX') }}|{{ constant('M_PI') }}|{{ 'a' ~ constant('PHP_EOL') ~ 'b' }}|{{ 5|keys|length }}|{{ 'a'|keys|join }}`, "0|0|9223372036854775807|3.1415926535898|a\nb|0|"},
 		// json_encode writes a hash keyed 0, 1, 2... as a list, as PHP
 		{`{{ {0: 'a', 1: {0: 2.0}}|json_encode|raw }}|{{ {1: 'a', 0: 'b'}|json_encode|raw }}|{{ [3, 1, 2]|slice(1, 2, true)|json_encode|raw }}`, `["a",[2]]|{"1":"a","0":"b"}|{"1":1,"2":2}`},
 		// A float's negative zero is -0, as PHP; round returns a float

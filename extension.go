@@ -1309,8 +1309,18 @@ func (e *CoreExtension) functionDump(args ...interface{}) (interface{}, error) {
 }
 
 // phpConstants are the PHP constants constant() knows: the json_encode flags
-// it honours and the date formats
+// it honours, the date formats and PHP's numeric limits
 var phpConstants = map[string]interface{}{
+	"PHP_EOL":                "\n",
+	"PHP_INT_MAX":            math.MaxInt64,
+	"PHP_INT_MIN":            math.MinInt64,
+	"PHP_INT_SIZE":           8,
+	"PHP_FLOAT_EPSILON":      math.Nextafter(1, 2) - 1,
+	"PHP_FLOAT_MAX":          math.MaxFloat64,
+	"PHP_FLOAT_MIN":          2.2250738585072014e-308,
+	"PHP_FLOAT_DIG":          15,
+	"M_PI":                   math.Pi,
+	"M_E":                    math.E,
 	"JSON_HEX_TAG":           jsonHexTag,
 	"JSON_HEX_AMP":           jsonHexAmp,
 	"JSON_HEX_APOS":          jsonHexApos,
@@ -1346,6 +1356,21 @@ func (e *CoreExtension) functionConstant(args ...interface{}) (interface{}, erro
 		return v, nil
 	}
 	return nil, fmt.Errorf("constant %q is undefined", name)
+}
+
+// constantDefined is constant(name) is defined: whether constant() knows
+// the name, as Twig's defined(name)
+func (ctx *RenderContext) constantDefined(call *FunctionNode) (bool, error) {
+	args, err := ctx.evaluateArgs(call.args, false)
+	if err != nil {
+		return false, err
+	}
+	if len(args) == 0 || len(args) > 1 && args[1] != nil {
+		_, err := (*CoreExtension)(nil).functionConstant(args...)
+		return false, err
+	}
+	_, ok := phpConstants[toString(args[0])]
+	return ok, nil
 }
 
 // Test implementations
@@ -2625,7 +2650,8 @@ func (e *CoreExtension) filterKeys(value interface{}, args ...interface{}) (inte
 		return keys, nil
 	}
 
-	return nil, fmt.Errorf("cannot get keys from %T, expected map", value)
+	// Twig gives no keys for anything else
+	return []interface{}{}, nil
 }
 
 // filterShuffle returns the items, or the characters of a string, in a
