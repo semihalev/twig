@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -963,11 +964,33 @@ func (n *MacroNode) CallMacro(w io.Writer, ctx *RenderContext, args ...interface
 	// Ensure context is released even in error paths
 	defer macroCtx.Release()
 
+	// Positional arguments bind in order, the named ones that follow them
+	// by name
+	positional := len(args)
+	for i, arg := range args {
+		if _, ok := arg.(namedArg); ok {
+			positional = i
+			break
+		}
+	}
+	for _, arg := range args[positional:] {
+		named := arg.(namedArg)
+		pos := slices.Index(n.params, named.name)
+		if pos < 0 {
+			return fmt.Errorf("macro '%s' has no argument %q", n.name, named.name)
+		}
+		if pos < positional {
+			return fmt.Errorf("argument %q of macro '%s' is given twice", named.name, n.name)
+		}
+	}
+
 	// Set the parameters
 	for i, param := range n.params {
-		if i < len(args) {
+		if i < positional {
 			// If an argument was provided, use it
 			macroCtx.SetVariable(param, args[i])
+		} else if value, ok := namedValue(args[positional:], param); ok {
+			macroCtx.SetVariable(param, value)
 		} else if defaultVal, ok := n.defaults[param]; ok {
 			// Otherwise, use the default value if available
 			value, err := ctx.EvaluateExpression(defaultVal)

@@ -277,6 +277,9 @@ func (ctx *RenderContext) CallFunction(name string, args []interface{}) (interfa
 	// Check if it's a function in the environment
 	if ctx.env != nil {
 		if fn, ok := ctx.env.functions[name]; ok {
+			if err := noNamed(name, args); err != nil {
+				return nil, err
+			}
 			result, err := fn(args...)
 			if s, ok := result.(string); ok && err == nil && safeFunctions[name] {
 				return SafeString(s), nil
@@ -371,6 +374,13 @@ func (ctx *RenderContext) EvaluateExpression(node Node) (interface{}, error) {
 
 	case *ArrowNode:
 		return n.callable(ctx), nil
+
+	case *NamedArgNode:
+		value, err := ctx.EvaluateExpression(n.value)
+		if err != nil {
+			return nil, err
+		}
+		return namedArg{n.name, value}, nil
 
 	case *VariableNode:
 		// Check if it's a macro first
@@ -580,6 +590,9 @@ func (ctx *RenderContext) EvaluateExpression(node Node) (interface{}, error) {
 
 			// A method of a Go value: obj.method(args)
 			if _, isMap := moduleObj.(map[string]interface{}); !isMap {
+				if err := noNamed(n.name, args); err != nil {
+					return nil, err
+				}
 				if result, ok, err := callObjectMethod(moduleObj, n.name, args); ok {
 					return result, err
 				}

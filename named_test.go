@@ -1,0 +1,70 @@
+package twig
+
+import (
+	"strings"
+	"testing"
+)
+
+// Named arguments of filters, functions and macros, as in Twig
+func TestNamedArguments(t *testing.T) {
+	templates := map[string]string{
+		"macros": `{% macro m(a, b='B') %}{{ a }}{{ b }}{% endmacro %}`,
+		"inc":    `{{ x ?? 'none' }}`,
+	}
+	cases := []struct{ src, want string }{
+		{`{{ [1,2,3]|join(and=' and ') }}`, "12 and 3"},
+		{`{{ [1,2,3]|join(', ', and=' and ') }}`, "1, 2 and 3"},
+		{`{{ [1,2,3]|join(glue: '-') }}`, "1-2-3"},
+		{`{{ missing|default(default='z') }}`, "z"},
+		{`{{ range(low=1, high=3)|join }}`, "123"},
+		{`{{ range(1, high=7, step=3)|join }}`, "147"},
+		{`{{ 3.14159|round(method='floor', precision=2) }}`, "3.14"},
+		{`{{ 2.5|round(method='floor') }}`, "2"},
+		{`{{ 1234.6|number_format(thousand_sep=' ') }}`, "1 235"},
+		{`{{ 'abcdef'|slice(start=1, length=2) }}`, "bc"},
+		{`{{ ' x '|trim(side='left') }}`, "x "},
+		{`{{ '<b>'|escape(strategy='url') }}`, "%3Cb%3E"},
+		{`{{ [1,2]|map(arrow=v => v * 2)|join }}`, "24"},
+		{`{{ include('inc', variables={x: 'y'}, with_context=false) }}`, "y"},
+		{`{% macro m(a, b='B') %}{{ a }}{{ b }}{% endmacro %}{{ _self.m(b='x', a='y') }}`, "yx"},
+		{`{% macro m(a, b='B') %}{{ a }}{{ b }}{% endmacro %}{{ _self.m(a: 'y') }}`, "yB"},
+		{`{% macro m(a, b='B') %}{{ a }}{{ b }}{% endmacro %}{{ _self.m('p', b='q') }}`, "pq"},
+		{`{% import 'macros' as f %}{{ f.m(b=2, a=1) }}`, "12"},
+		{`{% from 'macros' import m %}{{ m(b=2) }}`, "2"},
+		{`{% set a = 1 %}{{ a == 1 ? 'y' : 'n' }}{{ [a]|join(a ? ',' : '') }}`, "y1"},
+	}
+	for _, c := range cases {
+		engine := New()
+		templates["t"] = c.src
+		engine.RegisterLoader(NewArrayLoader(templates))
+		got, err := engine.Render("t", nil)
+		if err != nil {
+			t.Errorf("%s: %v", c.src, err)
+			continue
+		}
+		if got != c.want {
+			t.Errorf("%s: got %q, want %q", c.src, got, c.want)
+		}
+	}
+
+	errs := []struct{ src, want string }{
+		{`{{ [1]|join(nope=1) }}`, `unknown argument "nope"`},
+		{`{{ [1]|join(glue='a', ',') }}`, "a positional argument follows a named one"},
+		{`{{ [1]|join(',', glue='a') }}`, "given twice"},
+		{`{{ range(high=3) }}`, `missing argument "low"`},
+		{`{{ 'a'|upper(x=1) }}`, "does not take named arguments"},
+		{`{{ 6 is divisible by(num=3) }}`, "does not take named arguments"},
+		{`{% macro m(a) %}{% endmacro %}{{ _self.m(c=1) }}`, `has no argument "c"`},
+		{`{% macro m(a) %}{% endmacro %}{{ _self.m(1, a=2) }}`, "given twice"},
+		{`{{ max(a=1) }}`, "does not take named arguments"},
+	}
+	for _, c := range errs {
+		engine := New()
+		templates["t"] = c.src
+		engine.RegisterLoader(NewArrayLoader(templates))
+		_, err := engine.Render("t", nil)
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: got error %v, want %q", c.src, err, c.want)
+		}
+	}
+}

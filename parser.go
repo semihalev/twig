@@ -529,6 +529,9 @@ func (p *Parser) parseTest(node Node, op string, line int) (Node, error) {
 			if err != nil {
 				return nil, err
 			}
+			if args, err = bindNamed("test", test, args, line); err != nil {
+				return nil, err
+			}
 		}
 	}
 
@@ -622,6 +625,9 @@ func (p *Parser) parsePrimary() (Node, error) {
 		if p.isPunct("(") {
 			args, err := p.parseArguments("function arguments", token.Line)
 			if err != nil {
+				return nil, err
+			}
+			if args, err = bindNamed("function", token.Value, args, token.Line); err != nil {
 				return nil, err
 			}
 			fn := NewFunctionNode(token.Value, args, token.Line)
@@ -781,6 +787,9 @@ func (p *Parser) parsePostfix(node Node) (Node, error) {
 				if err != nil {
 					return nil, err
 				}
+				if args, err = bindNamed("filter", filterName, args, token.Line); err != nil {
+					return nil, err
+				}
 			}
 			node = NewFilterNode(node, filterName, args, token.Line)
 
@@ -797,10 +806,16 @@ func (p *Parser) parseArguments(what string, line int) ([]Node, error) {
 	p.tokenIndex++ // Skip "("
 
 	var args []Node
+	named := false
 	for !p.isPunct(")") {
-		arg, err := p.parseExpression()
+		arg, err := p.parseArgument()
 		if err != nil {
 			return nil, err
+		}
+		if _, ok := arg.(*NamedArgNode); ok {
+			named = true
+		} else if named {
+			return nil, fmt.Errorf("a positional argument follows a named one in %s at line %d", what, line)
 		}
 		args = append(args, arg)
 
@@ -814,6 +829,28 @@ func (p *Parser) parseArguments(what string, line int) ([]Node, error) {
 		return nil, err
 	}
 	return args, nil
+}
+
+// parseArgument parses an argument of a call, an expression or a named
+// argument, name=value or name: value
+func (p *Parser) parseArgument() (Node, error) {
+	if p.tokenIndex+1 < len(p.tokens) && p.tokens[p.tokenIndex].Type == TOKEN_NAME {
+		next := p.tokens[p.tokenIndex+1]
+		if next.Type == TOKEN_OPERATOR && next.Value == "=" || next.Type == TOKEN_PUNCTUATION && next.Value == ":" {
+			name := p.tokens[p.tokenIndex]
+			p.tokenIndex += 2
+			value, err := p.parseExpression()
+			if err != nil {
+				return nil, err
+			}
+			return &NamedArgNode{
+				ExpressionNode: ExpressionNode{line: name.Line},
+				name:           name.Value,
+				value:          value,
+			}, nil
+		}
+	}
+	return p.parseExpression()
 }
 
 // Parse array expression [item1, item2, ...]
