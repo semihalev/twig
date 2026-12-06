@@ -478,7 +478,19 @@ func (e *CoreExtension) filterSplit(value interface{}, args ...interface{}) (int
 		return strings.SplitN(s, delimiter, limit), nil
 	}
 
-	return strings.Split(s, delimiter), nil
+	// As PHP's explode: a limit of 0 is 1, and a negative limit leaves out
+	// the last -limit parts
+	if len(args) > 1 && args[1] != nil && limit == 0 {
+		return []string{s}, nil
+	}
+	parts := strings.Split(s, delimiter)
+	if len(args) > 1 && args[1] != nil && limit < 0 {
+		if -limit >= len(parts) {
+			return []string{}, nil
+		}
+		parts = parts[:len(parts)+limit]
+	}
+	return parts, nil
 }
 
 func (e *CoreExtension) filterDate(value interface{}, args ...interface{}) (interface{}, error) {
@@ -977,105 +989,36 @@ func (e *CoreExtension) functionRandom(args ...interface{}) (interface{}, error)
 }
 
 func (e *CoreExtension) functionMax(args ...interface{}) (interface{}, error) {
-	args = spreadSingleSlice(args)
-	if len(args) == 0 {
-		return nil, errors.New("max function requires at least one argument")
-	}
-
-	// First, determine if we're comparing strings or numbers
-	allStrings := true
-	for _, arg := range args {
-		_, isString := arg.(string)
-		if !isString {
-			allStrings = false
-			break
-		}
-	}
-
-	// If all arguments are strings, compare them lexicographically
-	if allStrings {
-		var maxStr string
-		var initialized bool
-
-		for _, arg := range args {
-			str := arg.(string)
-			if !initialized || str > maxStr {
-				maxStr = str
-				initialized = true
-			}
-		}
-
-		return maxStr, nil
-	}
-
-	// Otherwise, treat as numbers
-	var max float64
-	var initialized bool
-
-	for i, arg := range args {
-		num, err := toFloat64(arg)
-		if err != nil {
-			return nil, fmt.Errorf("argument %d is not a number", i)
-		}
-
-		if !initialized || num > max {
-			max = num
-			initialized = true
-		}
-	}
-
-	return max, nil
+	return extreme("max", 1, args)
 }
 
 func (e *CoreExtension) functionMin(args ...interface{}) (interface{}, error) {
-	args = spreadSingleSlice(args)
+	return extreme("min", -1, args)
+}
+
+// extreme returns the item of args, or of its one sequence or mapping, that
+// compares as sign (1 for max, -1 for min) to the others, as PHP's max and
+// min: max('a', 'b') is 'b', max({a: 3, b: 5}) is 5, max(1, '2') is '2'
+func extreme(name string, sign int, args []interface{}) (interface{}, error) {
+	if len(args) == 1 {
+		var items []interface{}
+		if _, err := eachItem(args[0], func(_, v interface{}) (bool, error) {
+			items = append(items, v)
+			return true, nil
+		}); err == nil {
+			args = items
+		}
+	}
 	if len(args) == 0 {
-		return nil, errors.New("min function requires at least one argument")
+		return nil, fmt.Errorf("%s function requires at least one argument", name)
 	}
-
-	// First, determine if we're comparing strings or numbers
-	allStrings := true
-	for _, arg := range args {
-		_, isString := arg.(string)
-		if !isString {
-			allStrings = false
-			break
+	best := args[0]
+	for _, arg := range args[1:] {
+		if phpCompare(arg, best) == sign {
+			best = arg
 		}
 	}
-
-	// If all arguments are strings, compare them lexicographically
-	if allStrings {
-		var minStr string
-		var initialized bool
-
-		for _, arg := range args {
-			str := arg.(string)
-			if !initialized || str < minStr {
-				minStr = str
-				initialized = true
-			}
-		}
-
-		return minStr, nil
-	}
-
-	// Otherwise, treat as numbers
-	var min float64
-	var initialized bool
-
-	for i, arg := range args {
-		num, err := toFloat64(arg)
-		if err != nil {
-			return nil, fmt.Errorf("argument %d is not a number", i)
-		}
-
-		if !initialized || num < min {
-			min = num
-			initialized = true
-		}
-	}
-
-	return min, nil
+	return best, nil
 }
 
 func (e *CoreExtension) functionDump(args ...interface{}) (interface{}, error) {
@@ -1457,28 +1400,14 @@ func length(v interface{}) (int, error) {
 		return utf8.RuneCountInString(rv.String()), nil
 	case reflect.Array, reflect.Slice, reflect.Map:
 		return rv.Len(), nil
+	case reflect.Bool, reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
+		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Float32, reflect.Float64:
+		// A scalar's length is that of its string, as Twig: 123|length is 3
+		var ctx *RenderContext // its conversions use no render state
+		return utf8.RuneCountInString(ctx.ToString(v)), nil
 	}
 
 	return 0, fmt.Errorf("cannot get length of %T", v)
-}
-
-// spreadSingleSlice turns max([1, 2]) into max(1, 2)
-func spreadSingleSlice(args []interface{}) []interface{} {
-	if len(args) == 1 {
-		if items := toSlice(args[0]); items != nil {
-			return items
-		}
-	}
-	return args
-}
-
-// isNumber reports whether v is a Go number type (all of which toFloat64 converts)
-func isNumber(v interface{}) bool {
-	switch v.(type) {
-	case int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64, float32, float64:
-		return true
-	}
-	return false
 }
 
 // toSlice returns the items of a slice or array, or nil for other values
@@ -2377,7 +2306,9 @@ func (e *CoreExtension) filterSort(value interface{}, args ...interface{}) (inte
 	case []string:
 		result := make([]string, len(v))
 		copy(result, v)
-		sort.Strings(result)
+		sort.SliceStable(result, func(i, j int) bool {
+			return phpCompare(result[i], result[j]) < 0
+		})
 
 		// Convert to []interface{} for consistent type handling in for loops
 		interfaceSlice := make([]interface{}, len(result))
@@ -2413,29 +2344,13 @@ func (e *CoreExtension) filterSort(value interface{}, args ...interface{}) (inte
 			return v, nil
 		}
 
-		// Numbers sort numerically; anything else (including mixed
-		// strings and numbers) by string representation, so
-		// [3, '1', 2, '10'] sorts as ['1', '10', '2', '3']
+		// Items compare as PHP 8's sort does: numbers and numeric strings
+		// as numbers, so [3, '10', 2] sorts as [2, 3, '10']
 		result := make([]interface{}, len(v))
 		copy(result, v)
-		allNumbers := true
-		for _, item := range result {
-			if !isNumber(item) {
-				allNumbers = false
-				break
-			}
-		}
-		if allNumbers {
-			sort.SliceStable(result, func(i, j int) bool {
-				a, _ := toFloat64(result[i])
-				b, _ := toFloat64(result[j])
-				return a < b
-			})
-		} else {
-			sort.SliceStable(result, func(i, j int) bool {
-				return toString(result[i]) < toString(result[j])
-			})
-		}
+		sort.SliceStable(result, func(i, j int) bool {
+			return phpCompare(result[i], result[j]) < 0
+		})
 		return result, nil
 	}
 
@@ -2452,8 +2367,7 @@ func (e *CoreExtension) filterSort(value interface{}, args ...interface{}) (inte
 			a := result.Index(i).Interface()
 			b := result.Index(j).Interface()
 
-			// Always sort by string representation for consistency
-			return toString(a) < toString(b)
+			return phpCompare(a, b) < 0
 		})
 
 		return result.Interface(), nil

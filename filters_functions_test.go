@@ -325,7 +325,7 @@ func TestArrayFilters(t *testing.T) {
 			name:     "Sort filter with mixed types",
 			source:   "{{ [3, '1', 2, '10']|sort|join(', ') }}",
 			context:  nil,
-			expected: "1, 10, 2, 3",
+			expected: "1, 2, 3, 10",
 		},
 		{
 			name:     "Filter with array access",

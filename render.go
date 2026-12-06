@@ -1246,19 +1246,19 @@ func (ctx *RenderContext) evaluateBinaryOp(operator string, left, right interfac
 		return !ctx.equals(left, right), nil
 
 	case "<":
-		return ctx.compare(left, right) < 0, nil
+		return phpCompare(left, right) < 0, nil
 
 	case ">":
-		return ctx.compare(left, right) > 0, nil
+		return phpCompare(left, right) > 0, nil
 
 	case "<=":
-		return ctx.compare(left, right) <= 0, nil
+		return phpCompare(left, right) <= 0, nil
 
 	case ">=":
-		return ctx.compare(left, right) >= 0, nil
+		return phpCompare(left, right) >= 0, nil
 
 	case "<=>":
-		return ctx.compare(left, right), nil
+		return phpCompare(left, right), nil
 
 	case "...":
 		// From a spread in an array or hash literal: left is a fresh list
@@ -1476,10 +1476,11 @@ func (ctx *RenderContext) equals(a, b interface{}) bool {
 	return ctx.ToString(a) == ctx.ToString(b)
 }
 
-// compare orders two values as PHP 8's <=>: a boolean or null with a
+// phpCompare orders two values as PHP 8's <=>: a boolean or null with a
 // boolean, null with a string as "", numbers and numeric strings as
 // numbers, and anything else as strings (1 < 'a' compares "1" and "a")
-func (ctx *RenderContext) compare(a, b interface{}) int {
+func phpCompare(a, b interface{}) int {
+	var ctx *RenderContext // its conversions use no render state
 	_, aBool := a.(bool)
 	_, bBool := b.(bool)
 	_, aStr := a.(string)

@@ -18,6 +18,7 @@ Templates written for Twig now render the same output here:
 - `default` and the `empty` test no longer treat `0` as empty.
 - `join` without an argument joins with an empty string (was a space).
 - `json_encode` encodes as PHP's `json_encode`: `/` is `\/` and characters other than ASCII are `\uXXXX`, `<`, `>` and `&` are no longer escaped; the flags (`64` unescaped slashes, `128` pretty print with 4 spaces, `256` unescaped unicode, `1`/`2`/`4`/`8` hex tag/amp/apos/quot) work as in PHP (any flag used to pretty print).
+- `sort`, `max` and `min` compare items as PHP 8 (as `<` does): numeric strings as numbers, so `[3, '1', 2, '10']|sort` is `1, 2, 3, 10` (was `1, 10, 2, 3`); `max('a', 'b')` and `max({a: 3, b: 5})` work (they were errors) and give the item itself.
 - `merge` of a value or with an argument that is not a sequence or mapping (a string, a number, `null`) is an error, as in Twig (it returned the value or appended the argument).
 - `date` without a format uses Twig's default `F j, Y H:i` (was `Y-m-d H:i:s`). A date string it cannot parse is an error (it printed the current time); `0` is the Unix epoch, not the current time. Date strings and timestamps are in the local timezone (strings were parsed as UTC).
 - Floats print as PHP does, with 14 significant digits: `0.1 + 0.2` is `0.3` (was `0.30000000000000004`), `1 / 3` is `0.33333333333333`, `1e20` is `1.0E+20` and `0.00001` is `1.0E-5`.
@@ -38,6 +39,7 @@ Templates written for Twig now render the same output here:
 - `trim` side argument, `join` last delimiter, `split('', n)`, `slice` without a length, numeric `sort`, `replace({...})`, `range(3, 1)` and `range('a', 'e')`, `max([...])`/`min([...])`, `merge` of different element types (panicked), and `escape` strategies `url`, `js`, `css`, `html_attr`.
 - `striptags` keeps the tags its argument allows (`striptags('<br><p>')`), as PHP's `strip_tags`; it stripped every tag.
 - `url_encode` of a sequence or of nested values builds the query string as PHP's `http_build_query` (`{b: [1, 2]}` is `b%5B0%5D=1&b%5B1%5D=2`, `true`/`false` are `1`/`0`, `null` is left out); `reverse` of a number reverses its digits (it was an error).
+- `split` with a negative limit leaves out the last parts, and a limit of `0` is `1`, as PHP's `explode`; `length` of a number is that of its string (`123|length` is `3`; it was an error).
 - `<`, `>`, `<=`, `>=` and `<=>` compare as PHP 8: strings that are not numeric compare as strings (`'b' > 'a'` and `1 < 'a'` were errors), a boolean or `null` compares as a boolean (`null < -1`); `==` compares a boolean with anything as a boolean (`[] == false` is true).
 - Numeric strings are PHP 8's in comparisons and arithmetic: whitespace around the number is allowed (`' 1' == 1`), and `'inf'`, `'nan'`, hex (`'0x1A'`) and `'1_0'` are not numbers.
 - `number_format` and `round` round halves away from zero, as PHP: `1234.5|number_format` is `1,235` (was `1,234`), `2.675|round(2)` and `0.285|round(2)` are `2.68` and `0.29`; `number_format` never prints `-0`.

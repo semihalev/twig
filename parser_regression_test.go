@@ -626,6 +626,29 @@ func TestNumericStringsAsPHP8(t *testing.T) {
 	}
 }
 
+func TestSortMaxMinSplitLengthAsPHP(t *testing.T) {
+	for src, want := range map[string]string{
+		`{{ ['b', 10, 'a', 2]|sort|join(',') }}`:   `2,10,a,b`,
+		`{{ [3, '10', 2]|sort|join(',') }}`:        `2,3,10`,
+		`{{ max('a', 'b') }}{{ min('b', 'a') }}`:   `ba`,
+		`{{ max({a: 3, b: 5}) }}{{ min([4, 2]) }}`: `52`,
+		`{{ max(1, '2') }}{{ max(1, 2.5) }}`:       `22.5`,
+		`{{ 'a,b,c,d'|split(',', -2)|join('|') }}`: `a|b`,
+		`{{ 'a,b'|split(',', -5)|length }}`:        `0`,
+		`{{ 'a,b'|split(',', 0)|join('|') }}`:      `a,b`,
+		`{{ 123|length }}{{ 1.5|length }}`:         `33`,
+	} {
+		e := New()
+		if err := e.RegisterString("t", src); err != nil {
+			t.Errorf("%q: %v", src, err)
+			continue
+		}
+		if got, err := e.Render("t", nil); got != want || err != nil {
+			t.Errorf("%q: got %q, %v, want %q", src, got, err, want)
+		}
+	}
+}
+
 func TestUrlEncodeQueryAndReverseNumber(t *testing.T) {
 	for src, want := range map[string]string{
 		`{{ {a: 'x y', b: [1, 2], c: {d: true, e: false, f: none}}|url_encode|raw }}`: `a=x%20y&b%5B0%5D=1&b%5B1%5D=2&c%5Bd%5D=1&c%5Be%5D=0`,
