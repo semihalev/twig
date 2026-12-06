@@ -37,6 +37,7 @@ type RenderContext struct {
 	blockDepth         int               // The blocks being rendered
 	imports            []Node            // A macro's template's top-level imports, not resolved yet
 	modules            map[string]string // The variables import set: the template each names
+	importsOf          *Template         // The template whose top-level imports are in effect
 }
 
 // templateName is the name of the template being rendered
@@ -511,7 +512,7 @@ func (ctx *RenderContext) renderParentBlock() (interface{}, error) {
 
 	buf := GetBuffer()
 	defer buf.Release()
-	def, template := defs[level], ctx.lastLoadedTemplate
+	def, template, imports := defs[level], ctx.lastLoadedTemplate, ctx.importsOf
 	ctx.blockLevel = level + 1
 	if def.template != nil {
 		ctx.lastLoadedTemplate = def.template
@@ -519,12 +520,10 @@ func (ctx *RenderContext) renderParentBlock() (interface{}, error) {
 	mark := ctx.enterBlock()
 	defer func() {
 		ctx.leaveBlock(mark)
-		ctx.blockLevel, ctx.lastLoadedTemplate = level, template
+		ctx.blockLevel, ctx.lastLoadedTemplate, ctx.importsOf = level, template, imports
 	}()
-	if def.template != nil && def.template != template {
-		if err := ctx.blockImports(def.template); err != nil {
-			return nil, err
-		}
+	if err := ctx.blockImports(def.template); err != nil {
+		return nil, err
 	}
 	for _, node := range def.body {
 		if err := node.Render(buf, ctx); err != nil {

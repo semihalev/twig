@@ -1,6 +1,8 @@
 package twig
 
 import (
+	"fmt"
+	"io"
 	"strings"
 	"testing"
 )
@@ -554,5 +556,32 @@ func TestMacrosOfParentsAndImportScope(t *testing.T) {
 		if got, err := engine.Render("index.twig", nil); got != c.want || err != nil {
 			t.Errorf("%s: got %q, %v, want %q", c.templates["index.twig"], got, err, c.want)
 		}
+	}
+}
+
+// The child's imports are in effect for its blocks the parent renders: they
+// do not run again for each block, so a block costs no more with imports
+func TestChildImportsRunOnce(t *testing.T) {
+	allocs := func(imports string, blocks int) float64 {
+		base, child := "", `{% extends "base" %}`+imports
+		for i := 0; i < blocks; i++ {
+			base += fmt.Sprintf("{%% block b%d %%}{%% endblock %%}", i)
+			child += fmt.Sprintf("{%% block b%d %%}x{%% endblock %%}", i)
+		}
+		engine := New()
+		engine.RegisterString("forms", `{% macro input() %}{% endmacro %}`)
+		engine.RegisterString("base", base)
+		engine.RegisterString("child", child)
+		template, err := engine.Load("child")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return testing.AllocsPerRun(100, func() { _ = template.RenderTo(io.Discard, nil) })
+	}
+	imports := `{% import "forms" as f %}{% from "forms" import input %}`
+	without := allocs("", 8) - allocs("", 2)
+	with := allocs(imports, 8) - allocs(imports, 2)
+	if with > without {
+		t.Errorf("6 more blocks cost %v allocations with imports, %v without", with, without)
 	}
 }

@@ -467,19 +467,27 @@ func (ctx *RenderContext) saveForBlock(name string) {
 }
 
 // blockImports runs the top-level import and from tags of template t in a
-// block of t rendered from another template: as in Twig, a template's
-// imports are its own, and they end with the block
+// block of t, when the imports in effect are another template's: as in
+// Twig, a template's imports are its own. The caller restores importsOf
+// when the block ends, as the variables the imports set.
 func (ctx *RenderContext) blockImports(t *Template) error {
+	if t == nil || t == ctx.importsOf {
+		return nil
+	}
 	root, ok := t.nodes.(*RootNode)
 	if !ok {
 		return nil
 	}
 	root.templateMacros() // Collects root.imports
+	if len(root.imports) == 0 {
+		return nil
+	}
 	for _, imp := range root.imports {
 		if err := imp.Render(nil, ctx); err != nil {
 			return err
 		}
 	}
+	ctx.importsOf = t
 	return nil
 }
 
@@ -565,7 +573,7 @@ func (n *BlockNode) Render(w io.Writer, ctx *RenderContext) error {
 
 	// parent() in it renders parentBlocks[n.name][0]; _self and relative
 	// paths in it are those of the template that defines it
-	previousBlock, previousLevel, previousTemplate := ctx.currentBlock, ctx.blockLevel, ctx.lastLoadedTemplate
+	previousBlock, previousLevel, previousTemplate, previousImports := ctx.currentBlock, ctx.blockLevel, ctx.lastLoadedTemplate, ctx.importsOf
 	ctx.currentBlock, ctx.blockLevel = n.name, 0
 	if def.template != nil {
 		ctx.lastLoadedTemplate = def.template
@@ -573,12 +581,10 @@ func (n *BlockNode) Render(w io.Writer, ctx *RenderContext) error {
 	mark := ctx.enterBlock()
 	defer func() {
 		ctx.leaveBlock(mark)
-		ctx.currentBlock, ctx.blockLevel, ctx.lastLoadedTemplate = previousBlock, previousLevel, previousTemplate
+		ctx.currentBlock, ctx.blockLevel, ctx.lastLoadedTemplate, ctx.importsOf = previousBlock, previousLevel, previousTemplate, previousImports
 	}()
-	if def.template != nil && def.template != previousTemplate {
-		if err := ctx.blockImports(def.template); err != nil {
-			return err
-		}
+	if err := ctx.blockImports(def.template); err != nil {
+		return err
 	}
 
 	for _, node := range def.body {
@@ -643,6 +649,7 @@ func (n *ExtendsNode) Render(w io.Writer, ctx *RenderContext) error {
 	parentCtx.parent = ctx.parent
 	parentCtx.sandboxed = ctx.sandboxed
 	parentCtx.extending = true // Flag that the parent is being extended
+	parentCtx.importsOf = ctx.importsOf
 
 	// Pass along the parent template as lastLoadedTemplate for relative path resolution
 	parentCtx.lastLoadedTemplate = parentTemplate
@@ -1087,6 +1094,9 @@ func (n *ImportNode) Render(w io.Writer, ctx *RenderContext) error {
 		ctx.modules = make(map[string]string)
 	}
 	ctx.modules[n.module] = templateName
+	if ctx.blockDepth == 0 {
+		ctx.importsOf = ctx.lastLoadedTemplate
+	}
 
 	return nil
 }
@@ -1247,6 +1257,9 @@ func (n *FromImportNode) Render(w io.Writer, ctx *RenderContext) error {
 			ctx.saveMacroForBlock(targetName)
 		}
 		ctx.macros[targetName] = macro
+	}
+	if ctx.blockDepth == 0 {
+		ctx.importsOf = ctx.lastLoadedTemplate
 	}
 
 	return nil
