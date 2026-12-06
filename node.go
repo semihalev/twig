@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -855,6 +856,7 @@ type MacroNode struct {
 	name     string
 	params   []string
 	defaults map[string]Node
+	variadic string // ...name: the extra arguments, instead of varargs
 	body     []Node
 	line     int
 
@@ -919,9 +921,14 @@ func (n *MacroNode) CallMacro(w io.Writer, ctx *RenderContext, args ...interface
 			break
 		}
 	}
+	var extraNamed []namedArg // the unknown named arguments, for ...name
 	for _, arg := range args[positional:] {
 		named := arg.(namedArg)
 		pos := slices.Index(n.params, named.name)
+		if pos < 0 && n.variadic != "" {
+			extraNamed = append(extraNamed, named)
+			continue
+		}
 		if pos < 0 {
 			return fmt.Errorf("macro '%s' has no argument %q", n.name, named.name)
 		}
@@ -951,8 +958,28 @@ func (n *MacroNode) CallMacro(w io.Writer, ctx *RenderContext, args ...interface
 	}
 
 	// The positional arguments beyond the parameters are in varargs, a copy
-	// so that the caller's args do not escape
-	if positional > len(n.params) {
+	// so that the caller's args do not escape; ...name also takes the
+	// unknown named ones, in a hash with the positional ones at 0, 1...
+	if n.variadic != "" {
+		var extra []interface{}
+		if positional > len(n.params) {
+			extra = slices.Clone(args[len(n.params):positional])
+		} else {
+			extra = []interface{}{}
+		}
+		if len(extraNamed) == 0 {
+			macroCtx.SetVariable(n.variadic, extra)
+		} else {
+			bucket := make(map[string]interface{}, len(extra)+len(extraNamed))
+			for i, v := range extra {
+				bucket[strconv.Itoa(i)] = v
+			}
+			for _, named := range extraNamed {
+				bucket[named.name] = named.value
+			}
+			macroCtx.SetVariable(n.variadic, bucket)
+		}
+	} else if positional > len(n.params) {
 		macroCtx.SetVariable("varargs", slices.Clone(args[len(n.params):positional]))
 	} else {
 		macroCtx.SetVariable("varargs", noVarargs)

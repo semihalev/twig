@@ -42,6 +42,9 @@ func TestNamedArguments(t *testing.T) {
 		{`{% import 'macros' as f %}{{ f.m(...['x', 'y']) }}`, "xy"},
 		{`{{ [1,2,3]|join(...[',']) }}|{{ 6 is divisible by(...[3]) ? 'y' : 'n' }}`, "1,2,3|y"},
 		{`{{ range(...[1, 3])|join }}`, "123"},
+		// ...name takes the extra arguments instead of varargs; a trailing comma
+		{`{% macro m(a, ...r,) %}{{ a }}:{{ r|join(',') }}{{ varargs is defined ? 'V' }}{% endmacro %}{{ _self.m(1, 2, 3,) }}|{{ _self.m() }}`, "1:2,3|:"},
+		{`{% macro m(a, ...r) %}{% for k, v in r %}{{ k }}={{ v }} {% endfor %}{% endmacro %}{{ _self.m(1, 2, varargs: 3) }}`, "0=2 varargs=3 "},
 	}
 	for _, c := range cases {
 		engine := New()
@@ -66,6 +69,12 @@ func TestNamedArguments(t *testing.T) {
 		{`{{ 6 is divisible by(num=3) }}`, "does not take named arguments"},
 		{`{% macro m(a) %}{% endmacro %}{{ _self.m(c=1) }}`, `has no argument "c"`},
 		{`{% macro m(a) %}{% endmacro %}{{ _self.m(1, a=2) }}`, "given twice"},
+		{`{% macro m(a, ...r) %}{% endmacro %}{{ _self.m(1, a=2) }}`, "given twice"},
+		{`{% macro m(a, b, a) %}{% endmacro %}`, `argument "a" is defined twice`},
+		{`{% macro m(varargs) %}{% endmacro %}`, `"varargs" is reserved`},
+		{`{% macro m(...r = []) %}{% endmacro %}`, "cannot have a default value"},
+		{`{% macro m(a, ...r, b) %}{% endmacro %}`, "must be the last one"},
+		{`{% macro m(a, ...a) %}{% endmacro %}`, "the same name as another argument"},
 		{`{{ max(a=1) }}`, "does not take named arguments"},
 		{`{{ max(...1) }}`, "only a sequence or a hash can be spread"},
 		{`{{ max(...'ab') }}`, "only a sequence or a hash can be spread"},

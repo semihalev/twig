@@ -92,6 +92,7 @@ Templates written for Twig now render the same output here:
 - Arrow functions with the `map`, `filter`, `reduce` and `find` filters, `sort` with a comparator (`sort((a, b) => b <=> a)`), and `has some` / `has every` (`users has some u => u.admin`).
 - Operators `xor`, `<=>`, `b-and`, `b-or`, `b-xor`, and the spread operator in arrays and hashes (`[1, ...items]`, `{...defaults, a: 1}`) and in call arguments (`max(...items)`, `_self.m(...varargs)`; a hash gives a macro named arguments).
 - Named arguments, `name=value` or `name: value`, for macros and the core filters and functions (`range(low=1, high=3)`, `join(and=' and ')`, `forms.input(name='x')`); a skipped parameter gets its default value. A macro's extra positional arguments are in `varargs`.
+- An explicit variadic macro argument, `{% macro tag(name, ...attrs) %}`, takes the extra positional and named arguments instead of `varargs`; a macro's parameter list may end with a comma. A parameter defined twice or named `varargs` is an error, as in Twig.
 - Tests `sequence`, `mapping` (a hash, a map or a struct), `true` and `false`.
 - `divisible by` and `same as` take their argument without parentheses: `{{ 6 is divisible by 3 }}`, `{{ x is same as -12 }}`, as in Twig.
 - Operators `===` and `!==`, as `same as` and `not same as`.

@@ -2,6 +2,7 @@ package twig
 
 import (
 	"fmt"
+	"slices"
 )
 
 func (p *Parser) parseMacro(parser *Parser) (Node, error) {
@@ -25,6 +26,7 @@ func (p *Parser) parseMacro(parser *Parser) (Node, error) {
 
 	// Parse parameters
 	var params []string
+	var variadic string
 	defaults := make(map[string]Node)
 
 	// If we don't have a closing parenthesis immediately, we have parameters
@@ -32,13 +34,42 @@ func (p *Parser) parseMacro(parser *Parser) (Node, error) {
 		(parser.tokens[parser.tokenIndex].Type != TOKEN_PUNCTUATION ||
 			parser.tokens[parser.tokenIndex].Value != ")") {
 
-		for {
+		for !parser.isPunct(")") { // a trailing comma ends the list
+			// ...name takes the extra arguments, and is the last one
+			if parser.isOperatorToken("...") {
+				parser.tokenIndex++
+				if parser.tokenIndex >= len(parser.tokens) || parser.tokens[parser.tokenIndex].Type != TOKEN_NAME {
+					return nil, fmt.Errorf("a variadic argument must be a name at line %d", macroLine)
+				}
+				variadic = parser.tokens[parser.tokenIndex].Value
+				parser.tokenIndex++
+				if parser.isOperatorToken("=") {
+					return nil, fmt.Errorf("the variadic argument %q in macro %q cannot have a default value at line %d", variadic, macroName, macroLine)
+				}
+				if slices.Contains(params, variadic) {
+					return nil, fmt.Errorf("the variadic argument %q in macro %q cannot have the same name as another argument at line %d", variadic, macroName, macroLine)
+				}
+				if parser.isPunct(",") {
+					parser.tokenIndex++
+				}
+				if !parser.isPunct(")") {
+					return nil, fmt.Errorf("the variadic argument %q in macro %q must be the last one at line %d", variadic, macroName, macroLine)
+				}
+				break
+			}
+
 			// Get parameter name
 			if parser.tokenIndex >= len(parser.tokens) || parser.tokens[parser.tokenIndex].Type != TOKEN_NAME {
 				return nil, fmt.Errorf("expected parameter name at line %d", macroLine)
 			}
 
 			paramName := parser.tokens[parser.tokenIndex].Value
+			if paramName == "varargs" {
+				return nil, fmt.Errorf("the argument \"varargs\" in macro %q cannot be defined because the variable \"varargs\" is reserved for arbitrary arguments at line %d", macroName, macroLine)
+			}
+			if slices.Contains(params, paramName) {
+				return nil, fmt.Errorf("argument %q is defined twice for macro %q at line %d", paramName, macroName, macroLine)
+			}
 			params = append(params, paramName)
 			parser.tokenIndex++
 
@@ -121,5 +152,7 @@ func (p *Parser) parseMacro(parser *Parser) (Node, error) {
 	}
 	parser.tokenIndex++
 
-	return NewMacroNode(macroName, params, defaults, bodyNodes, macroLine), nil
+	macro := NewMacroNode(macroName, params, defaults, bodyNodes, macroLine)
+	macro.variadic = variadic
+	return macro, nil
 }
