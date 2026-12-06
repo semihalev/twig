@@ -646,8 +646,52 @@ var dateLayouts = []string{
 	"2006-01-02 15:04",
 	"2006-01-02T15:04",
 	"2006-01-02",
+	"2006-01-02 3pm",
+	"2006-01-02 3:04pm",
 	"01/02/2006 15:04:05",
 	"01/02/2006",
+	"2006/01/02 15:04:05",
+	"2006/01/02 15:04",
+	"2006/01/02",
+	"2 January 2006",
+	"2 Jan 2006",
+	"January 2, 2006",
+	"Jan 2, 2006",
+}
+
+// unixDate is PHP's "@timestamp" date
+var unixDate = regexp.MustCompile(`^@(-?\d+)(?:\.\d*)?$`)
+
+// zoneOffset is a UTC offset written after a date: +0200, +02:00, -05
+var zoneOffset = regexp.MustCompile(`^([+-])(\d{2}):?(\d{2})?$`)
+
+// parseDateZone parses a date followed by a space and a UTC offset or a
+// timezone name ("2020-01-01 10:00 +0200", "... Europe/Paris"), in that zone
+func parseDateZone(s string) (time.Time, bool) {
+	i := strings.LastIndexByte(s, ' ')
+	if i < 0 {
+		return time.Time{}, false
+	}
+	zone := s[i+1:]
+	var loc *time.Location
+	if m := zoneOffset.FindStringSubmatch(zone); m != nil {
+		hours, _ := strconv.Atoi(m[2])
+		minutes, _ := strconv.Atoi(m[3])
+		offset := hours*3600 + minutes*60
+		if m[1] == "-" {
+			offset = -offset
+		}
+		loc = time.FixedZone(zone, offset)
+	} else if strings.Contains(zone, "/") || zone == strings.ToUpper(zone) {
+		l, err := time.LoadLocation(zone)
+		if err != nil {
+			return time.Time{}, false
+		}
+		loc = l
+	} else {
+		return time.Time{}, false
+	}
+	return parseDateLayouts(s[:i], loc)
 }
 
 // toDateTime converts a value to a time as Twig's date converter does:
@@ -691,9 +735,15 @@ func toDateTime(value, timezone interface{}) (time.Time, error) {
 			dt = time.Now()
 		} else if timestamp, err := strconv.ParseInt(v, 10, 64); err == nil {
 			dt = time.Unix(timestamp, 0)
+		} else if m := unixDate.FindStringSubmatch(v); m != nil {
+			timestamp, _ := strconv.ParseInt(m[1], 10, 64)
+			dt = time.Unix(timestamp, 0)
 		} else {
 			var parsed bool
 			dt, parsed = parseDateLayouts(v, loc)
+			if !parsed {
+				dt, parsed = parseDateZone(v)
+			}
 			if !parsed {
 				// A relative date, as PHP's: "+1 day", "tomorrow", or one
 				// after a date: "2020-01-31 +1 day"

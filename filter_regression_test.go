@@ -161,12 +161,18 @@ func TestDateConversion(t *testing.T) {
 		`{{ t|date('e') }} {{ ts|date('e', 'Asia/Tokyo') }}`:                        "UTC Asia/Tokyo",
 		`{{ '2020-03-04T10:00:00+02:00'|date('e', false) }}`:                        "+02:00",
 		`{{ date()|date('Y') == 'now'|date('Y') ? 'y' : 'n' }}`:                     "y",
+		// more of PHP's formats: @timestamp, a zone after a space, slashes,
+		// month names, am/pm
+		`{{ '@1600000000'|date('Y-m-d H:i', 'UTC') }} {{ '@-86400'|date('Y-m-d', 'UTC') }}`:                            "2020-09-13 12:26 1969-12-31",
+		`{{ '2020-01-01 10:00 +0200'|date('H:i', 'UTC') }} {{ '2020-01-01 10:00 Europe/Paris'|date('H:i P', false) }}`: "08:00 10:00 +01:00",
+		`{{ '2020/01/02 10:30'|date('Y-m-d H:i') }} {{ '2020-01-02 3:30pm'|date('H:i') }}`:                             "2020-01-02 10:30 15:30",
+		`{{ '10 September 2000'|date('Y-m-d') }} {{ '1 feb 2020'|date('Y-m-d') }} {{ 'Feb 1, 2020'|date('Y-m-d') }}`:   "2000-09-10 2020-02-01 2020-02-01",
 	} {
 		if got := renderString(t, src, ctx); got != want {
 			t.Errorf("%s: got %q, want %q", src, got, want)
 		}
 	}
-	for _, src := range []string{`{{ 'nope'|date }}`, `{{ date('nope') }}`, `{{ 0|date('Y', 'No/Where') }}`, `{{ [1]|date }}`} {
+	for _, src := range []string{`{{ 'nope'|date }}`, `{{ date('nope') }}`, `{{ '2020-01-01 Foo/Bar'|date }}`, `{{ '@abc'|date }}`, `{{ 0|date('Y', 'No/Where') }}`, `{{ [1]|date }}`} {
 		engine := New()
 		engine.RegisterString("t", src)
 		if _, err := engine.Render("t", nil); err == nil {
