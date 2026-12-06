@@ -600,6 +600,31 @@ func TestJsonEncodePHP(t *testing.T) {
 	}
 }
 
+func TestStriptagsAllowedAndMergeErrors(t *testing.T) {
+	for src, want := range map[string]string{
+		`{{ '<p>a<br>b</p><BR/><b>c</b>'|striptags('<br><b>')|raw }}`: `a<br>b<BR/><b>c</b>`,
+		`{{ '<p>a</p>'|striptags|raw }}`:                              `a`,
+		`{{ [1]|merge(none, [2])|join }}`:                             `12`,
+		`{{ none|merge([1]) is null }}`:                               `1`,
+		`{{ 'x'|merge([1]) }}`:                                        `error`,
+		`{{ [1]|merge('x') }}`:                                        `error`,
+		`{{ {a: 1}|merge(2) }}`:                                       `error`,
+	} {
+		e := New()
+		if err := e.RegisterString("t", src); err != nil {
+			t.Errorf("%q: %v", src, err)
+			continue
+		}
+		got, err := e.Render("t", nil)
+		if err != nil {
+			got = "error"
+		}
+		if got != want {
+			t.Errorf("%q: got %q, %v, want %q", src, got, err, want)
+		}
+	}
+}
+
 // String escapes are those of Twig's lexer
 func TestStringEscapes(t *testing.T) {
 	for src, want := range map[string]string{

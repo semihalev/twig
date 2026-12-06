@@ -18,6 +18,7 @@ Templates written for Twig now render the same output here:
 - `default` and the `empty` test no longer treat `0` as empty.
 - `join` without an argument joins with an empty string (was a space).
 - `json_encode` encodes as PHP's `json_encode`: `/` is `\/` and characters other than ASCII are `\uXXXX`, `<`, `>` and `&` are no longer escaped; the flags (`64` unescaped slashes, `128` pretty print with 4 spaces, `256` unescaped unicode, `1`/`2`/`4`/`8` hex tag/amp/apos/quot) work as in PHP (any flag used to pretty print).
+- `merge` of a value or with an argument that is not a sequence or mapping (a string, a number) is an error, as in Twig (it returned the value or appended the argument); `null` merges as empty.
 - `date` without a format uses Twig's default `F j, Y H:i` (was `Y-m-d H:i:s`). A date string it cannot parse is an error (it printed the current time); `0` is the Unix epoch, not the current time. Date strings and timestamps are in the local timezone (strings were parsed as UTC).
 - Floats print as PHP does, with 14 significant digits: `0.1 + 0.2` is `0.3` (was `0.30000000000000004`), `1 / 3` is `0.33333333333333`, `1e20` is `1.0E+20` and `0.00001` is `1.0E-5`.
 - A macro sees only its arguments, the globals and the `import`/`from` imports of the template that defines it, as in Twig; it no longer sees the variables of the template that calls it (pass them as arguments).
@@ -35,6 +36,7 @@ Templates written for Twig now render the same output here:
 - `CompiledLoader.LoadAll` found no files (it compared the `.twig.compiled` extension with `filepath.Ext`).
 - `date` formats with PHP `date()` codes correctly (`D, d M Y` printed garbage); supports `S`, `N`, `t`, `L`, `U`, escaped characters and more. The `date` filter honors its timezone argument (a name, or `false` to keep the date's own), as the `date()` function does, and both parse `2020-03-04 10:00` and `2020-03-04T10:00:00`.
 - `trim` side argument, `join` last delimiter, `split('', n)`, `slice` without a length, numeric `sort`, `replace({...})`, `range(3, 1)` and `range('a', 'e')`, `max([...])`/`min([...])`, `merge` of different element types (panicked), and `escape` strategies `url`, `js`, `css`, `html_attr`.
+- `striptags` keeps the tags its argument allows (`striptags('<br><p>')`), as PHP's `strip_tags`; it stripped every tag.
 - `number_format` and `round` round halves away from zero, as PHP: `1234.5|number_format` is `1,235` (was `1,234`), `2.675|round(2)` and `0.285|round(2)` are `2.68` and `0.29`; `number_format` never prints `-0`.
 - `length`, `first`, `last`, `slice` and `reverse` count characters, not bytes.
 - `first`, `last` and `slice` of a hash take its entries in key order, as a `for` loop iterates them (`first` returned a random value; `last` and `slice` were errors).

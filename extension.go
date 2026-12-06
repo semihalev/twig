@@ -2272,9 +2272,11 @@ func (e *CoreExtension) filterMerge(value interface{}, args ...interface{}) (int
 			return value, nil
 		}
 		return e.functionMerge(append([]interface{}{value}, args...)...)
+	case reflect.Invalid:
+		return value, nil
 	}
 
-	return value, nil
+	return nil, fmt.Errorf(`the merge filter only works with sequences or mappings, got "%T" for argument 1`, value)
 }
 
 func (e *CoreExtension) filterReplace(value interface{}, args ...interface{}) (interface{}, error) {
@@ -2318,13 +2320,28 @@ func (e *CoreExtension) filterReplace(value interface{}, args ...interface{}) (i
 func (e *CoreExtension) filterStripTags(value interface{}, args ...interface{}) (interface{}, error) {
 	s := toString(value)
 
-	// Very simple regexp-based HTML tag removal
-	return stripTagsRegexp.ReplaceAllString(s, ""), nil
+	if len(args) == 0 || toString(args[0]) == "" {
+		return stripTagsRegexp.ReplaceAllString(s, ""), nil
+	}
+
+	// Allowed tags as PHP's strip_tags: "<a><br>" keeps those tags, opening
+	// and closing, by name and case-insensitively
+	allowed := make(map[string]bool)
+	for _, m := range tagNameRegexp.FindAllStringSubmatch(toString(args[0]), -1) {
+		allowed[strings.ToLower(m[1])] = true
+	}
+	return stripTagsRegexp.ReplaceAllStringFunc(s, func(tag string) string {
+		if m := tagNameRegexp.FindStringSubmatch(tag); m != nil && allowed[strings.ToLower(m[1])] {
+			return tag
+		}
+		return ""
+	}), nil
 }
 
 var (
 	nl2brReplacer   = strings.NewReplacer("\r\n", "<br />\r\n", "\n\r", "<br />\n\r", "\n", "<br />\n", "\r", "<br />\r")
 	stripTagsRegexp = regexp.MustCompile("<[^>]*>")
+	tagNameRegexp   = regexp.MustCompile(`<\s*/?\s*([a-zA-Z0-9]+)`)
 	spacelessRegexp = regexp.MustCompile(`>\s+<`)
 )
 
@@ -2704,6 +2721,13 @@ func (e *CoreExtension) functionMerge(args ...interface{}) (interface{}, error) 
 	if len(args) < 2 {
 		return nil, errors.New("merge function requires at least two arguments to merge")
 	}
+	for i, arg := range args[1:] {
+		switch reflect.ValueOf(arg).Kind() {
+		case reflect.Slice, reflect.Array, reflect.Map, reflect.Invalid:
+		default:
+			return nil, fmt.Errorf(`the merge filter only works with sequences or mappings, got "%T" for argument %d`, arg, i+2)
+		}
+	}
 
 	// Get the first argument as the base value
 	base := args[0]
@@ -2728,9 +2752,6 @@ func (e *CoreExtension) functionMerge(args ...interface{}) (interface{}, error) 
 				for j := 0; j < argRv.Len(); j++ {
 					result = append(result, argRv.Index(j).Interface())
 				}
-			} else {
-				// If it's not a slice, just append it as a single item
-				result = append(result, arg)
 			}
 		}
 
