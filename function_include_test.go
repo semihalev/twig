@@ -27,6 +27,10 @@ func TestIncludeAndBlockFunctions(t *testing.T) {
 		"sandbox":  `{{ include("hello", {}, true, false, true) }}`,
 		"sandbox2": `{{ include("json", {}, true, false, true) }}`,
 		"json":     `{{ {a: 1}|json_encode }}`,
+		"defined": `{{ block("title") is defined ? 1 : 0 }}{{ block("nope") is defined ? 1 : 0 }}` +
+			`{{ block("nope") is not defined ? 1 : 0 }}{{ block("title", "blk") is defined ? 1 : 0 }}` +
+			`{{ block("x", "nofile") is defined ? 1 : 0 }}{% block title %}{% endblock %}`,
+		"defchild": `{% extends "base" %}{% block title %}{{ block("only") is defined ? 'y' : 'n' }}{% endblock %}{% block only %}{% endblock %}`,
 	}
 	engine := New()
 	engine.RegisterLoader(NewArrayLoader(templates))
@@ -42,6 +46,8 @@ func TestIncludeAndBlockFunctions(t *testing.T) {
 		{"child", "<title>child</title>child"},
 		{"other", "TBob"},
 		{"autoesc", "<b>"},
+		{"defined", "10110"},
+		{"defchild", "<title>y</title>y"},
 	}
 	for _, c := range cases {
 		got, err := engine.Render(c.name, map[string]interface{}{"name": "Bob"})

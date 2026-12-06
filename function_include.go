@@ -64,33 +64,9 @@ func (ctx *RenderContext) callIncludeFunction(args []interface{}) (interface{}, 
 // Without a template, the block is the one the current template renders,
 // with the blocks of templates extending it.
 func (ctx *RenderContext) callBlockFunction(args []interface{}) (interface{}, error) {
-	if len(args) == 0 {
-		return nil, errors.New("block function requires a block name")
-	}
-	name := ctx.ToString(args[0])
-
-	template := ctx.lastLoadedTemplate
-	def, ok := ctx.blocks[name]
-	content := def.body
-	if ok && def.template != nil {
-		template = def.template
-	}
-	inChain := ok // The block of this render: parent() in it works
-	if len(args) > 1 && args[1] != nil {
-		if ctx.engine == nil {
-			return nil, errors.New("no template engine available to load a template")
-		}
-		var err error
-		template, err = ctx.engine.loadRelative(ctx.lastLoadedTemplate, ctx.ToString(args[1]))
-		if err != nil {
-			return nil, err
-		}
-		ok, inChain = false, false
-	}
-	if !ok && template != nil {
-		if root, isRoot := template.nodes.(*RootNode); isRoot {
-			content, ok = root.templateBlocks()[name]
-		}
+	name, content, template, inChain, ok, err := ctx.findBlock(args)
+	if err != nil {
+		return nil, err
 	}
 	if !ok {
 		return nil, fmt.Errorf("block %q is not defined", name)
@@ -104,6 +80,54 @@ func (ctx *RenderContext) callBlockFunction(args []interface{}) (interface{}, er
 		blockCtx.currentBlock = name
 	}
 	return renderToString(blockCtx, content...)
+}
+
+// findBlock finds the block block(args...) renders: its name, body and
+// template, whether it is in the chain of this render (parent() in it
+// works), and whether it is defined
+func (ctx *RenderContext) findBlock(args []interface{}) (name string, content []Node, template *Template, inChain, ok bool, err error) {
+	if len(args) == 0 {
+		return "", nil, nil, false, false, errors.New("block function requires a block name")
+	}
+	name = ctx.ToString(args[0])
+
+	template = ctx.lastLoadedTemplate
+	def, ok := ctx.blocks[name]
+	content = def.body
+	if ok && def.template != nil {
+		template = def.template
+	}
+	inChain = ok
+	if len(args) > 1 && args[1] != nil {
+		if ctx.engine == nil {
+			return name, nil, nil, false, false, errors.New("no template engine available to load a template")
+		}
+		template, err = ctx.engine.loadRelative(ctx.lastLoadedTemplate, ctx.ToString(args[1]))
+		if err != nil {
+			return name, nil, nil, false, false, err
+		}
+		ok, inChain = false, false
+	}
+	if !ok && template != nil {
+		if root, isRoot := template.nodes.(*RootNode); isRoot {
+			content, ok = root.templateBlocks()[name]
+		}
+	}
+	return name, content, template, inChain, ok, nil
+}
+
+// blockDefined reports whether the block of a block() call exists, for
+// block('name'[, template]) is defined. A missing template has none.
+func (ctx *RenderContext) blockDefined(call *FunctionNode) (bool, error) {
+	args, err := ctx.evaluateArgs(call.args, false)
+	if err != nil {
+		return false, err
+	}
+	_, _, _, _, ok, err := ctx.findBlock(args)
+	if errors.Is(err, ErrTemplateNotFound) {
+		return false, nil
+	}
+	return ok, err
 }
 
 // renderToString renders nodes into a string that is already escaped
