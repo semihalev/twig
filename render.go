@@ -989,7 +989,8 @@ func (ctx *RenderContext) getItem(container, index interface{}) (interface{}, er
 	return nil, nil // Default nil for non-indexable types
 }
 
-// getAttribute gets an attribute from an object
+// getAttribute gets an attribute from an object. It must not use ctx: the
+// attribute function and the column filter call it with a nil context.
 func (ctx *RenderContext) getAttribute(obj interface{}, attr string) (interface{}, error) {
 	if obj == nil {
 		// Instead of returning an error for nil objects, return nil value

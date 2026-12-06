@@ -558,16 +558,21 @@ func toDateTime(value, timezone interface{}) (time.Time, error) {
 		} else if timestamp, err := strconv.ParseInt(v, 10, 64); err == nil {
 			dt = time.Unix(timestamp, 0)
 		} else {
-			parsed := false
-			for _, layout := range dateLayouts {
-				if dt, err = time.ParseInLocation(layout, v, loc); err == nil {
-					parsed = true
-					break
-				}
-			}
+			var parsed bool
+			dt, parsed = parseDateLayouts(v, loc)
 			if !parsed {
-				// A relative date, as PHP's: "+1 day", "tomorrow"
-				if dt, parsed = modifyDate(time.Now().In(loc), v); !parsed {
+				// A relative date, as PHP's: "+1 day", "tomorrow", or one
+				// after a date: "2020-01-31 +1 day"
+				fields := strings.Fields(v)
+				for k := len(fields) - 1; k >= 1 && !parsed; k-- {
+					if dt, parsed = parseDateLayouts(strings.Join(fields[:k], " "), loc); parsed {
+						dt, parsed = modifyDate(dt, strings.Join(fields[k:], " "))
+					}
+				}
+				if !parsed {
+					dt, parsed = modifyDate(time.Now().In(loc), v)
+				}
+				if !parsed {
 					return time.Time{}, fmt.Errorf("failed to parse date %q", v)
 				}
 			}
@@ -586,6 +591,16 @@ func toDateTime(value, timezone interface{}) (time.Time, error) {
 		dt = dt.In(loc)
 	}
 	return dt, nil
+}
+
+// parseDateLayouts parses s with the first of dateLayouts that fits
+func parseDateLayouts(s string, loc *time.Location) (time.Time, bool) {
+	for _, layout := range dateLayouts {
+		if dt, err := time.ParseInLocation(layout, s, loc); err == nil {
+			return dt, true
+		}
+	}
+	return time.Time{}, false
 }
 
 // filterDateModify moves a date by a relative format, as Twig's date_modify:

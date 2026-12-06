@@ -322,6 +322,8 @@ func TestDateModify(t *testing.T) {
 		{`{{ '2020-03-15 10:30'|date_modify(modifier='noon')|date('H:i') }}`, "12:00"},
 		{`{{ date('+1 day')|date('Y-m-d') }}`, tomorrow},
 		{`{{ 'tomorrow'|date('Y-m-d') }}`, tomorrow},
+		{`{{ '2020-01-31 +1 day'|date('Y-m-d') }}`, "2020-02-01"},
+		{`{{ '2020-01-31 10:00 noon'|date('Y-m-d H:i') }}`, "2020-01-31 12:00"},
 	}
 	for _, c := range cases {
 		engine := New()
@@ -336,7 +338,7 @@ func TestDateModify(t *testing.T) {
 		}
 	}
 
-	for _, src := range []string{`{{ 'now'|date_modify('+1 parsec') }}`, `{{ 'now'|date_modify('+1') }}`, `{{ 'soon'|date('Y') }}`} {
+	for _, src := range []string{`{{ 'now'|date_modify('+1 parsec') }}`, `{{ 'now'|date_modify('+1') }}`, `{{ 'soon'|date('Y') }}`, `{{ '2020-01-31 soon'|date('Y') }}`} {
 		engine := New()
 		engine.RegisterString("t", src)
 		if _, err := engine.Render("t", nil); err == nil {
