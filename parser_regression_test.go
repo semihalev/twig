@@ -602,12 +602,12 @@ func TestJsonEncodePHP(t *testing.T) {
 
 func TestCompareAsPHP8(t *testing.T) {
 	src := `{{ 1 < 'a' }}|{{ 'b' > 'a' }}|{{ 'abc' < 'abd' }}|{{ '10' > '9' }}|{{ 'a' <=> 1 }}|` +
-		`{{ null < 'a' }}|{{ null < -1 }}|{{ true > 0 }}|{{ [] == false }}|{{ [1] == true }}|{{ 'a' == true }}|{{ '0' == false }}`
+		`{{ null < 'a' }}|{{ null < -1 }}|{{ true > 0 }}|{{ [] == false }}|{{ [1] == true }}|{{ 'a' == true }}|{{ '0' == false }}|{{ null <=> '0' }}|{{ null <=> '-1' }}`
 	e := New()
 	if err := e.RegisterString("t", src); err != nil {
 		t.Fatal(err)
 	}
-	want := "1|1|1|1|1|1|1|1|1|1|1|1"
+	want := "1|1|1|1|1|1|1|1|1|1|1|1|-1|-1"
 	if got, err := e.Render("t", nil); got != want || err != nil {
 		t.Errorf("got %q, %v, want %q", got, err, want)
 	}

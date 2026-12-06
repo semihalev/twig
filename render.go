@@ -1494,6 +1494,9 @@ func (ctx *RenderContext) compare(a, b interface{}) int {
 		}
 		return 1
 	}
+	if a == nil || b == nil {
+		return strings.Compare(ctx.ToString(a), ctx.ToString(b))
+	}
 	if aNum, ok := ctx.toNumber(a); ok {
 		if bNum, ok := ctx.toNumber(b); ok {
 			switch {
