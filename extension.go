@@ -1704,8 +1704,13 @@ func contains(container, item interface{}) (bool, error) {
 			}
 		}
 	case *Hash:
-		_, ok := c.Get(itemStr)
-		return ok, nil
+		// Its values, as the in operator
+		found := false
+		c.Each(func(_ string, v interface{}) bool {
+			found = toString(v) == itemStr
+			return !found
+		})
+		return found, nil
 	default:
 		// Try reflection for other types
 		rv := reflect.ValueOf(container)

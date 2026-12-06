@@ -381,7 +381,10 @@ func (n *ForNode) renderForLoop(w io.Writer, ctx *RenderContext, seq interface{}
 
 	switch val.Kind() {
 	case reflect.Pointer:
-		// A hash, in its order
+		// A hash, in its order; another pointer is not iterated
+		if hash == nil {
+			break
+		}
 		for i, e := range hash.entries {
 			if err := iterate(i, e.key, e.value); err != nil {
 				return err

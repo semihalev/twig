@@ -84,4 +84,17 @@ func TestHash(t *testing.T) {
 	if b, err := json.Marshal(map[string]interface{}{"f": NewHash(0)}); err != nil || string(b) != `{"f":{}}` {
 		t.Errorf("nested empty hash: %s, %v", b, err)
 	}
+
+	// contains looks for a value, as the in operator
+	h = NewHash(0)
+	h.Set("b", 2)
+	if ok, _ := contains(h, 2); !ok {
+		t.Error("contains(h, 2) = false")
+	}
+	if ok, _ := contains(h, "b"); ok {
+		t.Error("contains(h, \"b\") = true")
+	}
+	if ok, _ := contains((*Hash)(nil), 2); ok {
+		t.Error("contains(nil hash, 2) = true")
+	}
 }
