@@ -2440,9 +2440,11 @@ func caseIgnorable(r rune) bool {
 	return r > 0x7f && unicode.In(r, unicode.Mn, unicode.Me, unicode.Cf, unicode.Lm, unicode.Sk)
 }
 
+// filterFirst is Twig's first: an empty array's is false (PHP's current()),
+// null's is the empty string
 func (e *CoreExtension) filterFirst(value interface{}, args ...interface{}) (interface{}, error) {
 	if value == nil {
-		return nil, nil
+		return "", nil
 	}
 
 	switch v := value.(type) {
@@ -2455,12 +2457,12 @@ func (e *CoreExtension) filterFirst(value interface{}, args ...interface{}) (int
 		if len(v) > 0 {
 			return v[0], nil
 		}
-		return nil, nil
+		return false, nil
 	case *Hash:
 		if v.Len() > 0 {
 			return v.entries[0].value, nil
 		}
-		return nil, nil
+		return false, nil
 	}
 
 	// Try reflection for other types
@@ -2476,13 +2478,13 @@ func (e *CoreExtension) filterFirst(value interface{}, args ...interface{}) (int
 		if rv.Len() > 0 {
 			return rv.Index(0).Interface(), nil
 		}
-		return nil, nil
+		return false, nil
 	case reflect.Map:
 		// In key order, as a for loop iterates it
 		if keys := sortedMapKeys(rv); len(keys) > 0 {
 			return rv.MapIndex(keys[0]).Interface(), nil
 		}
-		return nil, nil
+		return false, nil
 	}
 
 	if s, ok := scalarString(value); ok {
@@ -2491,9 +2493,10 @@ func (e *CoreExtension) filterFirst(value interface{}, args ...interface{}) (int
 	return nil, fmt.Errorf("cannot get first element of %T", value)
 }
 
+// filterLast is Twig's last, with first's empty results
 func (e *CoreExtension) filterLast(value interface{}, args ...interface{}) (interface{}, error) {
 	if value == nil {
-		return nil, nil
+		return "", nil
 	}
 
 	switch v := value.(type) {
@@ -2506,12 +2509,12 @@ func (e *CoreExtension) filterLast(value interface{}, args ...interface{}) (inte
 		if len(v) > 0 {
 			return v[len(v)-1], nil
 		}
-		return nil, nil
+		return false, nil
 	case *Hash:
 		if v.Len() > 0 {
 			return v.entries[v.Len()-1].value, nil
 		}
-		return nil, nil
+		return false, nil
 	}
 
 	// Try reflection for other types
@@ -2527,12 +2530,12 @@ func (e *CoreExtension) filterLast(value interface{}, args ...interface{}) (inte
 		if rv.Len() > 0 {
 			return rv.Index(rv.Len() - 1).Interface(), nil
 		}
-		return nil, nil
+		return false, nil
 	case reflect.Map:
 		if keys := sortedMapKeys(rv); len(keys) > 0 {
 			return rv.MapIndex(keys[len(keys)-1]).Interface(), nil
 		}
-		return nil, nil
+		return false, nil
 	}
 
 	if s, ok := scalarString(value); ok {

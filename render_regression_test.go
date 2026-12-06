@@ -202,8 +202,12 @@ func TestNullEquality(t *testing.T) {
 // A filter that returns null gives null, not an empty string
 func TestFilterReturnsNull(t *testing.T) {
 	for src, want := range map[string]string{
-		`{% set y = x|default(null) %}{{ y ?? 'n' }}`:        "n",
-		`{{ []|first is null ? 'y' : 'n' }}`:                 "y",
+		`{% set y = x|default(null) %}{{ y ?? 'n' }}`: "n",
+		`{{ []|first is null ? 'y' : 'n' }}`:          "n",
+		// An empty array's first and last are false, as PHP's current()
+		`{{ []|first is same as(false) ? 'y' : 'n' }}`:       "y",
+		`{{ {}|last is same as(false) ? 'y' : 'n' }}`:        "y",
+		`{{ null|first is same as('') ? 'y' : 'n' }}`:        "y",
 		`{{ ([]|first) == '' ? 'y' : 'n' }}`:                 "y",
 		`{% for v in x|default(null) %}{{ v }}{% endfor %}.`: ".",
 		`{{ []|first }}|{{ []|last|upper }}`:                 "|",
