@@ -2721,9 +2721,21 @@ func (e *CoreExtension) filterNumberFormat(value interface{}, args ...interface{
 }
 
 func (e *CoreExtension) filterAbs(value interface{}, args ...interface{}) (interface{}, error) {
+	// PHP's abs: a number, a numeric string, a bool or null; anything else
+	// is a TypeError
+	if s, ok := value.(string); ok {
+		num, ok := numericString(s)
+		if !ok {
+			return nil, errors.New("abs(): Argument #1 ($num) must be of type int|float, string given")
+		}
+		return math.Abs(num), nil
+	}
+	if value == nil {
+		return 0, nil
+	}
 	num, err := toFloat64(value)
 	if err != nil {
-		return value, nil
+		return nil, fmt.Errorf("abs(): Argument #1 ($num) must be of type int|float, %T given", value)
 	}
 
 	return math.Abs(num), nil
@@ -2754,10 +2766,8 @@ func phpRound(num float64, places int) float64 {
 }
 
 func (e *CoreExtension) filterRound(value interface{}, args ...interface{}) (interface{}, error) {
-	num, err := toFloat64(value)
-	if err != nil {
-		return value, nil
-	}
+	// Twig casts with (float): "12abc" is 12, "abc" and null are 0
+	num := sprintfNumber(value)
 
 	precision := 0
 	method := "common"
@@ -2771,22 +2781,22 @@ func (e *CoreExtension) filterRound(value interface{}, args ...interface{}) (int
 
 	// Parse rounding method argument
 	if len(args) > 1 {
-		if m, ok := args[1].(string); ok {
-			method = strings.ToLower(m)
-		}
+		method = toString(args[1])
 	}
 
 	// Apply rounding
 	var result float64
 	switch method {
-	case "ceil", "ceiling":
+	case "ceil":
 		shift := math.Pow(10, float64(precision))
 		result = math.Ceil(num*shift) / shift
 	case "floor":
 		shift := math.Pow(10, float64(precision))
 		result = math.Floor(num*shift) / shift
-	default: // "common" or any other value
+	case "common":
 		result = phpRound(num, precision)
+	default:
+		return nil, errors.New(`the "round" filter only supports the "common", "ceil", and "floor" methods`)
 	}
 
 	// If precision is 0, return an integer

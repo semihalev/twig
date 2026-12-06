@@ -358,3 +358,20 @@ func TestDateModify(t *testing.T) {
 		}
 	}
 }
+
+// abs is PHP's abs (a TypeError for a non-numeric string); round casts with
+// (float) and takes only the common, ceil and floor methods, as Twig
+func TestAbsAndRoundAsPHP(t *testing.T) {
+	src := `{{ ' 12'|abs }}|{{ '-3.5'|abs }}|{{ null|abs }}|{{ true|abs }}|` +
+		`{{ '12abc'|round }}|{{ 'abc'|round }}|{{ '2.5x'|round }}|{{ null|round }}|{{ 1.25|round(1, 'ceil') }}`
+	if got := renderString(t, src, nil); got != "12|3.5|0|1|12|0|3|0|1.3" {
+		t.Errorf("got %q", got)
+	}
+	for _, src := range []string{`{{ '12abc'|abs }}`, `{{ ''|abs }}`, `{{ [1]|abs }}`, `{{ 1|round(0, 'ceiling') }}`, `{{ 1|round(0, 'Floor') }}`} {
+		engine := New()
+		engine.RegisterString("t", src)
+		if _, err := engine.Render("t", nil); err == nil {
+			t.Errorf("%s: want an error", src)
+		}
+	}
+}
