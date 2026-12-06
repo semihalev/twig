@@ -831,9 +831,18 @@ func (p *Parser) parseArguments(what string, line int) ([]Node, error) {
 	return args, nil
 }
 
-// parseArgument parses an argument of a call, an expression or a named
-// argument, name=value or name: value
+// parseArgument parses an argument of a call, an expression, a named
+// argument, name=value or name: value, or a spread argument, ...value
 func (p *Parser) parseArgument() (Node, error) {
+	if p.isOperatorToken("...") {
+		line := p.tokens[p.tokenIndex].Line
+		p.tokenIndex++
+		value, err := p.parseExpression()
+		if err != nil {
+			return nil, err
+		}
+		return &SpreadArgNode{ExpressionNode: ExpressionNode{line: line}, value: value}, nil
+	}
 	if p.tokenIndex+1 < len(p.tokens) && p.tokens[p.tokenIndex].Type == TOKEN_NAME {
 		next := p.tokens[p.tokenIndex+1]
 		if next.Type == TOKEN_OPERATOR && next.Value == "=" || next.Type == TOKEN_PUNCTUATION && next.Value == ":" {

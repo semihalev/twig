@@ -546,13 +546,9 @@ func (ctx *RenderContext) EvaluateExpression(node Node) (interface{}, error) {
 			// _self.name(): a macro of the current template
 			if v, ok := n.moduleExpr.(*VariableNode); ok && v.name == "_self" {
 				if macro, ok := ctx.selfMacros()[n.name]; ok {
-					args := make([]interface{}, len(n.args))
-					for i, arg := range n.args {
-						val, err := ctx.EvaluateExpression(arg)
-						if err != nil {
-							return nil, err
-						}
-						args[i] = val
+					args, err := ctx.evaluateArgs(n.args, true)
+					if err != nil {
+						return nil, err
 					}
 					return ctx.renderMacro(macro, n.name, args)
 				}
@@ -565,14 +561,9 @@ func (ctx *RenderContext) EvaluateExpression(node Node) (interface{}, error) {
 			}
 
 			// Evaluate all arguments - need direct allocation
-			args := make([]interface{}, len(n.args))
-
-			for i := 0; i < len(n.args); i++ {
-				val, err := ctx.EvaluateExpression(n.args[i])
-				if err != nil {
-					return nil, err
-				}
-				args[i] = val
+			args, err := ctx.evaluateArgs(n.args, true)
+			if err != nil {
+				return nil, err
 			}
 
 			// Check if moduleObj is a map that contains macros
@@ -613,15 +604,9 @@ func (ctx *RenderContext) EvaluateExpression(node Node) (interface{}, error) {
 		// Check if it's a macro call
 		if macro, ok := ctx.GetMacro(n.name); ok {
 			// Evaluate arguments - need direct allocation for macro calls
-			args := make([]interface{}, len(n.args))
-
-			// Evaluate arguments
-			for i := 0; i < len(n.args); i++ {
-				val, err := ctx.EvaluateExpression(n.args[i])
-				if err != nil {
-					return nil, err
-				}
-				args[i] = val
+			args, err := ctx.evaluateArgs(n.args, true)
+			if err != nil {
+				return nil, err
 			}
 
 			return ctx.renderMacro(macro, n.name, args)
@@ -629,15 +614,9 @@ func (ctx *RenderContext) EvaluateExpression(node Node) (interface{}, error) {
 
 		// Otherwise, it's a regular function call
 		// Evaluate arguments - need direct allocation for function calls
-		args := make([]interface{}, len(n.args))
-
-		// Evaluate arguments
-		for i := 0; i < len(n.args); i++ {
-			val, err := ctx.EvaluateExpression(n.args[i])
-			if err != nil {
-				return nil, err
-			}
-			args[i] = val
+		args, err := ctx.evaluateArgs(n.args, true)
+		if err != nil {
+			return nil, err
 		}
 
 		result, err := ctx.CallFunction(n.name, args)
@@ -721,15 +700,9 @@ func (ctx *RenderContext) EvaluateExpression(node Node) (interface{}, error) {
 		}
 
 		// Evaluate test arguments - need direct allocation
-		args := make([]interface{}, len(n.args))
-
-		// Evaluate arguments
-		for i := 0; i < len(n.args); i++ {
-			val, err := ctx.EvaluateExpression(n.args[i])
-			if err != nil {
-				return nil, err
-			}
-			args[i] = val
+		args, err := ctx.evaluateArgs(n.args, false)
+		if err != nil {
+			return nil, err
 		}
 
 		// Look for the test in the environment

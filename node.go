@@ -1140,13 +1140,9 @@ func (n *ApplyNode) Render(w io.Writer, ctx *RenderContext) error {
 	content := buf.String()
 
 	// Evaluate filter arguments
-	filterArgs := make([]interface{}, len(n.args))
-	for i, arg := range n.args {
-		val, err := ctx.EvaluateExpression(arg)
-		if err != nil {
-			return err
-		}
-		filterArgs[i] = val
+	filterArgs, err := ctx.evaluateArgs(n.args, false)
+	if err != nil {
+		return err
 	}
 
 	// Apply the filter to the content

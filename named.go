@@ -20,6 +20,86 @@ func (n *NamedArgNode) Render(w io.Writer, ctx *RenderContext) error {
 	return fmt.Errorf("a named argument cannot be printed at line %d", n.line)
 }
 
+// SpreadArgNode is a spread argument of a call, ...value: the items of a
+// sequence are positional arguments, those of a hash named arguments
+type SpreadArgNode struct {
+	ExpressionNode
+	value Node
+}
+
+// Render reports an error: a spread argument cannot be printed
+func (n *SpreadArgNode) Render(w io.Writer, ctx *RenderContext) error {
+	return fmt.Errorf("a spread argument cannot be printed at line %d", n.line)
+}
+
+// evaluateArgs evaluates the arguments of a call, expanding its spread
+// arguments. A hash spreads named arguments, which only a function or a
+// macro call (named) takes.
+func (ctx *RenderContext) evaluateArgs(nodes []Node, named bool) ([]interface{}, error) {
+	args := make([]interface{}, len(nodes))
+	for i, node := range nodes {
+		if _, ok := node.(*SpreadArgNode); ok {
+			return ctx.spreadArgs(args[:i], nodes[i:], named)
+		}
+		val, err := ctx.EvaluateExpression(node)
+		if err != nil {
+			return nil, err
+		}
+		args[i] = val
+	}
+	return args, nil
+}
+
+// spreadArgs appends the arguments nodes, from the first spread one on, to
+// args
+func (ctx *RenderContext) spreadArgs(args []interface{}, nodes []Node, named bool) ([]interface{}, error) {
+	add := func(val interface{}, line int) error {
+		_, isNamed := val.(namedArg)
+		if !isNamed && len(args) > 0 {
+			if _, ok := args[len(args)-1].(namedArg); ok {
+				return fmt.Errorf("a positional argument follows a named one at line %d", line)
+			}
+		}
+		args = append(args, val)
+		return nil
+	}
+
+	for _, node := range nodes {
+		spread, ok := node.(*SpreadArgNode)
+		if !ok {
+			val, err := ctx.EvaluateExpression(node)
+			if err != nil {
+				return nil, err
+			}
+			if err := add(val, node.Line()); err != nil {
+				return nil, err
+			}
+			continue
+		}
+
+		value, err := ctx.EvaluateExpression(spread.value)
+		if err != nil {
+			return nil, err
+		}
+		if _, isString := value.(string); isString || !isIterable(value) {
+			return nil, fmt.Errorf("only a sequence or a hash can be spread in a call, not %T, at line %d", value, spread.line)
+		}
+		_, err = eachItem(value, func(key, val interface{}) (bool, error) {
+			if name, ok := key.(string); ok {
+				if !named {
+					return false, fmt.Errorf("a hash spreads named arguments, which a filter or a test does not take, at line %d", spread.line)
+				}
+				val = namedArg{name, val}
+			}
+			return true, add(val, spread.line)
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
+	return args, nil
+}
+
 // namedArg is the value of a named argument
 type namedArg struct {
 	name  string
@@ -95,6 +175,12 @@ func bindNamed(kind, name string, args []Node, line int) ([]Node, error) {
 	}
 	if !ok {
 		return nil, fmt.Errorf("the %s %s does not take named arguments at line %d", name, kind, line)
+	}
+	// The positions of the named arguments are unknown after a spread
+	for _, arg := range args[:first] {
+		if _, ok := arg.(*SpreadArgNode); ok {
+			return nil, fmt.Errorf("a named argument follows a spread one in the %s %s at line %d", name, kind, line)
+		}
 	}
 
 	bound := make([]Node, first, max(first, len(params)))

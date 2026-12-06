@@ -111,13 +111,9 @@ func (ctx *RenderContext) DetectFilterChain(node Node) (Node, []FilterChainItem,
 		filterNode := currentNode.(*FilterNode) // Safe because we validated in first pass
 
 		// Evaluate filter arguments
-		args := make([]interface{}, len(filterNode.args))
-		for j, arg := range filterNode.args {
-			val, err := ctx.EvaluateExpression(arg)
-			if err != nil {
-				return nil, nil, err
-			}
-			args[j] = val
+		args, err := ctx.evaluateArgs(filterNode.args, false)
+		if err != nil {
+			return nil, nil, err
 		}
 
 		// Add to the chain in the correct position

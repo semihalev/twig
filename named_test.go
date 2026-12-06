@@ -34,6 +34,14 @@ func TestNamedArguments(t *testing.T) {
 		{`{% macro m(a) %}{{ a }}:{{ varargs|join(',') }}{% endmacro %}{{ _self.m(1, 2, 3) }}|{{ _self.m(1) }}|{{ _self.m() }}`, "1:2,3|1:|:"},
 		{`{% macro m(a) %}{{ varargs|length }}{% endmacro %}{{ _self.m(1, 2, 3) }}{{ _self.m(a=1) }}`, "20"},
 		{`{% set a = 1 %}{{ a == 1 ? 'y' : 'n' }}{{ [a]|join(a ? ',' : '') }}`, "y1"},
+		{`{{ max(...[1, 5], 3) }}|{{ max(0, ...[4]) }}`, "5|4"},
+		{`{% macro m(a, b) %}{{ a }}{{ b }}{% endmacro %}{{ _self.m(...[1, 2]) }}`, "12"},
+		{`{% macro m(a, b) %}{{ a }}{{ b }}{% endmacro %}{{ _self.m(...{b: 2, a: 1}) }}`, "12"},
+		{`{% macro m(a, b) %}{{ a }}{{ b }}{% endmacro %}{{ _self.m(1, ...{b: 2}) }}{{ _self.m(...[1], b=3) }}`, "1213"},
+		{`{% macro m(a) %}{{ a }}{{ varargs|join }}{% endmacro %}{% macro w() %}{{ _self.m(...varargs) }}{% endmacro %}{{ _self.w(1, 2, 3) }}`, "123"},
+		{`{% import 'macros' as f %}{{ f.m(...['x', 'y']) }}`, "xy"},
+		{`{{ [1,2,3]|join(...[',']) }}|{{ 6 is divisible by(...[3]) ? 'y' : 'n' }}`, "1,2,3|y"},
+		{`{{ range(...[1, 3])|join }}`, "123"},
 	}
 	for _, c := range cases {
 		engine := New()
@@ -59,6 +67,12 @@ func TestNamedArguments(t *testing.T) {
 		{`{% macro m(a) %}{% endmacro %}{{ _self.m(c=1) }}`, `has no argument "c"`},
 		{`{% macro m(a) %}{% endmacro %}{{ _self.m(1, a=2) }}`, "given twice"},
 		{`{{ max(a=1) }}`, "does not take named arguments"},
+		{`{{ max(...1) }}`, "only a sequence or a hash can be spread"},
+		{`{{ max(...'ab') }}`, "only a sequence or a hash can be spread"},
+		{`{{ [1]|join(...{glue: ','}) }}`, "a hash spreads named arguments"},
+		{`{{ max(...{a: 1}) }}`, "does not take named arguments"},
+		{`{{ [1]|join(...[','], and='a') }}`, "a named argument follows a spread one"},
+		{`{% macro m(a, b) %}{% endmacro %}{{ _self.m(...{a: 1}, 2) }}`, "a positional argument follows a named one"},
 	}
 	for _, c := range errs {
 		engine := New()
