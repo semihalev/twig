@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf16"
 	"unicode/utf8"
 )
 
@@ -2939,37 +2940,69 @@ func phpSprintf(format string, args []interface{}) (string, error) {
 	return b.String(), nil
 }
 
-// filterJsonEncode implements a filter version of the json_encode function
-func (e *CoreExtension) filterJsonEncode(value interface{}, args ...interface{}) (interface{}, error) {
-	// Default options
-	options := 0
+// PHP's json_encode flags
+const (
+	jsonHexTag           = 1
+	jsonHexAmp           = 2
+	jsonHexApos          = 4
+	jsonHexQuot          = 8
+	jsonUnescapedSlashes = 64
+	jsonPrettyPrint      = 128
+	jsonUnescapedUnicode = 256
+)
 
-	// Check for options flag
+// filterJsonEncode encodes a value as PHP's json_encode(value, flags) does:
+// / is \/ and other than ASCII is \uXXXX, unless the flags say otherwise
+func (e *CoreExtension) filterJsonEncode(value interface{}, args ...interface{}) (interface{}, error) {
+	flags := 0
 	if len(args) > 0 {
 		if opt, err := toInt(args[0]); err == nil {
-			options = opt
+			flags = opt
 		}
 	}
 
-	// Convert the value to JSON
-	data, err := json.Marshal(value)
-	if err != nil {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if flags&jsonPrettyPrint != 0 {
+		enc.SetIndent("", "    ")
+	}
+	if err := enc.Encode(value); err != nil {
 		return "", err
 	}
+	data := bytes.TrimSuffix(buf.Bytes(), []byte("\n"))
 
-	result := string(data)
-
-	// Apply options (simplified)
-	// In real Twig, there are constants like JSON_PRETTY_PRINT, JSON_HEX_TAG, etc.
-	// Here we just do a simple pretty print if options is non-zero
-	if options != 0 {
-		var prettyJSON bytes.Buffer
-		if err := json.Indent(&prettyJSON, data, "", "  "); err == nil {
-			result = prettyJSON.String()
+	// Outside strings JSON is ASCII and has none of the characters below
+	var out strings.Builder
+	out.Grow(len(data))
+	escaped := false
+	for _, r := range string(data) {
+		switch {
+		case escaped:
+			escaped = false
+			if r == '"' && flags&jsonHexQuot != 0 {
+				out.WriteString(`u0022`)
+			} else {
+				out.WriteRune(r)
+			}
+		case r == '\\':
+			escaped = true
+			out.WriteRune(r)
+		case r == '/' && flags&jsonUnescapedSlashes == 0:
+			out.WriteString(`\/`)
+		case (r == '<' || r == '>') && flags&jsonHexTag != 0,
+			r == '&' && flags&jsonHexAmp != 0,
+			r == '\'' && flags&jsonHexApos != 0:
+			fmt.Fprintf(&out, `\u%04X`, r)
+		case r > 0x7f && flags&jsonUnescapedUnicode == 0:
+			for _, u := range utf16.Encode([]rune{r}) {
+				fmt.Fprintf(&out, `\u%04x`, u)
+			}
+		default:
+			out.WriteRune(r)
 		}
 	}
-
-	return result, nil
+	return out.String(), nil
 }
 
 // filterSpaceless removes whitespace between HTML tags
