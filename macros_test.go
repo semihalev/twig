@@ -605,8 +605,8 @@ func TestMacroWithoutParentheses(t *testing.T) {
 	e := New()
 	e.RegisterString("m", `{% macro hi(n) %}hi{{ n }}{% endmacro %}`)
 	e.RegisterString("t", `{% import 'm' as m %}{% macro q() %}Q{% endmacro %}`+
-		`{{ m.hi }}|{{ m.hi|upper }}|{{ m.hi ?? 'x' }}|{{ m.nope is defined ? 1 : 0 }}|{{ _self.q }}`)
-	if got, err := e.Render("t", nil); err != nil || got != "hi|HI|hi|0|Q" {
+		`{{ m.hi }}|{{ m.hi|upper }}|{{ m.hi ?? 'x' }}|{{ m.nope is defined ? 1 : 0 }}|{{ _self.q }}|{{ m.nope ?? 'd' }}|{{ _self.nope ?? 'd' }}`)
+	if got, err := e.Render("t", nil); err != nil || got != "hi|HI|hi|0|Q|d|d" {
 		t.Errorf("got %q, %v", got, err)
 	}
 	e.RegisterString("missing", `{% import 'm' as m %}{{ m.nope }}`)

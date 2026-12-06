@@ -125,6 +125,16 @@ func (ctx *RenderContext) templateName() string {
 	return "_self"
 }
 
+// hasMacro reports whether module, an import's macros or _self, has name
+func (ctx *RenderContext) hasMacro(module interface{}, name string) bool {
+	if m, ok := module.(map[string]interface{}); ok {
+		_, ok = m[name]
+		return ok
+	}
+	_, ok := ctx.selfMacro(name)
+	return ok
+}
+
 // macroModule reports the template whose macros an imported variable holds,
 // if v is still that import's
 func (ctx *RenderContext) macroModule(module Node, v interface{}) (string, bool) {
@@ -682,6 +692,10 @@ func (ctx *RenderContext) EvaluateExpression(node Node) (interface{}, error) {
 
 		// As Twig, alias.name and _self.name without parentheses call the macro
 		if _, ok := ctx.macroModule(n.node, obj); ok {
+			// A missing one is undefined on the left of ??
+			if ctx.lenient > 0 && !ctx.hasMacro(obj, attrStr) {
+				return nil, nil
+			}
 			call := NewFunctionNode(attrStr, nil, n.line)
 			call.moduleExpr = n.node
 			return ctx.EvaluateExpression(call)
