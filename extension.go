@@ -1838,9 +1838,15 @@ func isEmptyValue(v interface{}) bool {
 	case reflect.String:
 		return rv.String() == ""
 	case reflect.Ptr, reflect.Interface:
-		return rv.IsNil()
+		if rv.IsNil() {
+			return true
+		}
 	}
 
+	// As Twig's for an object: a Stringable is empty when its string is
+	if s, ok := v.(fmt.Stringer); ok {
+		return s.String() == ""
+	}
 	return false
 }
 
@@ -1892,9 +1898,17 @@ func length(v interface{}) (int, error) {
 		// A scalar's length is that of its string, as Twig: 123|length is 3
 		var ctx *RenderContext // its conversions use no render state
 		return utf8.RuneCountInString(ctx.ToString(v)), nil
+	case reflect.Ptr, reflect.Interface:
+		if rv.IsNil() {
+			return 0, nil
+		}
 	}
 
-	return 0, fmt.Errorf("cannot get length of %T", v)
+	// As Twig's for an object: a Stringable's string length, else 1
+	if s, ok := v.(fmt.Stringer); ok {
+		return utf8.RuneCountInString(s.String()), nil
+	}
+	return 1, nil
 }
 
 // scalarString returns a number's or a bool's string, as PHP's (string): the

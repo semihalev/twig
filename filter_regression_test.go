@@ -601,6 +601,24 @@ func TestDateModify(t *testing.T) {
 	}
 }
 
+type lengthTestText struct{ s string }
+
+func (t *lengthTestText) String() string { return t.s }
+
+// length and empty on a Go object are Twig's: a Stringable's are those of
+// its string, any other object's length is 1 and it is not empty
+func TestLengthOfObject(t *testing.T) {
+	var none *lengthTestText
+	src := `{{ o|length }}{{ o is empty ? 'y':'n' }}|{{ s|length }}{{ s is empty ? 'y':'n' }}|` +
+		`{{ e|length }}{{ e is empty ? 'y':'n' }}|{{ n|length }}{{ n is empty ? 'y':'n' }}|{{ length(o) }}`
+	got := renderString(t, src, map[string]interface{}{
+		"o": &attrTestObject{Name: "x"}, "s": &lengthTestText{"héllo"}, "e": &lengthTestText{}, "n": none,
+	})
+	if want := "1n|5n|0y|0y|1"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
 // abs is PHP's abs (a TypeError for a non-numeric string); round casts with
 // (float) and takes only the common, ceil and floor methods, as Twig
 func TestAbsAndRoundAsPHP(t *testing.T) {
