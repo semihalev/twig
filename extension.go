@@ -148,8 +148,8 @@ func (e *CoreExtension) GetTests() map[string]TestFunc {
 		"even":         e.testEven,
 		"odd":          e.testOdd,
 		"iterable":     e.testIterable,
-		"same_as":      e.testSameAs,
-		"divisible_by": e.testDivisibleBy,
+		"same as":      e.testSameAs,
+		"divisible by": e.testDivisibleBy,
 		"constant":     e.testConstant,
 		"equalto":      e.testEqualTo,
 		"sameas":       e.testSameAs, // Alias
@@ -1290,7 +1290,7 @@ func (e *CoreExtension) testFalse(value interface{}, args ...interface{}) (bool,
 
 func (e *CoreExtension) testSameAs(value interface{}, args ...interface{}) (bool, error) {
 	if len(args) == 0 {
-		return false, errors.New("same_as test requires an argument")
+		return false, errors.New("same as test requires an argument")
 	}
 	return identical(value, args[0]), nil
 }
@@ -1333,7 +1333,7 @@ func phpNumber(v interface{}) (interface{}, bool) {
 
 func (e *CoreExtension) testDivisibleBy(value interface{}, args ...interface{}) (bool, error) {
 	if len(args) == 0 {
-		return false, errors.New("divisible_by test requires a divisor argument")
+		return false, errors.New("divisible by test requires a divisor argument")
 	}
 
 	dividend, err := toInt(value)

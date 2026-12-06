@@ -586,14 +586,12 @@ func (p *Parser) parseTest(node Node, op string, line int) (Node, error) {
 		test = p.tokens[p.tokenIndex].Value
 		p.tokenIndex++
 
-		// Two word tests
-		if p.tokenIndex < len(p.tokens) && p.tokens[p.tokenIndex].Type == TOKEN_NAME {
-			switch {
-			case test == "divisible" && p.tokens[p.tokenIndex].Value == "by":
-				test = "divisible_by"
-				p.tokenIndex++
-			case test == "same" && p.tokens[p.tokenIndex].Value == "as":
-				test = "same_as"
+		// A name after the test name, not an operator, is its second word,
+		// as Twig: same as, divisible by
+		if p.tokenIndex < len(p.tokens) && p.tokens[p.tokenIndex].Type == TOKEN_NAME &&
+			p.tokens[p.tokenIndex].Value != "not" {
+			if op, _ := p.peekBinaryOperator(); op == "" {
+				test += " " + p.tokens[p.tokenIndex].Value
 				p.tokenIndex++
 			}
 		}
@@ -607,7 +605,7 @@ func (p *Parser) parseTest(node Node, op string, line int) (Node, error) {
 			if args, err = bindNamed("test", test, args, line); err != nil {
 				return nil, err
 			}
-		} else if test == "divisible_by" || test == "same_as" {
+		} else if test == "divisible by" || test == "same as" {
 			// As in Twig, their one argument may be given without
 			// parentheses: an expression of the test's precedence
 			arg, err := p.parseBinary(PREC_TEST)

@@ -60,7 +60,7 @@ func (p *Parser) parseGuard(parser *Parser) (Node, error) {
 	// Two word tests: same as, divisible by
 	if kind == "test" && parser.tokenIndex < len(parser.tokens) &&
 		parser.tokens[parser.tokenIndex].Type == TOKEN_NAME {
-		name += "_" + parser.tokens[parser.tokenIndex].Value
+		name += " " + parser.tokens[parser.tokenIndex].Value
 		parser.tokenIndex++
 	}
 	if err := parser.expectBlockEnd("guard", line); err != nil {

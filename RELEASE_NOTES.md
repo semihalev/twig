@@ -36,6 +36,7 @@ Templates written for Twig now render the same output here:
 - `starts with` and `ends with` are false unless both sides are strings, as in Twig: `12 starts with '1'` and `1 ends with true` were true. A `twig.SafeString` (as Twig's `Markup`) or a `{% set %}...{% endset %}` capture is not a string here.
 - `random()` works as Twig's: `random(n)` is from 0 through `n` (was through `n - 1`, and `random(0)` was an error), `random(3, 3)` is 3 (was an error), `random(null, max)` is from 0 through `max`; a sequence, mapping or string gives one of its items or characters (they were errors), and an empty sequence is an error.
 - `{% guard %}` is decided when the template is parsed, as in Twig: a function, filter or test added to the engine after the template is loaded does not count. The branch not taken is dropped with its blocks and macros, so `block('b') is defined` is false for a block in it, and a block of the same name in the other branch is not defined twice. The sandbox does not check the tags of the branch not taken.
+- Tests may have two-word names, as in Twig: a name after the test name that is not an operator is its second word (`'a' is multi word`), and the name is the two words with a space, so `same_as` and `divisible_by` are now registered as `same as` and `divisible by`, and `AddTest("multi word", ...)` adds a test used as `is multi word`. A word after a test, other than an operator, is no longer a syntax error but part of the test's name.
 
 ## Bug Fixes
 

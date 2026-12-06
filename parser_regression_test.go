@@ -1131,3 +1131,32 @@ func TestFromExpression(t *testing.T) {
 		}
 	}
 }
+
+// A name after a test name, not an operator, is its second word, as Twig
+func TestTwoWordTest(t *testing.T) {
+	e := New()
+	e.AddTest("multi word", func(v interface{}, args ...interface{}) (bool, error) {
+		return v == "foo bar", nil
+	})
+	for src, want := range map[string]string{
+		`{{ 'foo' is multi word ? 'y' : 'n' }}{{ 'foo bar' is multi word ? 'y' : 'n' }}`: "ny",
+		`{{ 'foo' is not multi word ? 'y' : 'n' }}`:                                      "y",
+		`{% guard test multi word %}y{% else %}n{% endguard %}`:                          "y",
+		`{{ a is defined and b }}{{ 1 is odd or false }}{{ 1 is odd in [true] }}`:        "111",
+		`{{ 1 is odd b-and 1 }}{{ 1 is odd not in [false] }}{{ 1 is odd is odd }}`:       "111",
+		`{{ 1 is odd starts with 'a' }}{{ 1 is odd ends with 'a' }}`:                     ""} {
+		if err := e.RegisterString("t", src); err != nil {
+			t.Errorf("%s: %v", src, err)
+			continue
+		}
+		if got, err := e.Render("t", map[string]interface{}{"a": 1, "b": 1}); got != want || err != nil {
+			t.Errorf("%s: got %q, %v, want %q", src, got, err, want)
+		}
+	}
+	if err := e.RegisterString("t", `{{ 1 is odd thing }}`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.Render("t", nil); err == nil || !strings.Contains(err.Error(), "odd thing") {
+		t.Errorf("unknown two-word test: got %v", err)
+	}
+}
