@@ -151,6 +151,10 @@ func (ctx *RenderContext) lookup(name string) (interface{}, bool) {
 		return vars, true
 	case "_charset":
 		return "UTF-8", true
+	case "_self":
+		if ctx.lastLoadedTemplate != nil {
+			return ctx.lastLoadedTemplate.name, true
+		}
 	}
 	return nil, false
 }

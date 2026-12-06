@@ -73,6 +73,7 @@ Templates written for Twig now render the same output here:
 - `_context` (the current variables and globals as a hash: `{{ include('x', _context) }}`, `_context[name]`) and `_charset` (`UTF-8`), as in Twig.
 - Inline comments in expressions: `#` to the end of the line (`{{ 1 # one⏎ + 2 }}`), as in Twig 3.15.
 - `source(name, ignore_missing = false)` returns a template's source unescaped, as in Twig.
+- `{{ _self }}` is the name of the current template, as in Twig.
 - `loop.parent` in a for loop is the context the loop started in: `{{ loop.parent.loop.index }}` in a nested loop, as in Twig.
 - Hash shorthand `{a, b}` for `{a: a, b: b}`, as in Twig 3.
 - `arr.1` and slices `x[1:2]`, `x[:2]`; number literals `1e3`, `1_000`.

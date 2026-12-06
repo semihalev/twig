@@ -529,6 +529,30 @@ func TestSourceFunction(t *testing.T) {
 	}
 }
 
+// _self is the name of the template the expression is in
+func TestSelfName(t *testing.T) {
+	e := New()
+	for name, src := range map[string]string{
+		"base.twig":  `[{{ _self }}]{% block b %}{{ _self }}{% endblock %}`,
+		"child.twig": `{% extends 'base.twig' %}{% block b %}{{ _self }}|{{ parent() }}{% endblock %}`,
+		"inc.twig":   `{{ _self }}`,
+		"m.twig":     `{% macro f() %}{{ _self }}{% endmacro %}`,
+		"t":          `{{ _self }}|{{ include('inc.twig') }}|{% import 'm.twig' as m %}{{ m.f() }}|{% macro g() %}{{ _self }}{% endmacro %}{{ _self.g() }}`,
+	} {
+		if err := e.RegisterString(name, src); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, want := range map[string]string{
+		"t":          "t|inc.twig|m.twig|t",
+		"child.twig": "[base.twig]child.twig|base.twig",
+	} {
+		if got, err := e.Render(name, nil); got != want || err != nil {
+			t.Errorf("%s: got %q, %v, want %q", name, got, err, want)
+		}
+	}
+}
+
 // String escapes are those of Twig's lexer
 func TestStringEscapes(t *testing.T) {
 	for src, want := range map[string]string{
