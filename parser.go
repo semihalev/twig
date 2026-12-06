@@ -473,9 +473,7 @@ func (p *Parser) peekBinaryOperator() (string, int) {
 
 // parseExpression parses a full expression, including the ternary operators
 func (p *Parser) parseExpression() (Node, error) {
-	start := p.tokenIndex
-
-	expr, err := p.parseBinary(PREC_LOWEST)
+	expr, err := p.parseElvis()
 	if err != nil {
 		return nil, err
 	}
@@ -484,8 +482,24 @@ func (p *Parser) parseExpression() (Node, error) {
 		return p.parseAssignment(expr)
 	}
 
-	// a ?: b, also written "? :", is a ? a : b; the condition is parsed
-	// again so that the node tree stays a tree
+	if p.isPunct("?") {
+		return p.parseConditionalExpression(expr)
+	}
+
+	return expr, nil
+}
+
+// parseElvis parses a ?: b, also written "? :", which is a ? a : b. As
+// Twig's, it is right associative and binds tighter than ? : and =, so
+// 1 ?: 0 ? 'a' : 'b' is (1 ?: 0) ? 'a' : 'b'
+func (p *Parser) parseElvis() (Node, error) {
+	start := p.tokenIndex
+
+	expr, err := p.parseBinary(PREC_LOWEST)
+	if err != nil {
+		return nil, err
+	}
+
 	elvis := p.isOperatorToken("?:")
 	end := p.tokenIndex
 	if p.isPunct("?") && p.tokenIndex+1 < len(p.tokens) &&
@@ -493,28 +507,24 @@ func (p *Parser) parseExpression() (Node, error) {
 		elvis = true
 		end++
 	}
-
-	if !elvis && p.isPunct("?") {
-		return p.parseConditionalExpression(expr)
+	if !elvis {
+		return expr, nil
 	}
 
-	if elvis {
-		line := p.tokens[p.tokenIndex].Line
-		p.tokenIndex = start
-		trueExpr, err := p.parseBinary(PREC_LOWEST)
-		if err != nil {
-			return nil, err
-		}
-		p.tokenIndex = end + 1
-
-		falseExpr, err := p.parseExpression()
-		if err != nil {
-			return nil, err
-		}
-		return NewConditionalNode(expr, trueExpr, falseExpr, line), nil
+	// The condition is parsed again so that the node tree stays a tree
+	line := p.tokens[p.tokenIndex].Line
+	p.tokenIndex = start
+	trueExpr, err := p.parseBinary(PREC_LOWEST)
+	if err != nil {
+		return nil, err
 	}
+	p.tokenIndex = end + 1
 
-	return expr, nil
+	falseExpr, err := p.parseElvis()
+	if err != nil {
+		return nil, err
+	}
+	return NewConditionalNode(expr, trueExpr, falseExpr, line), nil
 }
 
 // Parse ternary conditional expression (condition ? true_expr : false_expr);

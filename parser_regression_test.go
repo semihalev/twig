@@ -50,6 +50,8 @@ func TestParserExpressions(t *testing.T) {
 		{`{{ 'x' in ['x'] ? 1 : 2 }}`, "1"},
 		{`{{ false ? 'y' }}|`, "|"},
 		{`{{ '' ?: 'e' }}`, "e"},
+		// ?: binds tighter than ? :, and is right associative, as Twig's
+		{`{{ 1 ?: 0 ? 'a' : 'b' }}|{{ 'v' ?: 0 ? 'a' }}|{{ 1 ? : 0 ? 'a' : 'b' }}|{{ 0 ?: null ?: 'c' }}|{{ 0 ? 1 : 0 ?: 'e' }}`, "a|a|a|c|e"},
 		// "? :" with spaces is ?:, as Twig's ternary_operator_nothen fixture
 		{`{{ 'YES' ? : 'NO' }}{{ 0 ? : 'NO' }}{{ 'YES' ?  : 'NO' }}{{ 0 ?     : 'NO' }}`, "YESNOYESNO"},
 		// ** binds tighter than a unary minus, as Twig's power fixture
@@ -288,6 +290,7 @@ func TestAssignmentExpression(t *testing.T) {
 		`{{ [a, , b] }}`, `{% do 1 = 2 %}`, `{{ (1 + a) = 3 }}`, `{{ true = 1 }}`,
 		`{% do [] = [1] %}`, `{% do [,] = [1] %}`, `{% do {} = {a: 1} %}`,
 		`{% do [a.b] = [1] %}`, `{% do [true] = [1] %}`, `{% do {k: v.x} = {k: 7} %}`,
+		`{{ n ?: y = 1 }}`,
 	} {
 		if _, err := engine.ParseTemplate(src); err == nil {
 			t.Errorf("%s: expected a syntax error", src)
