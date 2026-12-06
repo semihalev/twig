@@ -97,7 +97,7 @@ func (ctx *RenderContext) callTemplateFromString(args []interface{}) (interface{
 	if len(args) > 1 && args[1] != nil {
 		name = ctx.ToString(args[1])
 	}
-	nodes, err := (&Parser{}).Parse(source)
+	nodes, err := (&Parser{env: ctx.engine.environment}).Parse(source)
 	if err != nil {
 		return nil, err
 	}

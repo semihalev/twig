@@ -495,7 +495,7 @@ func (ctx *RenderContext) EvaluateExpression(node Node) (interface{}, error) {
 		return n.value, nil
 
 	case *GuardNode:
-		return n.exists(ctx), nil
+		return n.exists(ctx.env), nil
 
 	case *ArrowNode:
 		return n.callable(ctx), nil
@@ -796,6 +796,16 @@ func (ctx *RenderContext) EvaluateExpression(node Node) (interface{}, error) {
 		if n.test == "defined" {
 			// Check if this is a GetAttrNode
 			if getAttrNode, ok := n.node.(*GetAttrNode); ok {
+				// _self.name: whether the template defines the macro
+				if v, ok := getAttrNode.node.(*VariableNode); ok && v.name == "_self" {
+					attr, err := ctx.EvaluateExpression(getAttrNode.attribute)
+					if err != nil {
+						return false, nil
+					}
+					_, exists := ctx.selfMacros()[ctx.ToString(attr)]
+					return exists, nil
+				}
+
 				// Evaluate the object
 				obj, err := ctx.EvaluateExpression(getAttrNode.node)
 				if err != nil {

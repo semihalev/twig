@@ -40,7 +40,8 @@ type Parser struct {
 	line       int
 	uses       []*UseNode // The use tags parsed and not yet found at a template's top level
 	scope      templateScope
-	tags       []string // The tags the template uses, each once, for the sandbox
+	tags       []string     // The tags the template uses, each once, for the sandbox
+	env        *Environment // The callables a guard tag checks; nil: guard decides when it renders
 }
 
 // templateScope is what the parser tracks of the template it is in (an

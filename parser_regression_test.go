@@ -280,6 +280,26 @@ func TestGuardTag(t *testing.T) {
 		t.Errorf("custom filter: got %q, %v", got, err)
 	}
 
+	// The guard is decided when the template is parsed, as Twig: the blocks
+	// and macros of the discarded branch do not exist, and a block of the
+	// same name is not defined twice
+	for src, want := range map[string]string{
+		`{% guard function range %}{% else %}{% block b %}{% endblock %}{% macro m() %}{% endmacro %}{% endguard %}` +
+			`{{ block('b') is defined ? 'y' : 'n' }}{{ _self.m is defined ? 'y' : 'n' }}`: "nn",
+		`{% guard function nope %}{% block b %}1{% endblock %}{% else %}{% block b %}2{% endblock %}{% endguard %}`: "2",
+		`{% macro m() %}{% endmacro %}{{ _self.m is defined ? 'y' : 'n' }}{{ _self.x is defined ? 'y' : 'n' }}`:     "yn",
+	} {
+		if got := renderString(t, src, nil); got != want {
+			t.Errorf("%s: got %q, want %q", src, got, want)
+		}
+	}
+	late := New()
+	late.RegisterString("late", `{% guard filter shout %}y{% else %}n{% endguard %}`)
+	late.AddFilter("shout", func(v interface{}, args ...interface{}) (interface{}, error) { return v, nil })
+	if got, err := late.Render("late", nil); got != "n" || err != nil {
+		t.Errorf("filter added after parsing: got %q, %v", got, err)
+	}
+
 	for src, want := range map[string]string{
 		`{% guard macro m %}{% endguard %}`:      "guard type must be function, filter or test",
 		`{% guard function %}{% endguard %}`:     "expected a type and a name",

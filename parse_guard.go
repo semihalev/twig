@@ -3,6 +3,7 @@ package twig
 import (
 	"fmt"
 	"io"
+	"maps"
 )
 
 // GuardNode is the condition of a guard tag: whether the function, filter
@@ -17,22 +18,22 @@ func (n *GuardNode) Render(w io.Writer, ctx *RenderContext) error {
 	return fmt.Errorf("a guard condition cannot be printed at line %d", n.line)
 }
 
-// exists reports whether the guarded callable exists
-func (n *GuardNode) exists(ctx *RenderContext) bool {
+// exists reports whether the guarded callable exists in env
+func (n *GuardNode) exists(env *Environment) bool {
 	var ok bool
 	switch n.kind {
 	case "function":
-		if ctx.env != nil {
-			_, ok = ctx.env.functions[n.name]
+		if env != nil {
+			_, ok = env.functions[n.name]
 		}
 		ok = ok || n.name == "parent" || n.name == "include" || n.name == "block"
 	case "filter":
-		if ctx.env != nil {
-			_, ok = ctx.env.filters[n.name]
+		if env != nil {
+			_, ok = env.filters[n.name]
 		}
 	case "test":
-		if ctx.env != nil {
-			_, ok = ctx.env.tests[n.name]
+		if env != nil {
+			_, ok = env.tests[n.name]
 		}
 		ok = ok || n.name == "defined"
 	}
@@ -66,7 +67,12 @@ func (p *Parser) parseGuard(parser *Parser) (Node, error) {
 		return nil, err
 	}
 
-	body, err := parser.parseOuterTemplate()
+	// With an environment the guard is decided now, as Twig: the discarded
+	// branch is parsed for its syntax only, and the blocks it defines do not
+	// count
+	condition := &GuardNode{ExpressionNode: ExpressionNode{line: line}, kind: kind, name: name}
+	exists := parser.env == nil || condition.exists(parser.env)
+	body, err := parser.parseGuardBranch(exists)
 	if err != nil {
 		return nil, err
 	}
@@ -80,7 +86,7 @@ func (p *Parser) parseGuard(parser *Parser) (Node, error) {
 		if err := parser.expectBlockEnd("else", line); err != nil {
 			return nil, err
 		}
-		if elseBody, err = parser.parseOuterTemplate(); err != nil {
+		if elseBody, err = parser.parseGuardBranch(parser.env == nil || !exists); err != nil {
 			return nil, err
 		}
 		if tag, err = parser.endTagName(line); err != nil {
@@ -94,8 +100,26 @@ func (p *Parser) parseGuard(parser *Parser) (Node, error) {
 		return nil, err
 	}
 
-	condition := &GuardNode{ExpressionNode: ExpressionNode{line: line}, kind: kind, name: name}
+	if parser.env != nil {
+		if !exists {
+			body = elseBody
+		}
+		return NewIfNode([]Node{NewLiteralNode(true, line)}, [][]Node{body}, nil, line), nil
+	}
 	return NewIfNode([]Node{condition}, [][]Node{body}, elseBody, line), nil
+}
+
+// parseGuardBranch parses a branch of a guard; one not kept is checked for
+// its syntax and dropped, with the blocks it defines
+func (p *Parser) parseGuardBranch(keep bool) ([]Node, error) {
+	if keep {
+		return p.parseOuterTemplate()
+	}
+	blocks := maps.Clone(p.scope.blocks)
+	extends := p.scope.extends
+	_, err := p.parseOuterTemplate()
+	p.scope.blocks, p.scope.extends = blocks, extends
+	return nil, err
 }
 
 // endTagName reads the name of the tag that ended a body

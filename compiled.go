@@ -132,7 +132,7 @@ func LoadFromCompiled(compiled *CompiledTemplate, env *Environment, engine *Engi
 
 	// If AST deserialization failed or AST is not available, parse the source
 	if nodes == nil {
-		parser := &Parser{}
+		parser := &Parser{env: env}
 		var err error
 		nodes, err = parser.Parse(compiled.Source)
 		if err != nil {

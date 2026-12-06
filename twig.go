@@ -245,7 +245,7 @@ func (e *Engine) Load(name string) (*Template, error) {
 		sourceLoader = loader
 		LogInfo("Template '%s' loaded from %T", name, loader)
 
-		parser := &Parser{}
+		parser := &Parser{env: e.environment}
 		nodes, err := parser.Parse(source)
 		if err != nil {
 			// Include more context in parsing errors
@@ -344,7 +344,7 @@ func (ctx *RenderContext) loadTemplate(name interface{}) (*Template, error) {
 
 // RegisterString registers a template from a string source
 func (e *Engine) RegisterString(name string, source string) error {
-	parser := &Parser{}
+	parser := &Parser{env: e.environment}
 	nodes, err := parser.Parse(source)
 	if err != nil {
 		return err
@@ -569,7 +569,7 @@ func (e *Engine) ParseTemplate(source string) (*Template, error) {
 		return e.Parse(source)
 	}
 
-	parser := &Parser{}
+	parser := &Parser{env: e.environment}
 	nodes, err := parser.Parse(source)
 	if err != nil {
 		return nil, err
