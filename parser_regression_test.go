@@ -282,6 +282,33 @@ func TestGuardTag(t *testing.T) {
 	}
 }
 
+// {% block name expr %} is short for {% block name %}{{ expr }}{% endblock %}
+func TestBlockShorthand(t *testing.T) {
+	e := New()
+	for name, src := range map[string]string{
+		"base":  `[{% block t %}B{% endblock %}|{% block u "<u>" %}]`,
+		"child": `{% extends "base" %}{% block t title|title %}{% block u %}{{ parent() }}!{% endblock %}`,
+		"esc":   `{% block t title %}{{ block('t') }}`,
+	} {
+		if err := e.RegisterString(name, src); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
+	for name, want := range map[string]string{
+		"base":  "[B|<u>]",
+		"child": "[My &lt;page&gt;|<u>!]",
+		"esc":   "my &lt;page&gt;my &lt;page&gt;",
+	} {
+		got, err := e.Render(name, map[string]interface{}{"title": "my <page>"})
+		if got != want || err != nil {
+			t.Errorf("%s: got %q, %v, want %q", name, got, err, want)
+		}
+	}
+	if err := New().RegisterString("bad", `{% block t a b %}`); err == nil || !strings.Contains(err.Error(), "expected block end token after block t") {
+		t.Errorf("bad: got %v", err)
+	}
+}
+
 func TestConcurrentParse(t *testing.T) {
 	tpl := `{% if a %}{{ a ~ "x" }}{% endif %}{% for i in [1,2,3] %}{{ i }}{% endfor %}`
 	var wg sync.WaitGroup

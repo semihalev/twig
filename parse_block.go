@@ -14,6 +14,20 @@ func (p *Parser) parseBlock(parser *Parser) (Node, error) {
 	blockName := parser.tokens[parser.tokenIndex].Value
 	parser.tokenIndex++
 
+	// The short form, {% block title page_title|title %}, prints its
+	// expression and has no endblock
+	if parser.tokenIndex < len(parser.tokens) && !isBlockEndToken(parser.tokens[parser.tokenIndex].Type) {
+		expr, err := parser.parseExpression()
+		if err != nil {
+			return nil, err
+		}
+		if parser.tokenIndex >= len(parser.tokens) || !isBlockEndToken(parser.tokens[parser.tokenIndex].Type) {
+			return nil, fmt.Errorf("expected block end token after block %s at line %d, found %s", blockName, blockLine, parser.describeToken())
+		}
+		parser.tokenIndex++
+		return &BlockNode{name: blockName, body: []Node{NewPrintNode(expr, blockLine)}, line: blockLine}, nil
+	}
+
 	// Expect the block end token
 	if parser.tokenIndex >= len(parser.tokens) || !isBlockEndToken(parser.tokens[parser.tokenIndex].Type) {
 		return nil, fmt.Errorf("expected block end token after block name at line %d", blockLine)
