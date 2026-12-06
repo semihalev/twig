@@ -131,6 +131,8 @@ func TestDateConversion(t *testing.T) {
 		`{{ (-86399)|date('B') }} {{ (-3601)|date('B') }} {{ (-90000)|date('B') }}`: "041 999 000",
 		`{{ 253402300800|date('x', 'UTC') }}`:                                       "+10000",
 		`{{ ts|date('p', 'Asia/Tokyo') }}`:                                          "+09:00",
+		`{{ t|date('e') }} {{ ts|date('e', 'Asia/Tokyo') }}`:                        "UTC Asia/Tokyo",
+		`{{ '2020-03-04T10:00:00+02:00'|date('e', false) }}`:                        "+02:00",
 		`{{ date()|date('Y') == 'now'|date('Y') ? 'y' : 'n' }}`:                     "y",
 	} {
 		if got := renderString(t, src, ctx); got != want {
@@ -143,6 +145,17 @@ func TestDateConversion(t *testing.T) {
 		if _, err := engine.Render("t", nil); err == nil {
 			t.Errorf("%s: want an error", src)
 		}
+	}
+}
+
+// date's "e" names the local timezone as PHP does, not as Go's "Local"
+func TestDateLocalZoneName(t *testing.T) {
+	got := renderString(t, `{{ 0|date('e') }}`, nil)
+	if got == "Local" || got == "" {
+		t.Fatalf("got %q, want the local IANA name", got)
+	}
+	if loc, err := time.LoadLocation(got); err == nil && time.Unix(0, 0).In(loc).Format("-0700") != time.Unix(0, 0).Format("-0700") {
+		t.Errorf("%q is not the local timezone", got)
 	}
 }
 

@@ -8,6 +8,7 @@ import (
 	"math"
 	"math/rand"
 	"net/url"
+	"os"
 	"reflect"
 	"regexp"
 	"sort"
@@ -1815,6 +1816,39 @@ func toFloat64(v interface{}) (float64, error) {
 	return 0, fmt.Errorf("cannot convert %T to float64", v)
 }
 
+// localZoneName is the IANA name of Go's Local timezone: from TZ, or from
+// the /etc/localtime link; "" when it is not known.
+var localZoneName = func() string {
+	name, ok := os.LookupEnv("TZ")
+	if ok && name == "" {
+		return "UTC"
+	}
+	if !ok {
+		name, _ = os.Readlink("/etc/localtime")
+	}
+	name = strings.TrimPrefix(name, ":")
+	if i := strings.LastIndex(name, "zoneinfo/"); i >= 0 {
+		name = name[i+len("zoneinfo/"):]
+	}
+	if strings.HasPrefix(name, "/") {
+		return ""
+	}
+	return name
+}()
+
+// zoneIdentifier is t's timezone as PHP's "e" prints it: its IANA name, or
+// its offset as +hh:mm for a fixed offset or an unknown local zone.
+func zoneIdentifier(t time.Time) string {
+	name := t.Location().String()
+	if name == "Local" {
+		name = localZoneName
+	}
+	if name == "" {
+		return t.Format("-07:00")
+	}
+	return name
+}
+
 // formatPHPDate formats t with a PHP date() format string, as Twig's date
 // filter does. A backslash makes the next character literal; characters
 // that are not format codes are copied as they are.
@@ -1930,7 +1964,7 @@ func formatPHPDate(t time.Time, format string) string {
 			b.WriteString(t.Format("000"))
 		// Timezone
 		case 'e':
-			b.WriteString(t.Location().String())
+			b.WriteString(zoneIdentifier(t))
 		case 'I':
 			if t.IsDST() {
 				b.WriteByte('1')
