@@ -44,12 +44,15 @@ func (p *Parser) parseFrom(parser *Parser) (Node, error) {
 			}
 
 			// Create template expression
-			templateExpr := &LiteralNode{
+			var templateExpr Node = &LiteralNode{
 				ExpressionNode: ExpressionNode{
 					exprType: ExprLiteral,
 					line:     fromLine,
 				},
 				value: templatePath,
+			}
+			if firstToken.Type == TOKEN_NAME && firstToken.Value == "_self" {
+				templateExpr = NewVariableNode("_self", fromLine)
 			}
 
 			// Skip past the template path and import keyword

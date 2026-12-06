@@ -158,6 +158,54 @@ func TestNullArithmetic(t *testing.T) {
 	}
 }
 
+// null compares as in PHP 8: equal to "", 0, false and [], not to "0"
+func TestNullEquality(t *testing.T) {
+	for src, want := range map[string]string{
+		`{{ missing == 0 ? 'y' : 'n' }}`:  "y",
+		`{{ null == '' ? 'y' : 'n' }}`:    "y",
+		`{{ null == false ? 'y' : 'n' }}`: "y",
+		`{{ null == [] ? 'y' : 'n' }}`:    "y",
+		`{{ null == null ? 'y' : 'n' }}`:  "y",
+		`{{ null == 'a' ? 'y' : 'n' }}`:   "n",
+		`{{ null == '0' ? 'y' : 'n' }}`:   "n",
+		`{{ 1 == null ? 'y' : 'n' }}`:     "n",
+		`{{ missing != 0 ? 'y' : 'n' }}`:  "n",
+	} {
+		if got := renderString(t, src, nil); got != want {
+			t.Errorf("%s: got %q, want %q", src, got, want)
+		}
+	}
+}
+
+// import _self imports the current template's macros, also when they are
+// defined after the import
+func TestImportSelf(t *testing.T) {
+	engine := New()
+	sources := map[string]string{
+		"import": `{% import _self as f %}{{ f.m(3) }}{% macro m(v) %}<{{ v }}>{% endmacro %}`,
+		"from":   `{% from _self import m as g %}{{ g(4) }}{% macro m(v) %}<{{ v }}>{% endmacro %}`,
+	}
+	wants := map[string]string{"import": "<3>", "from": "<4>"}
+	for name, src := range sources {
+		if err := engine.RegisterString(name, src); err != nil {
+			t.Fatal(err)
+		}
+		got, err := engine.Render(name, nil)
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		if got != wants[name] {
+			t.Errorf("%s: got %q, want %q", name, got, wants[name])
+		}
+	}
+
+	// A parsed, unnamed template too
+	if got := renderString(t, sources["import"], nil); got != "<3>" {
+		t.Errorf("parsed: got %q, want %q", got, "<3>")
+	}
+}
+
 // A macro call is a value, its output, not a func pointer
 func TestMacroCallAsValue(t *testing.T) {
 	macro := `{% macro m(v) %}<{{ v }}>{% endmacro %}`

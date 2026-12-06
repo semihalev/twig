@@ -1530,8 +1530,17 @@ func (ctx *RenderContext) equals(a, b interface{}) bool {
 	if a == nil && b == nil {
 		return true
 	}
+	// As PHP 8: null equals "" among strings, and else every falsy value
+	// (0, false, [])
 	if a == nil || b == nil {
-		return false
+		other := a
+		if a == nil {
+			other = b
+		}
+		if s, ok := other.(string); ok {
+			return s == ""
+		}
+		return !ctx.toBool(other)
 	}
 
 	// Try numeric comparison

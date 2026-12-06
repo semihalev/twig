@@ -1118,23 +1118,59 @@ func (n *ImportNode) Release() {
 
 // Implement Node interface for ImportNode
 func (n *ImportNode) Render(w io.Writer, ctx *RenderContext) error {
-	// Get the template name
-	templateExpr, err := ctx.EvaluateExpression(n.template)
+	imported, _, err := importedMacros(ctx, n.template)
 	if err != nil {
 		return err
+	}
+
+	macros := make(map[string]interface{}, len(imported))
+	for name, macro := range imported {
+		macros[name] = macro
+	}
+
+	// Set the module variable in the current context
+	ctx.SetVariable(n.module, macros)
+
+	return nil
+}
+
+// importedMacros returns the macros of the template an import names, and
+// its name. _self is the current template.
+func importedMacros(ctx *RenderContext, templateNode Node) (map[string]Node, string, error) {
+	macros := make(map[string]Node)
+
+	// _self: the macros defined at the top level of the current template.
+	// Rendering it to collect them would run its own import again.
+	if v, ok := templateNode.(*VariableNode); ok && v.name == "_self" {
+		if t := ctx.lastLoadedTemplate; t != nil {
+			if root, ok := t.nodes.(*RootNode); ok {
+				for _, child := range root.children {
+					if m, ok := child.(*MacroNode); ok {
+						macros[m.name] = m
+					}
+				}
+			}
+		}
+		return macros, "_self", nil
+	}
+
+	// Get the template name
+	templateExpr, err := ctx.EvaluateExpression(templateNode)
+	if err != nil {
+		return nil, "", err
 	}
 
 	templateName := ctx.ToString(templateExpr)
 
 	// Load the template
 	if ctx.engine == nil {
-		return fmt.Errorf("no template engine available to load imported template: %s", templateName)
+		return nil, "", fmt.Errorf("no template engine available to load imported template: %s", templateName)
 	}
 
 	// Load the template, resolving relative paths against this one
 	template, err := ctx.engine.loadRelative(ctx.lastLoadedTemplate, templateName)
 	if err != nil {
-		return err
+		return nil, "", err
 	}
 
 	// Create a new context for the imported template
@@ -1148,21 +1184,14 @@ func (n *ImportNode) Render(w io.Writer, ctx *RenderContext) error {
 	// Render the imported template to capture its macros
 	err = template.nodes.Render(io.Discard, importCtx)
 	if err != nil {
-		return err
+		return nil, "", err
 	}
 
-	// Create a map for the macros
-	macros := make(map[string]interface{})
-
-	// Copy macros from import context to the map
+	// Copy them: Release clears the import context's map
 	for name, macro := range importCtx.macros {
 		macros[name] = macro
 	}
-
-	// Set the module variable in the current context
-	ctx.SetVariable(n.module, macros)
-
-	return nil
+	return macros, templateName, nil
 }
 
 // FromImportNode represents a from import directive
@@ -1188,35 +1217,7 @@ func (n *FromImportNode) Release() {
 
 // Implement Node interface for FromImportNode
 func (n *FromImportNode) Render(w io.Writer, ctx *RenderContext) error {
-	// Get the template name
-	templateExpr, err := ctx.EvaluateExpression(n.template)
-	if err != nil {
-		return err
-	}
-
-	templateName := ctx.ToString(templateExpr)
-
-	// Load the template
-	if ctx.engine == nil {
-		return fmt.Errorf("no template engine available to load imported template: %s", templateName)
-	}
-
-	// Load the template, resolving relative paths against this one
-	template, err := ctx.engine.loadRelative(ctx.lastLoadedTemplate, templateName)
-	if err != nil {
-		return err
-	}
-
-	// Create a new context for the imported template
-	importCtx := NewRenderContext(ctx.env, nil, ctx.engine)
-	// Set the template as the lastLoadedTemplate for relative path resolution
-	importCtx.lastLoadedTemplate = template
-
-	// Ensure context is released even in error paths
-	defer importCtx.Release()
-
-	// Render the imported template to capture its macros
-	err = template.nodes.Render(io.Discard, importCtx)
+	imported, templateName, err := importedMacros(ctx, n.template)
 	if err != nil {
 		return err
 	}
@@ -1230,7 +1231,7 @@ func (n *FromImportNode) Render(w io.Writer, ctx *RenderContext) error {
 		}
 
 		// Get the macro from the import context
-		macro, ok := importCtx.macros[macroName]
+		macro, ok := imported[macroName]
 		if !ok {
 			return fmt.Errorf("macro '%s' not found in template '%s'", macroName, templateName)
 		}

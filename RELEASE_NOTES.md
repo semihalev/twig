@@ -32,7 +32,8 @@ Templates written for Twig now render the same output here:
 - `matches` accepts Go regexp classes such as `[\d]` and caches compiled patterns.
 - New operators: `??`, `**`, `//`, `..` and `?:`.
 - A macro call used as a value (`[_self.m(1)]|join`, `_self.m(1) == '...'`, in a filter argument) is its output, marked safe; it printed a function pointer.
-- `null` is 0 in arithmetic and comparisons (`null + 1` was an error), so `reduce` works without an initial value.
+- `null` is 0 in arithmetic and comparisons (`null + 1` was an error), so `reduce` works without an initial value. `null == 0`, `null == ''` and `null == []` are true, as in PHP 8.
+- `{% import _self as f %}` and `{% from _self import m %}` work, also before the macros' definitions (`template not found: ''`).
 - `format` follows PHP's `sprintf`: `'%s-%s'|format(1, 2)` is `1-2` (printed `%!s(int=1)`), `%d` converts strings, booleans print as `1`/empty, positional (`%2$s`) and custom padding (`%'*5d`) directives work, too few arguments is an error.
 
 ## New Features
