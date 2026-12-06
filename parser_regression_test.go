@@ -500,6 +500,35 @@ func TestInlineComment(t *testing.T) {
 	}
 }
 
+// source() returns a template's source as is, unescaped
+func TestSourceFunction(t *testing.T) {
+	e := New()
+	if err := e.RegisterString("raw.twig", "<b>{{ x }}</b>"); err != nil {
+		t.Fatal(err)
+	}
+	for src, want := range map[string]string{
+		"{{ source('raw.twig') }}":                                          "<b>{{ x }}</b>",
+		"{{ source('missing.twig', true) }}|":                               "|",
+		"{{ source('missing.twig', ignore_missing = true) }}|":              "|",
+		"{{ source(['missing.twig', 'raw.twig'])|length }}":                 "14",
+		"{% autoescape false %}{{ source('raw.twig') }}{% endautoescape %}": "<b>{{ x }}</b>",
+	} {
+		if err := e.RegisterString("t", src); err != nil {
+			t.Errorf("%q: %v", src, err)
+			continue
+		}
+		if got, err := e.Render("t", nil); got != want || err != nil {
+			t.Errorf("%q: got %q, %v, want %q", src, got, err, want)
+		}
+	}
+	if err := e.RegisterString("t", "{{ source('missing.twig') }}"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.Render("t", nil); err == nil {
+		t.Error("a missing template without ignore_missing renders")
+	}
+}
+
 // String escapes are those of Twig's lexer
 func TestStringEscapes(t *testing.T) {
 	for src, want := range map[string]string{

@@ -147,6 +147,7 @@ var functionParams = map[string][]param{
 	"attribute": {{"object", required{}}, {"attribute", required{}}, {"arguments", nil}},
 	"include":   {{"template", required{}}, {"variables", nil}, {"with_context", true}, {"ignore_missing", false}, {"sandboxed", false}},
 	"block":     {{"name", required{}}, {"template", nil}},
+	"source":    {{"name", required{}}, {"ignore_missing", false}},
 }
 
 // bindNamed puts the named arguments of a call of the core filter or

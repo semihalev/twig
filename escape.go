@@ -24,6 +24,7 @@ var safeFilters = map[string]bool{
 var safeFunctions = map[string]bool{
 	"include": true,
 	"dump":    true,
+	"source":  true,
 }
 
 // htmlSpecialChars are the characters the html strategy escapes

@@ -63,6 +63,25 @@ func (ctx *RenderContext) callIncludeFunction(args []interface{}) (interface{}, 
 	return renderToString(includeCtx, template.nodes)
 }
 
+// callSourceFunction returns the source of a template, as Twig's
+// source(name, ignore_missing = false)
+func (ctx *RenderContext) callSourceFunction(args []interface{}) (interface{}, error) {
+	if len(args) == 0 {
+		return nil, errors.New("source function requires a template name")
+	}
+	if ctx.engine == nil {
+		return nil, errors.New("no template engine available to load a template")
+	}
+	template, err := ctx.loadTemplate(args[0])
+	if err != nil {
+		if len(args) > 1 && toBool(args[1]) && errors.Is(err, ErrTemplateNotFound) {
+			return SafeString(""), nil
+		}
+		return nil, err
+	}
+	return SafeString(template.source), nil
+}
+
 // callBlockFunction renders a block, as Twig's block(name, template = null).
 // Without a template, the block is the one the current template renders,
 // with the blocks of templates extending it.

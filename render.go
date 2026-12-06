@@ -354,12 +354,15 @@ func (ctx *RenderContext) CallFunction(name string, args []interface{}) (interfa
 
 	// Check if it's a built-in function
 	switch name {
-	case "include", "block":
+	case "include", "block", "source":
 		if err := ctx.checkFunction(name); err != nil {
 			return nil, err
 		}
-		if name == "include" {
+		switch name {
+		case "include":
 			return ctx.callIncludeFunction(args)
+		case "source":
+			return ctx.callSourceFunction(args)
 		}
 		return ctx.callBlockFunction(args)
 	}
