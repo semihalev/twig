@@ -42,6 +42,9 @@ func (p *Parser) parseMacro(parser *Parser) (Node, error) {
 					return nil, fmt.Errorf("a variadic argument must be a name at line %d", macroLine)
 				}
 				variadic = parser.tokens[parser.tokenIndex].Value
+				if err := assignable(variadic, macroLine); err != nil {
+					return nil, err
+				}
 				parser.tokenIndex++
 				if parser.isOperatorToken("=") {
 					return nil, fmt.Errorf("the variadic argument %q in macro %q cannot have a default value at line %d", variadic, macroName, macroLine)
@@ -66,6 +69,9 @@ func (p *Parser) parseMacro(parser *Parser) (Node, error) {
 			paramName := parser.tokens[parser.tokenIndex].Value
 			if paramName == "varargs" {
 				return nil, fmt.Errorf("the argument \"varargs\" in macro %q cannot be defined because the variable \"varargs\" is reserved for arbitrary arguments at line %d", macroName, macroLine)
+			}
+			if err := assignable(paramName, macroLine); err != nil {
+				return nil, err
 			}
 			if slices.Contains(params, paramName) {
 				return nil, fmt.Errorf("argument %q is defined twice for macro %q at line %d", paramName, macroName, macroLine)

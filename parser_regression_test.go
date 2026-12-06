@@ -1035,6 +1035,29 @@ func TestFormatAsPHP(t *testing.T) {
 	}
 }
 
+// A literal's name cannot be assigned, as Twig
+func TestAssignLiteralName(t *testing.T) {
+	for _, src := range []string{
+		`{% set true = 1 %}`,
+		`{% set a, FALSE = 1, 2 %}`,
+		`{% set none %}x{% endset %}`,
+		`{% for null in [1] %}{% endfor %}`,
+		`{% for k, none in [1] %}{% endfor %}`,
+		`{% import _self as true %}`,
+		`{% from _self import m as null %}`,
+		`{% from _self import Null %}`,
+		`{% macro m(true) %}{% endmacro %}`,
+		`{% macro m(...true) %}{% endmacro %}`,
+		`{{ [1]|map(true => 1)|join }}`,
+		`{{ [1]|map((a, none) => 1)|join }}`,
+	} {
+		err := New().RegisterString("t", src)
+		if err == nil || !strings.Contains(err.Error(), "you cannot assign a value to") {
+			t.Errorf("%s: got %v", src, err)
+		}
+	}
+}
+
 // from takes its template as an expression, as Twig
 func TestFromExpression(t *testing.T) {
 	e := New()

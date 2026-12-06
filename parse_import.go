@@ -81,6 +81,9 @@ func (p *Parser) parseImport(parser *Parser) (Node, error) {
 	}
 
 	alias := parser.tokens[parser.tokenIndex].Value
+	if err := assignable(alias, importLine); err != nil {
+		return nil, err
+	}
 	parser.tokenIndex++
 
 	// Expect block end

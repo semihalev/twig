@@ -45,6 +45,13 @@ func (p *Parser) parseFrom(parser *Parser) (Node, error) {
 			aliases[macroName] = parser.tokens[parser.tokenIndex].Value
 			parser.tokenIndex++
 		}
+		alias, ok := aliases[macroName]
+		if !ok {
+			alias = macroName
+		}
+		if err := assignable(alias, fromLine); err != nil {
+			return nil, err
+		}
 
 		if parser.tokenIndex < len(parser.tokens) &&
 			parser.tokens[parser.tokenIndex].Type == TOKEN_PUNCTUATION &&

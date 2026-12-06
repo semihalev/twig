@@ -661,6 +661,11 @@ func (p *Parser) parsePrimary() (Node, error) {
 	token := p.tokens[p.tokenIndex]
 
 	if params, end := p.arrowParams(); end > 0 {
+		for _, param := range params {
+			if err := assignable(param, token.Line); err != nil {
+				return nil, err
+			}
+		}
 		p.tokenIndex = end + 1 // Skip "=>"
 		body, err := p.parseExpression()
 		if err != nil {
@@ -739,6 +744,16 @@ func (p *Parser) parsePrimary() (Node, error) {
 	}
 
 	return nil, fmt.Errorf("unexpected %s in expression at line %d", p.describeToken(), token.Line)
+}
+
+// assignable is an error for a name a tag or an arrow function cannot
+// assign a value to, as Twig: one that is a literal
+func assignable(name string, line int) error {
+	switch strings.ToLower(name) {
+	case "true", "false", "none", "null":
+		return fmt.Errorf("you cannot assign a value to %q at line %d", name, line)
+	}
+	return nil
 }
 
 // arrowParams looks for the parameters of an arrow function, x => or

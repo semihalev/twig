@@ -42,6 +42,11 @@ func (p *Parser) parseFor(parser *Parser) (Node, error) {
 		valueVar = parser.tokens[parser.tokenIndex].Value
 		parser.tokenIndex++
 	}
+	for _, name := range []string{keyVar, valueVar} {
+		if err := assignable(name, forLine); err != nil {
+			return nil, err
+		}
+	}
 
 	// Expect 'in' keyword
 	if parser.tokenIndex >= len(parser.tokens) ||

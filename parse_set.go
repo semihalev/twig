@@ -12,6 +12,9 @@ func (p *Parser) parseSet(parser *Parser) (Node, error) {
 		if parser.tokenIndex >= len(parser.tokens) || parser.tokens[parser.tokenIndex].Type != TOKEN_NAME {
 			return nil, fmt.Errorf("expected variable name after set at line %d", setLine)
 		}
+		if err := assignable(parser.tokens[parser.tokenIndex].Value, setLine); err != nil {
+			return nil, err
+		}
 		names = append(names, parser.tokens[parser.tokenIndex].Value)
 		parser.tokenIndex++
 		if !parser.isPunct(",") {
