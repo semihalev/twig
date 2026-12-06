@@ -1058,6 +1058,10 @@ func callObjectMethod(obj interface{}, name string, args []interface{}) (result 
 
 // evaluateBinaryOp evaluates a binary operation
 func (ctx *RenderContext) evaluateBinaryOp(operator string, left, right interface{}) (interface{}, error) {
+	if r, ok := intArithmetic(operator, left, right); ok {
+		return r, nil
+	}
+
 	switch operator {
 	case "+":
 		// Check if both values can be interpreted as numbers first for proper type handling
@@ -1102,13 +1106,13 @@ func (ctx *RenderContext) evaluateBinaryOp(operator string, left, right interfac
 		}
 
 	case "%":
-		// Modulo operator
+		// Modulo of the operands truncated to integers, as PHP's %
 		if lNum, lok := ctx.toNumber(left); lok {
 			if rNum, rok := ctx.toNumber(right); rok {
-				if rNum == 0 {
+				if int(rNum) == 0 {
 					return nil, errors.New("modulo by zero")
 				}
-				return math.Mod(lNum, rNum), nil
+				return int(lNum) % int(rNum), nil
 			}
 		}
 
@@ -1404,6 +1408,115 @@ func (ctx *RenderContext) equals(a, b interface{}) bool {
 
 	// Try string comparison
 	return ctx.ToString(a) == ctx.ToString(b)
+}
+
+// intArithmetic computes an arithmetic operator on two integers as PHP
+// does: the result is an int unless it overflows or a division is not
+// exact, then ok is false and the caller computes with floats
+func intArithmetic(operator string, left, right interface{}) (int, bool) {
+	switch operator {
+	case "+", "-", "*", "/", "%", "//", "**":
+	default:
+		return 0, false
+	}
+	a, ok := integerOperand(left)
+	if !ok {
+		return 0, false
+	}
+	b, ok := integerOperand(right)
+	if !ok {
+		return 0, false
+	}
+
+	switch operator {
+	case "+":
+		r := a + b
+		return r, (r > a) == (b > 0)
+	case "-":
+		r := a - b
+		return r, (r < a) == (b > 0)
+	case "*":
+		return mulInt(a, b)
+	case "**":
+		if b < 0 {
+			return 0, false
+		}
+		r := 1
+		for ; b > 0; b >>= 1 {
+			if b&1 == 1 {
+				if r, ok = mulInt(r, a); !ok {
+					return 0, false
+				}
+			}
+			if b > 1 {
+				if a, ok = mulInt(a, a); !ok {
+					return 0, false
+				}
+			}
+		}
+		return r, true
+	}
+
+	// Division by zero is reported by the float path
+	if b == 0 || (a == math.MinInt && b == -1) {
+		return 0, false
+	}
+	switch operator {
+	case "/":
+		return a / b, a%b == 0
+	case "%":
+		return a % b, true
+	}
+	// "//" rounds down, not toward zero
+	q := a / b
+	if a%b != 0 && (a < 0) != (b < 0) {
+		q--
+	}
+	return q, true
+}
+
+// mulInt multiplies two ints; ok is false when the product overflows
+func mulInt(a, b int) (int, bool) {
+	if a == 0 || b == 0 {
+		return 0, true
+	}
+	r := a * b
+	if r/b != a || (a == -1 && b == math.MinInt) || (b == -1 && a == math.MinInt) {
+		return 0, false
+	}
+	return r, true
+}
+
+// integerOperand returns an integer, null, a boolean or an integer string
+// as an int; ok is false for floats and anything else
+func integerOperand(val interface{}) (int, bool) {
+	switch v := val.(type) {
+	case int:
+		return v, true
+	case nil:
+		return 0, true
+	case bool:
+		if v {
+			return 1, true
+		}
+		return 0, true
+	case string:
+		i, err := strconv.Atoi(v)
+		return i, err == nil
+	case float64, float32:
+		return 0, false
+	}
+
+	rv := reflect.ValueOf(val)
+	switch rv.Kind() {
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		i := rv.Int()
+		return int(i), int64(int(i)) == i
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
+		u := rv.Uint()
+		return int(u), u <= math.MaxInt
+	}
+	return 0, false
 }
 
 // toNumber converts a value to a float64, returning ok=false if not possible

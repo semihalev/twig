@@ -286,3 +286,36 @@ func TestTagEndInsideBraces(t *testing.T) {
 		}
 	}
 }
+
+// Arithmetic on integers gives an int, as in PHP; it falls back to floats
+// on overflow and for a division that is not exact
+func TestIntegerArithmetic(t *testing.T) {
+	ctx := map[string]interface{}{"i64": int64(5), "u8": uint8(250), "big": uint64(1 << 63)}
+	for src, want := range map[string]string{
+		`{{ 9007199254740993 + 0 }}`:                    "9007199254740993",
+		`{{ 9007199254740993 - 2 * 1 }}`:                "9007199254740991",
+		`{{ 9223372036854775807 + 1 }}`:                 "9223372036854776000",
+		`{{ -9223372036854775807 - 2 }}`:                "-9223372036854776000",
+		`{{ 4611686018427387904 * 2 }}`:                 "9223372036854776000",
+		`{{ 2 ** 62 }} {{ 2 ** 64 }} {{ 2 ** -1 }}`:     "4611686018427387904 18446744073709552000 0.5",
+		`{{ (2 ** 3) is same as(8) ? 'y' : 'n' }}`:      "y",
+		`{{ (10 / 2) is same as(5) ? 'y' : 'n' }}`:      "y",
+		`{{ 7 / 2 }} {{ 1 / 3 > 0.33 ? 'y' : 'n' }}`:    "3.5 y",
+		`{{ 7.5 % 2 }} {{ -7 % 3 }} {{ 7 % -3 }}`:       "1 -1 1",
+		`{{ 7 // 2 }} {{ -7 // 2 }} {{ 7 // -2 }}`:      "3 -4 -4",
+		`{{ 3 * 1.5 }} {{ '3' + 4 }} {{ null + true }}`: "4.5 7 1",
+		`{{ i64 + 1 }} {{ u8 + 10 }} {{ big + 0 > 0 }}`: "6 260 1",
+		`{% for i in 1..4 %}{{ i % 2 }}{% endfor %}`:    "1010",
+	} {
+		if got := renderString(t, src, ctx); got != want {
+			t.Errorf("%s: got %q, want %q", src, got, want)
+		}
+	}
+	for _, src := range []string{`{{ 1 / 0 }}`, `{{ 1 % 0 }}`, `{{ 1 // 0 }}`, `{{ 1 % 0.5 }}`} {
+		engine := New()
+		engine.RegisterString("t", src)
+		if _, err := engine.Render("t", nil); err == nil {
+			t.Errorf("%s: want a division by zero error", src)
+		}
+	}
+}

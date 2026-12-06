@@ -35,6 +35,7 @@ Templates written for Twig now render the same output here:
 - A macro call used as a value (`[_self.m(1)]|join`, `_self.m(1) == '...'`, in a filter argument) is its output, marked safe; it printed a function pointer.
 - `null` is 0 in arithmetic and comparisons (`null + 1` was an error), so `reduce` works without an initial value. `null == 0`, `null == ''` and `null == []` are true, as in PHP 8.
 - `{% import _self as f %}` and `{% from _self import m %}` work, also before the macros' definitions (`template not found: ''`).
+- Arithmetic on integers gives an integer, as in PHP: `9007199254740993 + 0` no longer loses precision and `(10 / 2) is same as(5)`; a result that overflows, or a division that is not exact, is a float. `%` truncates its operands to integers (`7.5 % 2` is `1`, was `1.5`). Integer expressions no longer allocate (`i % 2` in a loop).
 - `}}` closing a hash inside `{{ }}` no longer ends the tag: `{{ {a: {b: 1}}|length }}` and `{{ include('x', {v: {w: 1}}) }}` parse.
 - In a child template, top-level `import`, `from`, `set` and `macro` tags run before the parent renders, so its blocks see them; `_self` and relative paths in its blocks are the child's, not the parent's.
 - `format` follows PHP's `sprintf`: `'%s-%s'|format(1, 2)` is `1-2` (printed `%!s(int=1)`), `%d` converts strings, booleans print as `1`/empty, positional (`%2$s`) and custom padding (`%'*5d`) directives work, too few arguments is an error.
