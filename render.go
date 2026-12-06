@@ -1440,14 +1440,24 @@ func (ctx *RenderContext) getAttribute(obj interface{}, attr string) (interface{
 // its parameter types. A trailing error result is returned as the error.
 func callMethod(method reflect.Value, args []interface{}) (interface{}, error) {
 	mt := method.Type()
-	if mt.IsVariadic() || mt.NumIn() != len(args) {
-		return nil, fmt.Errorf("method expects %d arguments, got %d", mt.NumIn(), len(args))
+	fixed := mt.NumIn()
+	if mt.IsVariadic() {
+		// The extra arguments go into the last parameter, as PHP's ...$s
+		fixed--
+		if len(args) < fixed {
+			return nil, fmt.Errorf("method expects at least %d arguments, got %d", fixed, len(args))
+		}
+	} else if fixed != len(args) {
+		return nil, fmt.Errorf("method expects %d arguments, got %d", fixed, len(args))
 	}
 
 	args = goArgs(args) // Go code gets a hash as a map
 	in := make([]reflect.Value, len(args))
 	for i, arg := range args {
-		want := mt.In(i)
+		want := mt.In(min(i, mt.NumIn()-1))
+		if i >= fixed {
+			want = want.Elem()
+		}
 		v := reflect.ValueOf(arg)
 		switch {
 		case !v.IsValid():

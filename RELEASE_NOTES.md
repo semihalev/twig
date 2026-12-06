@@ -51,6 +51,7 @@ Templates written for Twig now render the same output here:
 ## Bug Fixes
 
 - `SetStrictVars(true)` works, as Twig's `strict_variables` (it was ignored): an undefined variable, a missing attribute, key or method, and an attribute or method of null or of a scalar are errors (`variable "nope" does not exist`, `impossible to access an attribute ("a") on a null variable`, `key "x" for sequence/mapping with keys "a, b" does not exist`, ...). `is defined`, `??` and `default` on a variable or an attribute chain do not fail, nor does `?.`.
+- A variadic Go method can be called, as PHP's `...$s`: `obj.count` and `obj.count('a', 'b')` for `Count(s ...string)` pass the extra arguments (any variadic method was the error `method expects N arguments`).
 - `attribute(obj, name)` is `obj.name`, as in Twig: with strict variables a missing attribute is an error, and `attribute(nope, 'a') ?? 'd'` is `d` (it failed with `variable "nope" does not exist`).
 - A Go map whose key is not a string finds a key as PHP: `m.a` and `m.2` on a `map[interface{}]interface{}`, `m.1` and `m['1']` on a `map[int]string` (all were empty), and `is defined` sees them.
 - With strict variables, the key of an item or attribute is not lenient under `??`, `default` and `is defined`, as in Twig: `v[nope] ?? 'd'` and `v[nope] is defined` are errors (they were `d` and false).

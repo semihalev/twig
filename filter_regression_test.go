@@ -232,6 +232,10 @@ type attrTestObject struct{ Name string }
 
 func (o attrTestObject) Greet(greeting string) string { return greeting + " " + o.Name }
 
+func (o attrTestObject) Count(s ...string) int { return len(s) }
+
+func (o attrTestObject) Join(glue string, s ...string) string { return strings.Join(s, glue) }
+
 // format converts arguments as PHP's sprintf; attribute() reads attributes
 // and calls methods dynamically
 func TestFormatAndAttribute(t *testing.T) {
@@ -308,6 +312,15 @@ func TestFormatAndAttribute(t *testing.T) {
 	engine.RegisterString("t", `{{ obj.greet is defined ? 'y' : 'n' }}{{ obj.greet('hi') }}`)
 	if got, err := engine.Render("t", ctx); err != nil || got != "yhi Ali" {
 		t.Errorf("obj.greet: got %q, %v", got, err)
+	}
+	// A variadic method takes the extra arguments, as PHP's ...$s
+	engine.RegisterString("t", `{{ obj.count }}{{ obj.count('a', 'b') }}{{ obj.join(',') }}|{{ obj.join(',', 'a', 'b') }}`)
+	if got, err := engine.Render("t", ctx); err != nil || got != "02|a,b" {
+		t.Errorf("variadic: got %q, %v", got, err)
+	}
+	engine.RegisterString("t", `{{ obj.join }}`)
+	if _, err := engine.Render("t", ctx); err == nil || !strings.Contains(err.Error(), "method expects at least 1 arguments, got 0") {
+		t.Errorf("obj.join: want an argument count error, got %v", err)
 	}
 	// ...but not a macro imported under a core name, nor a filter or function Go code replaced
 	own := New()
