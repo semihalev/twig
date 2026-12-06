@@ -109,24 +109,14 @@ func (ctx *RenderContext) callTemplateFromString(args []interface{}) (interface{
 // Without a template, the block is the one the current template renders,
 // with the blocks of templates extending it.
 func (ctx *RenderContext) callBlockFunction(args []interface{}) (interface{}, error) {
-	name, content, template, inChain, ok, err := ctx.findBlock(args)
+	blockCtx := ctx.Clone()
+	defer blockCtx.Release()
+	name, content, template, inChain, ok, err := blockCtx.findBlock(args)
 	if err != nil {
 		return nil, err
 	}
 	if !ok {
 		return nil, fmt.Errorf("block %q is not defined", name)
-	}
-
-	blockCtx := ctx.Clone()
-	defer blockCtx.Release()
-	if len(args) > 1 && args[1] != nil {
-		// The block the template renders, with the blocks of the templates
-		// it extends: parent() and block() in it work as in the template
-		if err := blockCtx.registerBlockChain(template); err != nil {
-			return nil, err
-		}
-		def := blockCtx.blocks[name]
-		content, template, inChain = def.body, def.template, true
 	}
 	blockCtx.lastLoadedTemplate = template
 	blockCtx.currentBlock, blockCtx.blockLevel = "", 0
@@ -174,7 +164,9 @@ func (ctx *RenderContext) registerBlockChain(template *Template) error {
 
 // findBlock finds the block block(args...) renders: its name, body and
 // template, whether it is in the chain of this render (parent() in it
-// works), and whether it is defined
+// works), and whether it is defined. With a template, ctx's blocks become
+// those the template renders, with the blocks of the templates it extends:
+// parent() and block() in it work as in the template.
 func (ctx *RenderContext) findBlock(args []interface{}) (name string, content []Node, template *Template, inChain, ok bool, err error) {
 	if len(args) == 0 {
 		return "", nil, nil, false, false, errors.New("block function requires a block name")
@@ -196,7 +188,11 @@ func (ctx *RenderContext) findBlock(args []interface{}) (name string, content []
 		if err != nil {
 			return name, nil, nil, false, false, err
 		}
-		ok, inChain = false, false
+		if err := ctx.registerBlockChain(template); err != nil {
+			return name, nil, nil, false, false, err
+		}
+		def, ok := ctx.blocks[name]
+		return name, def.body, def.template, ok, ok, nil
 	}
 	if !ok && template != nil {
 		if root, isRoot := template.nodes.(*RootNode); isRoot {
@@ -212,6 +208,11 @@ func (ctx *RenderContext) blockDefined(call *FunctionNode) (bool, error) {
 	args, err := ctx.evaluateArgs(call.args, false)
 	if err != nil {
 		return false, err
+	}
+	if len(args) > 1 && args[1] != nil {
+		// findBlock sets the blocks of the context it looks in
+		ctx = ctx.Clone()
+		defer ctx.Release()
 	}
 	_, _, _, _, ok, err := ctx.findBlock(args)
 	if errors.Is(err, ErrTemplateNotFound) {

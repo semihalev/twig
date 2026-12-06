@@ -28,6 +28,11 @@ func TestInheritanceFixtures(t *testing.T) {
 			"included.twig": "{% extends \"base.twig\" %}{% block content %}Included{% endblock %}",
 			"base.twig":     "{% block content %}Default{% endblock %}/{% block footer %}Default Footer{% endblock %}",
 		}, "Included/Default Footer/Footer"},
+		{"block(name, template) with a block the template inherits", map[string]string{
+			"index.twig": "[{{ block('x', 't.twig') }}][{{ block('x', 't.twig') is defined ? 1 : 0 }}][{{ block('y', 't.twig') is defined ? 1 : 0 }}]",
+			"t.twig":     "{% extends 'b.twig' %}",
+			"b.twig":     "{% block x %}B{{ block('z') }}{% endblock %}{% block z %}Z{% endblock %}",
+		}, "[BZ][1][0]"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
