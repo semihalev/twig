@@ -819,7 +819,7 @@ func (ctx *RenderContext) EvaluateExpression(node Node) (interface{}, error) {
 			if err != nil {
 				return nil, err
 			}
-			result.Set(ctx.ToString(keyVal), val)
+			result.Set(ctx.hashKey(keyVal), val)
 		}
 		return result, nil
 
