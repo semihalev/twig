@@ -92,9 +92,15 @@ var tokenizerPool = sync.Pool{
 	},
 }
 
+var crlfReplacer = strings.NewReplacer("\r\n", "\n", "\r", "\n")
+
 // GetTokenizer gets a tokenizer from the pool
 func GetTokenizer(source string, capacityHint int) *ZeroAllocTokenizer {
 	tokenizer := tokenizerPool.Get().(*ZeroAllocTokenizer)
+	if strings.IndexByte(source, '\r') >= 0 {
+		// Twig's text and strings read \r\n and \r as \n
+		source = crlfReplacer.Replace(source)
+	}
 	tokenizer.source = source
 	tokenizer.position = 0
 	tokenizer.line = 1

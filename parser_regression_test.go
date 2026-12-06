@@ -586,17 +586,20 @@ func TestLineWhitespaceTrim(t *testing.T) {
 // trims whitespace as the other tags do, as in Twig
 func TestNewlineAfterTag(t *testing.T) {
 	for src, want := range map[string]string{
-		"{% if 1 %}\nx\n{% endif %}\ny":                  "x\ny",
-		"{% if 1 %}\n\nx{% endif %}":                     "\nx",
-		"{# c #}\nq":                                     "q",
-		"{{ 1 }}\nz":                                     "1\nz",
-		"{% set a = 1 %}\r\nz":                           "z",
-		"{% if 1 %}\r\nx\r\n{% endif %}\r\ny":            "x\r\ny",
-		"{# c #}\rq":                                     "q",
-		"a {#- c -#} \n b":                               "ab",
-		"a {#- c #}\n b":                                 "a b",
-		"{% if 1 ~%}  \n  x{% endif %}":                  "\n  x",
-		"{# c ~#} \nq":                                   "\nq",
+		"{% if 1 %}\nx\n{% endif %}\ny":       "x\ny",
+		"{% if 1 %}\n\nx{% endif %}":          "\nx",
+		"{# c #}\nq":                          "q",
+		"{{ 1 }}\nz":                          "1\nz",
+		"{% set a = 1 %}\r\nz":                "z",
+		"{% if 1 %}\r\nx\r\n{% endif %}\r\ny": "x\ny",
+		// Text, verbatim and strings read \r\n and \r as \n, as Twig's lexer
+		"a\rb{{ 'x\r\ny' }}{% verbatim %}\r\nv\r{% endverbatim %}": "a\nbx\ny\nv\n",
+		"{{ \"p\r\nq#{1}\r\" }}{{ 'a\\rb'|length }}":               "p\nq1\n3",
+		"{# c #}\rq":                    "q",
+		"a {#- c -#} \n b":              "ab",
+		"a {#- c #}\n b":                "a b",
+		"{% if 1 ~%}  \n  x{% endif %}": "\n  x",
+		"{# c ~#} \nq":                  "\nq",
 		"{% verbatim ~%} \n{{ x }}{% endverbatim %}":     "\n{{ x }}",
 		"{% verbatim %}\n{{ x }}\n{% endverbatim %}\ny":  "\n{{ x }}\n\ny", // Twig's lexer keeps both newlines
 		"{% verbatim %}\nx\n {%- endverbatim -%}\n y":    "\nxy",
