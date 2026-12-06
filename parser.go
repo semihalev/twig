@@ -95,6 +95,7 @@ func init() {
 		"apply":      (*Parser).parseApply,
 		"with":       (*Parser).parseWith,
 		"autoescape": (*Parser).parseAutoescape,
+		"embed":      (*Parser).parseEmbed,
 	}
 }
 
@@ -103,7 +104,8 @@ func init() {
 func isEndTagName(name string) bool {
 	switch name {
 	case "endif", "endfor", "endblock", "endmacro", "else", "elseif",
-		"endspaceless", "endapply", "endverbatim", "endset", "endwith", "endautoescape":
+		"endspaceless", "endapply", "endverbatim", "endset", "endwith", "endautoescape",
+		"endembed":
 		return true
 	}
 	return false

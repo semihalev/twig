@@ -117,6 +117,7 @@ const (
 	NodeSandbox
 	NodeWith
 	NodeAutoescape
+	NodeEmbed
 )
 
 // RootNode represents the root of a template
