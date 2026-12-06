@@ -819,7 +819,13 @@ func (ctx *RenderContext) EvaluateExpression(node Node) (interface{}, error) {
 			if err != nil {
 				return nil, err
 			}
-			result.Set(ctx.hashKey(keyVal), val)
+			// A literal key is PHP's array key ((false) is 0, (2.5) is 2),
+			// any other is cast to a string, as Twig's ArrayExpression
+			if _, ok := item.key.(*LiteralNode); ok {
+				result.Set(ctx.hashKey(keyVal), val)
+			} else {
+				result.Set(ctx.ToString(keyVal), val)
+			}
 		}
 		return result, nil
 

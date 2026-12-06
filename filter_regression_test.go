@@ -115,6 +115,8 @@ func TestFilterRegressions(t *testing.T) {
 		// A hash key from a bool or a float is PHP's: true is 1, 1.9 is 1, null is ''
 		{`{% set h = {1: 'x', 0: 'z', '': 'e'} %}{{ h[true] }}{{ h[false] }}{{ h[1.9] }}{{ h[-0.5] }}{{ h[null] }}{{ h[0.5] is defined ? 1 : 0 }}{{ h['01'] ?? 'n' }}{{ h['1.0'] ?? 'n' }}`, "xzxze1nn"},
 		{`{{ {(true): 'a', (false): 'b', (2.5): 'c', (null): 'n', ('01'): 'z'}|json_encode|raw }}`, `{"1":"a","0":"b","2":"c","":"n","01":"z"}`},
+		// ...but a computed key is cast to a string, as Twig
+		{`{% set f = false %}{% set k = 3.7 %}{{ {(f): 1, (k): 2, (-1.5): 3, (false): 4, (2.5): 5, (1 + 1.5): 6}|json_encode|raw }}`, `{"":1,"3.7":2,"-1.5":3,"0":4,"2":5,"2.5":6}`},
 		// json_encode writes a hash keyed 0, 1, 2... as a list, as PHP
 		{`{{ {0: 'a', 1: {0: 2.0}}|json_encode|raw }}|{{ {1: 'a', 0: 'b'}|json_encode|raw }}|{{ [3, 1, 2]|slice(1, 2, true)|json_encode|raw }}`, `["a",[2]]|{"1":"a","0":"b"}|{"1":1,"2":2}`},
 		// A float's negative zero is -0, as PHP; round returns a float
