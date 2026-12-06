@@ -142,7 +142,10 @@ func (e *Engine) Render(name string, context map[string]interface{}) (string, er
 
 // RenderTo renders a template to a writer
 func (e *Engine) RenderTo(w io.Writer, name string, context map[string]interface{}) error {
-	LogInfo("Rendering template: %s", name)
+	// Checked here: passing name to LogInfo would allocate on every render
+	if debugger.level >= DebugInfo {
+		LogInfo("Rendering template: %s", name)
+	}
 
 	template, err := e.Load(name)
 	if err != nil {
@@ -569,7 +572,9 @@ func (t *Template) RenderTo(w io.Writer, context map[string]interface{}) error {
 	ctx.lastLoadedTemplate = t
 
 	// Debug logging only when enabled
-	LogDebug("Rendering template '%s'", t.name)
+	if debugger.enabled {
+		LogDebug("Rendering template '%s'", t.name)
+	}
 
 	// Ensure the context is returned to the pool
 	defer ctx.Release()
