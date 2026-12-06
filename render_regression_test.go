@@ -53,6 +53,7 @@ func TestRenderGoValues(t *testing.T) {
 		{"int map with null key", "{{ intMap[1] }}|{{ intMap[missing] }}", "one|"},
 		{"in over many maps", "{{ 5 in maps ? 'y' : 'n' }}", "n"},
 		{"in looks at a Go map's values", "{{ 2 in goMap ? 'y' : 'n' }}{{ 'a' in goMap ? 'y' : 'n' }}{{ 'value' in strMap ? 'y' : 'n' }}{{ 'key' in strMap ? 'y' : 'n' }}", "ynyn"},
+		{"defined item of a sequence by attribute", "{% set items = ['a', 'b'] %}{{ items.3 is defined ? 'y' : 'n' }}{{ items.1 is defined ? 'y' : 'n' }}{{ ['a'].1 is defined ? 'y' : 'n' }}", "nyn"},
 		{"falsy values", "{{ float0 ? 'T' : 'F' }}{{ int8zero ? 'T' : 'F' }}{{ zeroStr ? 'T' : 'F' }}", "FFF"},
 		{"hash loop in written order", "{% for k, v in {'b': 2, 'a': 1, 'c': 3} %}{{ k }}{{ v }}{% endfor %}", "b2a1c3"},
 		{"Go map loop in key order", "{% for k, v in goMap %}{{ k }}{{ v }}{% endfor %}", "a1b2c3"},

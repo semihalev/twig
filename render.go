@@ -849,6 +849,10 @@ func (ctx *RenderContext) EvaluateExpression(node Node) (interface{}, error) {
 					_, exists := h.Get(attrName)
 					return exists, nil
 				}
+				// A sequence has the item, as Twig: items.3 of two items is not
+				if k := reflect.ValueOf(obj).Kind(); k == reflect.Slice || k == reflect.Array {
+					return ctx.itemExists(obj, attrName), nil
+				}
 
 				// For other types, try to get the attribute but catch the error
 				_, err = ctx.getAttribute(obj, attrName)
