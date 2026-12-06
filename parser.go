@@ -96,6 +96,7 @@ func init() {
 		"with":       (*Parser).parseWith,
 		"autoescape": (*Parser).parseAutoescape,
 		"embed":      (*Parser).parseEmbed,
+		"guard":      (*Parser).parseGuard,
 		// Tags with no effect here: output is not buffered per tag,
 		// deprecations are not reported, types are for static analysis
 		"flush":      (*Parser).parseIgnored,
@@ -110,7 +111,7 @@ func isEndTagName(name string) bool {
 	switch name {
 	case "endif", "endfor", "endblock", "endmacro", "else", "elseif",
 		"endspaceless", "endapply", "endverbatim", "endset", "endwith", "endautoescape",
-		"endembed":
+		"endembed", "endguard":
 		return true
 	}
 	return false

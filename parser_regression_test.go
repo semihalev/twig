@@ -217,6 +217,49 @@ func TestParserErrors(t *testing.T) {
 	}
 }
 
+// guard renders its body when the function, filter or test exists, and its
+// else body when not; the body may call what does not exist
+func TestGuardTag(t *testing.T) {
+	for src, want := range map[string]string{
+		`{% guard function range %}y{% endguard %}`:                                                "y",
+		`{% guard function nope %}{{ nope() }}{% endguard %}.`:                                     ".",
+		`{% guard function nope %}{{ nope() }}{% else %}n{% endguard %}`:                           "n",
+		`{% guard filter upper %}{{ 'a'|upper }}{% else %}n{% endguard %}`:                         "A",
+		`{% guard filter nope %}{{ 'a'|nope }}{% else %}n{% endguard %}`:                           "n",
+		`{% guard test odd %}{{ 1 is odd }}{% endguard %}`:                                         "1",
+		`{% guard test nope %}y{% else %}n{% endguard %}`:                                          "n",
+		`{% guard function block %}y{% endguard %}`:                                                "y",
+		`{% for i in 1..2 %}{% guard function nope %}y{% else %}{{ i }}{% endguard %}{% endfor %}`: "12",
+	} {
+		if got := renderString(t, src, nil); got != want {
+			t.Errorf("%s: got %q, want %q", src, got, want)
+		}
+	}
+
+	engine := New()
+	engine.AddFilter("shout", func(v interface{}, args ...interface{}) (interface{}, error) {
+		return "!", nil
+	})
+	engine.RegisterString("custom", `{% guard filter shout %}{{ 'a'|shout }}{% endguard %}`)
+	if got, err := engine.Render("custom", nil); got != "!" || err != nil {
+		t.Errorf("custom filter: got %q, %v", got, err)
+	}
+
+	for src, want := range map[string]string{
+		`{% guard macro m %}{% endguard %}`:      "guard type must be function, filter or test",
+		`{% guard function %}{% endguard %}`:     "expected a type and a name",
+		`{% guard function f %}y`:                "unclosed tag",
+		`{% guard function f %}{% endif %}`:      "expected else or endguard",
+		`{% guard function f x %}{% endguard %}`: "expected block end after guard",
+	} {
+		p := &Parser{}
+		_, err := p.Parse(src)
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: got error %v, want %q", src, err, want)
+		}
+	}
+}
+
 func TestConcurrentParse(t *testing.T) {
 	tpl := `{% if a %}{{ a ~ "x" }}{% endif %}{% for i in [1,2,3] %}{{ i }}{% endfor %}`
 	var wg sync.WaitGroup

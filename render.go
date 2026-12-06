@@ -372,6 +372,9 @@ func (ctx *RenderContext) EvaluateExpression(node Node) (interface{}, error) {
 	case *LiteralNode:
 		return n.value, nil
 
+	case *GuardNode:
+		return n.exists(ctx), nil
+
 	case *ArrowNode:
 		return n.callable(ctx), nil
 
