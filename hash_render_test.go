@@ -62,6 +62,8 @@ func TestOrderedHash(t *testing.T) {
 		`{{ gofn({a: 1}) }}{{ {a: 1} is gomap ? 'y' : 'n' }}`: "a:inty",
 		`{{ obj.count({a: 1, b: 2}) }}`:                       "2",
 		`{{ [{a: 1}]|go({}) }}`:                               "[]interface {}|",
+		// dump prints a hash in its order
+		`{{ dump({b: 2, a: {c: 'x'}}) }}|{{ dump([{}]) }}`: `twig.Hash{"b":2, "a":twig.Hash{"c":"x"}}|[]interface {}{twig.Hash{}}`,
 	}
 	for src, want := range cases {
 		if err := engine.RegisterString("t", src); err != nil {

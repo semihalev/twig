@@ -3,6 +3,7 @@ package twig
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 )
 
 // Hash is a Twig hash: its keys keep the order they were first set in, as
@@ -108,6 +109,21 @@ func (h *Hash) Map() map[string]interface{} {
 		return true
 	})
 	return m
+}
+
+// GoString prints the hash for %#v, as dump does, with its keys in order
+func (h *Hash) GoString() string {
+	var buf bytes.Buffer
+	buf.WriteString("twig.Hash{")
+	h.Each(func(k string, v interface{}) bool {
+		if buf.Len() > len("twig.Hash{") {
+			buf.WriteString(", ")
+		}
+		fmt.Fprintf(&buf, "%q:%#v", k, v)
+		return true
+	})
+	buf.WriteByte('}')
+	return buf.String()
 }
 
 // MarshalJSON encodes the hash as a JSON object with its keys in order. It
