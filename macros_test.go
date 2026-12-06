@@ -581,7 +581,9 @@ func TestChildImportsRunOnce(t *testing.T) {
 	imports := `{% import "forms" as f %}{% from "forms" import input %}`
 	without := allocs("", 8) - allocs("", 2)
 	with := allocs(imports, 8) - allocs(imports, 2)
-	if with > without {
+	// A margin for the race detector, which empties sync.Pool at random:
+	// importing again per block cost 7 allocations a block
+	if with > without+3 {
 		t.Errorf("6 more blocks cost %v allocations with imports, %v without", with, without)
 	}
 }

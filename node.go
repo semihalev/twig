@@ -1101,10 +1101,6 @@ func (n *ImportNode) Render(w io.Writer, ctx *RenderContext) error {
 	return nil
 }
 
-// maxExtendsDepth bounds the templates searched for a macro, so a template
-// extending itself ends
-const maxExtendsDepth = 16
-
 // selfMacro returns the macro name of the template being rendered (in a
 // macro, the one defining it), or of a template it extends, as Twig
 func (ctx *RenderContext) selfMacro(name string) (Node, bool) {
