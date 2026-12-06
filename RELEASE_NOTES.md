@@ -22,7 +22,7 @@ Templates written for Twig now render the same output here:
 - `date` formats with PHP `date()` codes correctly (`D, d M Y` printed garbage); supports `S`, `N`, `t`, `L`, `U`, escaped characters and more.
 - `trim` side argument, `join` last delimiter, `split('', n)`, `slice` without a length, numeric `sort`, `replace({...})`, `range(3, 1)` and `range('a', 'e')`, `max([...])`/`min([...])`, `merge` of different element types (panicked), and `escape` strategies `url`, `js`, `css`, `html_attr`.
 - `length`, `first`, `last`, `slice` and `reverse` count characters, not bytes.
-- `format` follows PHP's `sprintf`: `'%s-%s'|format(1, 2)` is `1-2` (printed `%!s(int=1)`), `%d` converts strings, too few arguments is an error.
+- `format` follows PHP's `sprintf`: `'%s-%s'|format(1, 2)` is `1-2` (printed `%!s(int=1)`), `%d` converts strings, booleans print as `1`/empty, positional (`%2$s`) and custom padding (`%'*5d`) directives work, too few arguments is an error.
 
 ## New Features
 

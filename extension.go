@@ -2521,14 +2521,46 @@ func phpSprintf(format string, args []interface{}) (string, error) {
 			continue
 		}
 
-		// %[flags][width][.precision]verb
+		// %[argnum$][flags]['padchar][width][.precision]verb
 		j := i + 1
-		for j < len(format) && strings.IndexByte("-+ 0", format[j]) >= 0 {
+		argNum := -1
+		k := j
+		for k < len(format) && format[k] >= '0' && format[k] <= '9' {
+			k++
+		}
+		if k > j && k < len(format) && format[k] == '$' {
+			argNum, _ = strconv.Atoi(format[j:k])
+			argNum--
+			j = k + 1
+		}
+		var spec strings.Builder
+		spec.WriteByte('%')
+		var pad byte
+		leftAlign := false
+		for j < len(format) {
+			if format[j] == '\'' && j+1 < len(format) {
+				pad = format[j+1]
+				j += 2
+				continue
+			}
+			if strings.IndexByte("-+ 0", format[j]) < 0 {
+				break
+			}
+			if format[j] == '-' {
+				leftAlign = true
+			}
+			spec.WriteByte(format[j])
 			j++
 		}
+		widthStart := j
 		for j < len(format) && format[j] >= '0' && format[j] <= '9' {
 			j++
 		}
+		width, _ := strconv.Atoi(format[widthStart:j])
+		if pad == 0 {
+			spec.WriteString(format[widthStart:j])
+		}
+		precStart := j
 		if j < len(format) && format[j] == '.' {
 			j++
 			for j < len(format) && format[j] >= '0' && format[j] <= '9' {
@@ -2538,33 +2570,55 @@ func phpSprintf(format string, args []interface{}) (string, error) {
 		if j >= len(format) {
 			return "", fmt.Errorf("format: incomplete directive %q", format[i:])
 		}
-		spec, verb := format[i:j], format[j]
+		spec.WriteString(format[precStart:j])
+		verb := format[j]
 		i = j
 
-		if next >= len(args) {
+		if argNum < 0 {
+			argNum = next
+			next++
+		}
+		if argNum >= len(args) {
 			return "", fmt.Errorf("format: too few arguments for %q", format)
 		}
-		arg := args[next]
-		next++
+		arg := args[argNum]
 
+		var s string
 		switch verb {
 		case 's':
-			fmt.Fprintf(&b, spec+"s", toString(arg))
+			if v, ok := arg.(bool); ok {
+				arg = ""
+				if v {
+					arg = "1"
+				}
+			}
+			s = fmt.Sprintf(spec.String()+"s", toString(arg))
 		case 'd', 'u', 'b', 'o', 'x', 'X', 'c':
 			f, _ := toFloat64(arg)
 			if verb == 'u' {
 				verb = 'd'
 			}
-			fmt.Fprintf(&b, spec+string(verb), int64(f))
+			s = fmt.Sprintf(spec.String()+string(verb), int64(f))
 		case 'f', 'F', 'e', 'E', 'g', 'G':
 			f, _ := toFloat64(arg)
 			if verb == 'F' {
 				verb = 'f'
 			}
-			fmt.Fprintf(&b, spec+string(verb), f)
+			s = fmt.Sprintf(spec.String()+string(verb), f)
 		default:
 			return "", fmt.Errorf("format: unknown directive %%%c", verb)
 		}
+
+		// A custom padding character pads up to the width here
+		if n := width - utf8.RuneCountInString(s); pad != 0 && n > 0 {
+			padding := strings.Repeat(string(pad), n)
+			if leftAlign {
+				s += padding
+			} else {
+				s = padding + s
+			}
+		}
+		b.WriteString(s)
 	}
 
 	return b.String(), nil
