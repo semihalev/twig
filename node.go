@@ -386,7 +386,12 @@ func (n *ForNode) renderForLoop(w io.Writer, ctx *RenderContext, seq interface{}
 			break
 		}
 		for i, e := range hash.entries {
-			if err := iterate(i, e.key, e.value); err != nil {
+			// A key in an interface{} allocates: only when the loop takes it
+			var key interface{}
+			if n.keyVar != "" {
+				key = e.key
+			}
+			if err := iterate(i, key, e.value); err != nil {
 				return err
 			}
 		}

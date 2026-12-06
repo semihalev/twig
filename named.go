@@ -128,6 +128,7 @@ var filterParams = map[string][]param{
 	"slice":         {{"start", required{}}, {"length", nil}},
 	"batch":         {{"size", required{}}, {"fill", nil}, {"preserve_keys", true}},
 	"column":        {{"name", required{}}, {"index", nil}},
+	"reverse":       {{"preserve_keys", false}},
 	"sort":          {{"arrow", required{}}},
 	"map":           {{"arrow", required{}}},
 	"filter":        {{"arrow", required{}}},

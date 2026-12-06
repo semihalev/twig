@@ -2234,34 +2234,30 @@ func (e *CoreExtension) filterReverse(value interface{}, args ...interface{}) (i
 			runes[i], runes[j] = runes[j], runes[i]
 		}
 		return string(runes), nil
-	case []interface{}:
-		// Reverse slice
-		result := make([]interface{}, len(v))
-		for i, j := 0, len(v)-1; j >= 0; i, j = i+1, j-1 {
-			result[i] = v[j]
-		}
-		return result, nil
 	}
 
-	// Try reflection for other types
-	rv := reflect.ValueOf(value)
-	switch rv.Kind() {
-	case reflect.String:
-		s := rv.String()
-		runes := []rune(s)
-		for i, j := 0, len(runes)-1; i < j; i, j = i+1, j-1 {
-			runes[i], runes[j] = runes[j], runes[i]
+	// A sequence or mapping, as PHP's array_reverse: string keys stay, and
+	// integer keys are numbered again unless preserve_keys
+	if keys, values, err := entries(value); err == nil {
+		preserveKeys := len(args) > 0 && toBool(args[0])
+		reversedValues := make([]interface{}, len(values))
+		for i := range values {
+			reversedValues[i] = values[len(values)-1-i]
 		}
-		return string(runes), nil
-	case reflect.Array, reflect.Slice:
-		// Create a new slice with the same type
-		resultSlice := reflect.MakeSlice(rv.Type(), rv.Len(), rv.Len())
-		for i, j := 0, rv.Len()-1; j >= 0; i, j = i+1, j-1 {
-			resultSlice.Index(i).Set(rv.Index(j))
+		if keys == nil && !preserveKeys {
+			return reversedValues, nil
 		}
-		return resultSlice.Interface(), nil
-	case reflect.Map:
-		return nil, fmt.Errorf("cannot reverse %T", value)
+		reversedKeys := make([]string, len(values))
+		next := 0
+		for i := range values {
+			k := entryKey(keys, len(values)-1-i)
+			if _, isInt := seqIndex(k); isInt && !preserveKeys {
+				k = strconv.Itoa(next)
+				next++
+			}
+			reversedKeys[i] = k
+		}
+		return phpArray(reversedKeys, reversedValues), nil
 	}
 
 	// Anything else is reversed as its string, as Twig: 123|reverse is 321
@@ -2476,47 +2472,33 @@ func (e *CoreExtension) filterBatch(value interface{}, args ...interface{}) (int
 	}
 	preserveKeys := len(args) < 3 || toBool(args[2])
 
-	var rows []interface{}
-	var row []interface{}
-	var hashRow map[string]interface{}
-	mapping, err := eachItem(value, func(key, val interface{}) (bool, error) {
-		if _, ok := key.(int); !ok && preserveKeys {
-			if hashRow == nil {
-				hashRow = make(map[string]interface{}, n)
-			}
-			hashRow[toString(key)] = val
-			if len(hashRow) == n {
-				rows = append(rows, hashRow)
-				hashRow = nil
-			}
-			return true, nil
-		}
-		row = append(row, val)
-		if len(row) == n {
-			rows = append(rows, row)
-			row = nil
-		}
-		return true, nil
-	})
+	// As PHP's array_chunk: the rows keep the items' keys unless
+	// preserve_keys is false, so the second row of [1, 2, 3]|batch(2) is
+	// {2: 3}; the fill goes under the next integer keys
+	keys, values, err := entries(value)
 	if err != nil {
 		return nil, err
 	}
-	if mapping && preserveKeys {
-		if hashRow != nil {
-			// PHP appends the fill under the next integer keys
-			for i := 0; fill != nil && len(hashRow) < n; i++ {
-				hashRow[strconv.Itoa(i)] = fill
+	rows := []interface{}{}
+	for start := 0; start < len(values); start += n {
+		end := min(start+n, len(values))
+		rowKeys := make([]string, 0, n)
+		rowValues := make([]interface{}, 0, n)
+		for i := start; i < end; i++ {
+			k := entryKey(keys, i)
+			if !preserveKeys {
+				k = strconv.Itoa(i - start)
 			}
-			rows = append(rows, hashRow)
+			rowKeys = append(rowKeys, k)
+			rowValues = append(rowValues, values[i])
 		}
-	} else if row != nil {
-		for fill != nil && len(row) < n {
-			row = append(row, fill)
+		if end == len(values) && fill != nil {
+			for next := nextIndex(rowKeys); len(rowValues) < n; next++ {
+				rowKeys = append(rowKeys, strconv.Itoa(next))
+				rowValues = append(rowValues, fill)
+			}
 		}
-		rows = append(rows, row)
-	}
-	if rows == nil {
-		rows = []interface{}{}
+		rows = append(rows, phpArray(rowKeys, rowValues))
 	}
 	return rows, nil
 }
@@ -2542,50 +2524,61 @@ func (e *CoreExtension) filterColumn(value interface{}, args ...interface{}) (in
 		index = args[1]
 	}
 
-	var list []interface{}
-	var hash map[string]interface{}
+	// As PHP's array_column: keyed by index, in order; an item without an
+	// index goes under the next integer key
+	list := []interface{}{}
+	var hash *Hash
 	if index != nil {
-		hash = make(map[string]interface{})
-	} else {
-		list = []interface{}{}
+		hash = NewHash(0)
 	}
+	next := 0
 	if _, err := eachItem(value, func(_, item interface{}) (bool, error) {
 		v, ok := column(item, args[0])
 		if !ok {
 			return true, nil
 		}
-		if hash == nil {
+		if index == nil {
 			list = append(list, v)
-		} else if key, ok := column(item, index); ok {
-			hash[toString(key)] = v
-		} else {
-			hash[strconv.Itoa(len(hash))] = v
+			return true, nil
 		}
+		k := strconv.Itoa(next)
+		if key, ok := column(item, index); ok {
+			k = itemKey(key)
+		}
+		if n, isInt := seqIndex(k); isInt && n >= next {
+			next = n + 1
+		}
+		hash.Set(k, v)
 		return true, nil
 	}); err != nil {
 		return nil, err
 	}
-	if hash != nil {
-		return hash, nil
+	if index != nil {
+		return listOrHash(hash), nil
 	}
 	return list, nil
 }
 
 func (e *CoreExtension) filterMerge(value interface{}, args ...interface{}) (interface{}, error) {
-	// Merging typed values through reflection panicked when the element
-	// types differed ([]string|merge([1])), so merge into generic values
-	if h, ok := value.(*Hash); ok {
-		value = h.Map() // TODO(ordered hash part 2): keep the order
+	if !mergeable(value) {
+		return nil, fmt.Errorf(`the merge filter only works with sequences or mappings, got "%T" for argument 1`, value)
 	}
-	switch reflect.ValueOf(value).Kind() {
-	case reflect.Slice, reflect.Array, reflect.Map:
-		if len(args) == 0 {
-			return value, nil
-		}
-		return e.functionMerge(append([]interface{}{value}, args...)...)
+	if len(args) == 0 {
+		return value, nil
 	}
+	return e.functionMerge(append([]interface{}{value}, args...)...)
+}
 
-	return nil, fmt.Errorf(`the merge filter only works with sequences or mappings, got "%T" for argument 1`, value)
+// mergeable reports whether merge takes v: a sequence or a mapping
+func mergeable(v interface{}) bool {
+	if _, ok := v.(*Hash); ok {
+		return true
+	}
+	switch reflect.ValueOf(v).Kind() {
+	case reflect.Slice, reflect.Array, reflect.Map:
+		return true
+	}
+	return false
 }
 
 func (e *CoreExtension) filterReplace(value interface{}, args ...interface{}) (interface{}, error) {
@@ -2661,83 +2654,47 @@ func (e *CoreExtension) filterSort(value interface{}, args ...interface{}) (inte
 	if value == nil {
 		return nil, nil
 	}
+	var fn func(...interface{}) (interface{}, error)
 	if len(args) > 0 {
-		return sortWithArrow(value, args)
+		var err error
+		if fn, err = arrowArg("sort", args); err != nil {
+			return nil, err
+		}
+	}
+	keys, values, err := entries(value)
+	if err != nil {
+		return nil, fmt.Errorf("cannot sort %T", value)
 	}
 
-	// Special handling for string slices - convert to []interface{} for consistent handling in for loops
-	switch v := value.(type) {
-	case []string:
-		result := make([]string, len(v))
-		copy(result, v)
-		sort.SliceStable(result, func(i, j int) bool {
-			return phpCompare(result[i], result[j]) < 0
-		})
-
-		// Convert to []interface{} for consistent type handling in for loops
-		interfaceSlice := make([]interface{}, len(result))
-		for i, val := range result {
-			interfaceSlice[i] = val
-		}
-		return interfaceSlice, nil
-	case []int:
-		result := make([]int, len(v))
-		copy(result, v)
-		sort.Ints(result)
-
-		// Convert to []interface{} for consistent type handling in for loops
-		interfaceSlice := make([]interface{}, len(result))
-		for i, val := range result {
-			interfaceSlice[i] = val
-		}
-		return interfaceSlice, nil
-	case []float64:
-		result := make([]float64, len(v))
-		copy(result, v)
-		sort.Float64s(result)
-
-		// Convert to []interface{} for consistent type handling in for loops
-		interfaceSlice := make([]interface{}, len(result))
-		for i, val := range result {
-			interfaceSlice[i] = val
-		}
-		return interfaceSlice, nil
-	case []interface{}:
-		// Try to determine the type of elements
-		if len(v) == 0 {
-			return v, nil
-		}
-
-		// Items compare as PHP 8's sort does: numbers and numeric strings
-		// as numbers, so [3, '10', 2] sorts as [2, 3, '10']
-		result := make([]interface{}, len(v))
-		copy(result, v)
-		sort.SliceStable(result, func(i, j int) bool {
-			return phpCompare(result[i], result[j]) < 0
-		})
-		return result, nil
+	// As Twig's sort (PHP's asort, or uasort with an arrow function): the
+	// items keep their keys, and compare as PHP 8 does, so [3, '10', 2] is
+	// [2, 3, '10'] and {b: 2, a: 1} is {a: 1, b: 2}
+	order := make([]int, len(values))
+	for i := range order {
+		order[i] = i
 	}
-
-	// Try reflection for other types
-	rv := reflect.ValueOf(value)
-	if rv.Kind() == reflect.Slice || rv.Kind() == reflect.Array {
-		result := reflect.MakeSlice(rv.Type(), rv.Len(), rv.Len())
-		for i := 0; i < rv.Len(); i++ {
-			result.Index(i).Set(rv.Index(i))
-		}
-
-		// Use sort.SliceStable for a stable sort
-		sort.SliceStable(result.Interface(), func(i, j int) bool {
-			a := result.Index(i).Interface()
-			b := result.Index(j).Interface()
-
+	sort.SliceStable(order, func(i, j int) bool {
+		a, b := values[order[i]], values[order[j]]
+		if fn == nil {
 			return phpCompare(a, b) < 0
-		})
-
-		return result.Interface(), nil
+		}
+		if err != nil {
+			return false
+		}
+		var cmp interface{}
+		cmp, err = fn(a, b)
+		n, _ := toFloat64(cmp)
+		return n < 0
+	})
+	if err != nil {
+		return nil, err
 	}
-
-	return nil, fmt.Errorf("cannot sort %T", value)
+	sortedKeys := make([]string, len(order))
+	sortedValues := make([]interface{}, len(order))
+	for i, o := range order {
+		sortedKeys[i], sortedValues[i] = entryKey(keys, o), values[o]
+	}
+	return phpArray(sortedKeys, sortedValues), nil
 }
 
 func (e *CoreExtension) filterNumberFormat(value interface{}, args ...interface{}) (interface{}, error) {
@@ -3027,89 +2984,49 @@ func (e *CoreExtension) functionMerge(args ...interface{}) (interface{}, error) 
 		return nil, errors.New("merge function requires at least two arguments to merge")
 	}
 	for i, arg := range args {
-		if h, ok := arg.(*Hash); ok {
-			args[i] = h.Map() // TODO(ordered hash part 2): keep the order
-		}
-	}
-	for i, arg := range args[1:] {
-		switch reflect.ValueOf(arg).Kind() {
-		case reflect.Slice, reflect.Array, reflect.Map:
-		default:
-			return nil, fmt.Errorf(`the merge filter only works with sequences or mappings, got "%T" for argument %d`, arg, i+2)
+		if !mergeable(arg) {
+			return nil, fmt.Errorf(`the merge filter only works with sequences or mappings, got "%T" for argument %d`, arg, i+1)
 		}
 	}
 
-	// Get the first argument as the base value
-	base := args[0]
-
-	// If it's an array or slice, merge with other arrays
-	rv := reflect.ValueOf(base)
-	if rv.Kind() == reflect.Slice || rv.Kind() == reflect.Array {
-		// Start with a copy of the base slice
-		var result []interface{}
-
-		// Add base elements
-		baseRv := reflect.ValueOf(base)
-		for i := 0; i < baseRv.Len(); i++ {
-			result = append(result, baseRv.Index(i).Interface())
+	// Sequences only: their items one after the other
+	sequences := true
+	for _, arg := range args {
+		if _, isHash := arg.(*Hash); isHash || reflect.ValueOf(arg).Kind() == reflect.Map {
+			sequences = false
+			break
 		}
-
-		// Add elements from the other slices
-		for i := 1; i < len(args); i++ {
-			arg := args[i]
-			argRv := reflect.ValueOf(arg)
-			if argRv.Kind() == reflect.Slice || argRv.Kind() == reflect.Array {
-				for j := 0; j < argRv.Len(); j++ {
-					result = append(result, argRv.Index(j).Interface())
-				}
-			}
+	}
+	if sequences {
+		var list []interface{}
+		for _, arg := range args {
+			_, values, _ := entries(arg)
+			list = append(list, values...)
 		}
-
-		return result, nil
+		if list == nil {
+			list = []interface{}{}
+		}
+		return list, nil
 	}
 
-	// If it's a map, merge with other maps
-	if rv.Kind() == reflect.Map {
-		// Create a new map to store the merged result
-		result := make(map[string]interface{})
-
-		// Add all entries from the base map
-		if baseMap, ok := base.(map[string]interface{}); ok {
-			for k, v := range baseMap {
-				result[k] = v
+	// As PHP's array_merge: a string key keeps its first place and takes the
+	// last value; integer keys are numbered again from 0, in order
+	merged := NewHash(0)
+	next := 0
+	for _, arg := range args {
+		if _, err := eachItem(arg, func(key, val interface{}) (bool, error) {
+			k := itemKey(key)
+			if _, isInt := seqIndex(k); isInt {
+				k = strconv.Itoa(next)
+				next++
 			}
-		} else {
-			// Use reflection for other map types
-			baseRv := reflect.ValueOf(base)
-			for _, key := range baseRv.MapKeys() {
-				keyStr := toString(key.Interface())
-				result[keyStr] = baseRv.MapIndex(key).Interface()
-			}
+			merged.Set(k, val)
+			return true, nil
+		}); err != nil {
+			return nil, err
 		}
-
-		// Add entries from other maps
-		for i := 1; i < len(args); i++ {
-			arg := args[i]
-			if argMap, ok := arg.(map[string]interface{}); ok {
-				for k, v := range argMap {
-					result[k] = v
-				}
-			} else {
-				// Use reflection for other map types
-				argRv := reflect.ValueOf(arg)
-				if argRv.Kind() == reflect.Map {
-					for _, key := range argRv.MapKeys() {
-						keyStr := toString(key.Interface())
-						result[keyStr] = argRv.MapIndex(key).Interface()
-					}
-				}
-			}
-		}
-
-		return result, nil
 	}
-
-	return nil, fmt.Errorf("cannot merge %T, expected array or map", base)
+	return listOrHash(merged), nil
 }
 
 // functionAttribute implements attribute(object, name, arguments): a dynamic

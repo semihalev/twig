@@ -307,6 +307,59 @@ func TestForSequenceFilters(t *testing.T) {
 	}
 }
 
+// The filters that build arrays keep keys and order as PHP's array functions
+// do: a result whose keys are 0, 1, 2... is a list, any other a hash
+func TestArrayFiltersKeepOrder(t *testing.T) {
+	data := map[string]interface{}{"items": map[string]interface{}{"foo": "bar"}}
+	cases := []struct{ src, want string }{
+		// sort is asort (uasort with an arrow function)
+		{`{% for k, v in {b:2,a:1,c:0}|sort %}{{ k }}={{ v }} {% endfor %}`, "c=0 a=1 b=2 "},
+		{`{% for k, v in {b:2,a:1,c:0}|sort((x, y) => y <=> x) %}{{ k }}={{ v }} {% endfor %}`, "b=2 a=1 c=0 "},
+		{`{% for k, v in [3, 1, 2]|sort %}{{ k }}={{ v }} {% endfor %}`, "1=1 2=2 0=3 "},
+		{`{{ [4, 1]|sort|join }}{{ ['foo', 'bar']|sort|join }}{{ [3, '10', 2]|sort|join(',') }}`, "14barfoo2,3,10"},
+		// reverse is array_reverse
+		{`{{ {a:1,b:2}|reverse|keys|join(',') }}`, "b,a"},
+		{`{{ {'a': 'c', 'b': 'a'}|reverse|join(',') }}`, "a,c"},
+		{`{% for k, v in [1, 2, 3]|reverse %}{{ k }}={{ v }} {% endfor %}`, "0=3 1=2 2=1 "},
+		{`{% for k, v in [1, 2, 3]|reverse(true) %}{{ k }}={{ v }} {% endfor %}`, "2=3 1=2 0=1 "},
+		{`{{ {'a': 'c', 'b': 'a'}|reverse(preserve_keys=true)|join(',') }}`, "a,c"},
+		// merge is array_merge
+		{`{% for k, v in {b:1}|merge({a:2,b:3}) %}{{ k }}={{ v }} {% endfor %}`, "b=3 a=2 "},
+		{`{% for k, v in [1]|merge({a:2}) %}{{ k }}={{ v }} {% endfor %}`, "0=1 a=2 "},
+		{`{% for k, v in {b:1,a:2}|merge([5]) %}{{ k }}={{ v }} {% endfor %}`, "b=1 a=2 0=5 "},
+		{`{% for k, v in {'1':'x', b:1}|merge({'1':'y'}) %}{{ k }}={{ v }} {% endfor %}`, "0=x b=1 1=y "},
+		{`{{ merge({b:1}, {a:2})|keys|join }}`, "ba"},
+		{`{{ [1, 2, 3]|merge([4, 5, 6])|join }}`, "123456"},
+		{`{{ items|merge({'bar': 'foo'})|join }} {{ items|merge({'bar': 'foo'})|keys|join }}`, "barfoo foobar"},
+		{`{{ {'bar': 'foo'}|merge(items)|join }} {{ {'bar': 'foo'}|merge(items)|keys|join }}`, "foobar barfoo"},
+		// filter and map keep the keys
+		{`{% for k, v in [1, 5, 3, 4, 5]|filter(v => v > 3) %}{{ k }}={{ v }} {% endfor %}`, "1=5 3=4 4=5 "},
+		{`{% for k, v in {b:1,a:2,c:3}|filter(v => v > 1) %}{{ k }}={{ v }} {% endfor %}`, "a=2 c=3 "},
+		{`{% for k, v in {b:1,a:2}|map(v => v * 2) %}{{ k }}={{ v }} {% endfor %}`, "b=2 a=4 "},
+		{`{{ ['a', 'b']|filter(v => v is same as('a'))|join(', ') }}`, "a"},
+		// column with an index and batch keep the order and keys
+		{`{% for k, v in [{id:'z',n:1},{id:'y',n:2},{n:3}]|column('n', 'id') %}{{ k }}={{ v }} {% endfor %}`, "z=1 y=2 0=3 "},
+		{`{% for r in {b:1,a:2,c:3}|batch(2) %}{{ r|keys|join }};{% endfor %}`, "ba;c;"},
+		{`{% for r in [1, 2, 3]|batch(2) %}{{ r|keys|join }};{% endfor %}`, "01;2;"},
+		{`{% for r in [1, 2, 3]|batch(2, 'x') %}{{ r|keys|join }};{% endfor %}`, "01;23;"},
+		{`{{ {'foo': 'bar', 'key': 'value'}|batch(4, 'fill')|first|keys|join(',') }}`, "foo,key,0,1"},
+		// keys 0, 1, 2... in order make a list, as in PHP's json_encode
+		{`{{ [3, 1]|sort|json_encode|raw }} {{ [3, 1]|sort|reverse|json_encode|raw }} {{ {a:1}|merge({b:2})|json_encode|raw }}`, `{"1":1,"0":3} [3,1] {"a":1,"b":2}`},
+	}
+	for _, c := range cases {
+		engine := New()
+		if err := engine.RegisterString("t", c.src); err != nil {
+			t.Fatal(err)
+		}
+		got, err := engine.Render("t", data)
+		if err != nil {
+			t.Errorf("%s: %v", c.src, err)
+		} else if got != c.want {
+			t.Errorf("%s: got %q, want %q", c.src, got, c.want)
+		}
+	}
+}
+
 // The batch and column filters, as in Twig
 func TestBatchAndColumn(t *testing.T) {
 	type user struct {
@@ -322,7 +375,7 @@ func TestBatchAndColumn(t *testing.T) {
 		{`{% for row in {a:1,b:2,c:3}|batch(2, preserve_keys=false) %}{{ row|join }};{% endfor %}`, "12;3;"},
 		{`{{ [{a:1},{b:2},{a:3}]|column('a')|join(',') }}`, "1,3"},
 		{`{{ users|column('Name')|join(',') }}`, "x,y"},
-		{`{% for k, v in users|column('Name', 'ID') %}{{ k }}={{ v }};{% endfor %}`, "3=y;7=x;"},
+		{`{% for k, v in users|column('Name', 'ID') %}{{ k }}={{ v }};{% endfor %}`, "7=x;3=y;"},
 	}
 	for _, c := range cases {
 		engine := New()

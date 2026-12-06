@@ -5,6 +5,7 @@ import (
 	"io"
 	"reflect"
 	"sort"
+	"strconv"
 )
 
 // ArrowNode is an arrow function, x => x * 2 or (a, b) => a + b. It
@@ -57,35 +58,6 @@ func arrowArg(filter string, args []interface{}) (func(args ...interface{}) (int
 		}
 	}
 	return nil, fmt.Errorf("the %s filter expects an arrow function", filter)
-}
-
-// sortWithArrow is sort((a, b) => ...): the items of value, ordered by the
-// arrow function, which compares two of them as <=> does
-func sortWithArrow(value interface{}, args []interface{}) (interface{}, error) {
-	fn, err := arrowArg("sort", args)
-	if err != nil {
-		return nil, err
-	}
-	var items []interface{}
-	if _, err := eachItem(value, func(_, val interface{}) (bool, error) {
-		items = append(items, val)
-		return true, nil
-	}); err != nil {
-		return nil, err
-	}
-	sort.SliceStable(items, func(i, j int) bool {
-		if err != nil {
-			return false
-		}
-		var cmp interface{}
-		cmp, err = fn(items[i], items[j])
-		n, _ := toFloat64(cmp)
-		return n < 0
-	})
-	if err != nil {
-		return nil, err
-	}
-	return items, nil
 }
 
 // hasItems is "has some" (every false) and "has every": whether the arrow
@@ -175,66 +147,136 @@ func eachItem(value interface{}, fn func(key, val interface{}) (bool, error)) (b
 }
 
 // filterMap applies an arrow function to every item: items|map(v => ...)
-// or items|map((v, k) => ...). Mappings keep their keys.
+// or items|map((v, k) => ...). The items keep their keys.
 func (e *CoreExtension) filterMap(value interface{}, args ...interface{}) (interface{}, error) {
 	fn, err := arrowArg("map", args)
 	if err != nil {
 		return nil, err
 	}
-	var keys []interface{}
-	list := []interface{}{}
-	isMap, err := eachItem(value, func(key, val interface{}) (bool, error) {
+	var keys []string
+	var list []interface{}
+	if _, err := eachItem(value, func(key, val interface{}) (bool, error) {
 		res, err := fn(val, key)
-		keys = append(keys, key)
+		keys = append(keys, itemKey(key))
 		list = append(list, res)
 		return err == nil, err
-	})
-	if err != nil {
+	}); err != nil {
 		return nil, err
 	}
-	if isMap {
-		return toHash(keys, list), nil
-	}
-	return list, nil
+	return phpArray(keys, list), nil
 }
 
-// filterFilter keeps the items an arrow function accepts. Mappings keep
-// their keys.
+// filterFilter keeps the items an arrow function accepts, with their keys,
+// as PHP's array_filter: [1, 5]|filter(v => v > 1) is {1: 5}
 func (e *CoreExtension) filterFilter(value interface{}, args ...interface{}) (interface{}, error) {
 	fn, err := arrowArg("filter", args)
 	if err != nil {
 		return nil, err
 	}
-	var keys []interface{}
-	list := []interface{}{}
-	isMap, err := eachItem(value, func(key, val interface{}) (bool, error) {
+	var keys []string
+	var list []interface{}
+	if _, err := eachItem(value, func(key, val interface{}) (bool, error) {
 		keep, err := fn(val, key)
 		if err == nil && toBool(keep) {
-			keys = append(keys, key)
+			keys = append(keys, itemKey(key))
 			list = append(list, val)
 		}
 		return err == nil, err
-	})
-	if err != nil {
+	}); err != nil {
 		return nil, err
 	}
-	if isMap {
-		return toHash(keys, list), nil
-	}
-	return list, nil
+	return phpArray(keys, list), nil
 }
 
-// toHash builds a mapping from parallel key and value lists
-func toHash(keys, values []interface{}) map[string]interface{} {
-	hash := make(map[string]interface{}, len(keys))
+// entries returns the keys and values of a sequence or mapping, in order.
+// The keys of a sequence are nil: they are its indexes. The values must not
+// be changed: they may be the sequence itself.
+func entries(value interface{}) ([]string, []interface{}, error) {
+	if list, ok := value.([]interface{}); ok {
+		return nil, list, nil
+	}
+	var keys []string
+	var values []interface{}
+	isMap, err := eachItem(value, func(key, val interface{}) (bool, error) {
+		keys = append(keys, itemKey(key))
+		values = append(values, val)
+		return true, nil
+	})
+	if !isMap {
+		keys = nil
+	}
+	return keys, values, err
+}
+
+// entryKey is the key of the i-th entry: keys[i], or i for a sequence
+func entryKey(keys []string, i int) string {
+	if keys == nil {
+		return strconv.Itoa(i)
+	}
+	return keys[i]
+}
+
+// itemKey is the key of an item as a Hash keeps it: 0 is "0"
+func itemKey(key interface{}) string {
+	switch k := key.(type) {
+	case string:
+		return k
+	case int:
+		return strconv.Itoa(k)
+	}
+	return toString(key)
+}
+
+// phpArray returns keys and their values as PHP keeps an array: a list when
+// the keys are 0, 1, 2... in order (array_is_list) or nil, else a Hash in
+// order. The keys must be unique.
+func phpArray(keys []string, values []interface{}) interface{} {
 	for i, k := range keys {
-		if s, ok := k.(string); ok {
-			hash[s] = values[i]
-		} else {
-			hash[fmt.Sprint(k)] = values[i]
+		if k != strconv.Itoa(i) {
+			h := &Hash{entries: make([]hashEntry, len(keys))}
+			for i, k := range keys {
+				h.entries[i] = hashEntry{k, values[i]}
+			}
+			if len(keys) > hashIndexMin {
+				h.index = make(map[string]int, len(keys))
+				for i, k := range keys {
+					h.index[k] = i
+				}
+			}
+			return h
 		}
 	}
-	return hash
+	if values == nil {
+		return []interface{}{}
+	}
+	return values
+}
+
+// listOrHash returns h as a list when its keys are 0, 1, 2... in order
+func listOrHash(h *Hash) interface{} {
+	list := make([]interface{}, 0, h.Len())
+	isList := true
+	h.Each(func(k string, v interface{}) bool {
+		isList = k == strconv.Itoa(len(list))
+		list = append(list, v)
+		return isList
+	})
+	if isList {
+		return list
+	}
+	return h
+}
+
+// nextIndex is the key PHP gives an item appended to an array with keys:
+// one more than its largest integer key, or 0
+func nextIndex(keys []string) int {
+	next := 0
+	for _, k := range keys {
+		if n, ok := seqIndex(k); ok && n >= next {
+			next = n + 1
+		}
+	}
+	return next
 }
 
 // filterReduce folds the items with an arrow function:
