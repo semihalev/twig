@@ -219,6 +219,25 @@ func TestParserErrors(t *testing.T) {
 
 // guard renders its body when the function, filter or test exists, and its
 // else body when not; the body may call what does not exist
+func TestSequenceMappingTrueFalseTests(t *testing.T) {
+	type user struct{ Name string }
+	ctx := map[string]interface{}{
+		"list": []string{"a"}, "hash": map[string]int{"a": 1}, "user": user{"x"}, "ptr": &user{"y"},
+		"t": true, "f": false, "n": nil, "s": "a", "zero": 0,
+	}
+	for src, want := range map[string]string{
+		`{{ [] is sequence }}{{ list is sequence }}{{ hash is sequence }}{{ s is sequence }}{{ n is sequence }}`:     "11",
+		`{{ {a: 1} is mapping }}{{ hash is mapping }}{{ user is mapping }}{{ ptr is mapping }}{{ list is mapping }}`: "1111",
+		`{{ n is mapping }}{{ s is mapping }}`: "",
+		`{{ t is true }}{{ 1 is true }}{{ f is true }}{{ f is false }}{{ zero is false }}{{ n is false }}`:         "11",
+		`{{ t is not true ? 'y' : 'n' }}{{ (1 == 1) is true ? 'y' : 'n' }}{% guard test mapping %}g{% endguard %}`: "nyg",
+	} {
+		if got := renderString(t, src, ctx); got != want {
+			t.Errorf("%s: got %q, want %q", src, got, want)
+		}
+	}
+}
+
 func TestGuardTag(t *testing.T) {
 	for src, want := range map[string]string{
 		`{% guard function range %}y{% endguard %}`:                                                "y",

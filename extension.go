@@ -150,6 +150,10 @@ func (e *CoreExtension) GetTests() map[string]TestFunc {
 		"starts_with":  e.testStartsWith,
 		"ends_with":    e.testEndsWith,
 		"matches":      e.testMatches,
+		"sequence":     e.testSequence,
+		"mapping":      e.testMapping,
+		"true":         e.testTrue,
+		"false":        e.testFalse,
 	}
 }
 
@@ -930,6 +934,36 @@ func (e *CoreExtension) testOdd(value interface{}, args ...interface{}) (bool, e
 
 func (e *CoreExtension) testIterable(value interface{}, args ...interface{}) (bool, error) {
 	return isIterable(value), nil
+}
+
+// testSequence reports whether the value is a list: a slice or an array
+func (e *CoreExtension) testSequence(value interface{}, args ...interface{}) (bool, error) {
+	if value == nil {
+		return false, nil
+	}
+	k := reflect.ValueOf(value).Kind()
+	return k == reflect.Slice || k == reflect.Array, nil
+}
+
+// testMapping reports whether the value is a hash or an object: a map or a
+// struct
+func (e *CoreExtension) testMapping(value interface{}, args ...interface{}) (bool, error) {
+	if value == nil {
+		return false, nil
+	}
+	v := reflect.ValueOf(value)
+	if v.Kind() == reflect.Ptr {
+		v = v.Elem()
+	}
+	return v.Kind() == reflect.Map || v.Kind() == reflect.Struct, nil
+}
+
+func (e *CoreExtension) testTrue(value interface{}, args ...interface{}) (bool, error) {
+	return value == true, nil
+}
+
+func (e *CoreExtension) testFalse(value interface{}, args ...interface{}) (bool, error) {
+	return value == false, nil
 }
 
 func (e *CoreExtension) testSameAs(value interface{}, args ...interface{}) (bool, error) {
