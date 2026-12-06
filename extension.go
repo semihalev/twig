@@ -2969,7 +2969,7 @@ func phpSprintf(format string, args []interface{}) (string, error) {
 			}
 			s = fmt.Sprintf(spec.String()+"s", toString(arg))
 		case 'd', 'u', 'b', 'o', 'x', 'X', 'c':
-			f, _ := toFloat64(arg)
+			f := sprintfNumber(arg)
 			switch verb {
 			case 'd', 'c':
 				s = fmt.Sprintf(spec.String()+string(verb), int64(f))
@@ -2980,14 +2980,24 @@ func phpSprintf(format string, args []interface{}) (string, error) {
 				}
 				s = fmt.Sprintf(spec.String()+string(verb), uint64(int64(f)))
 			}
-		case 'e', 'E':
+		case 'e', 'E', 'g', 'G':
 			// PHP writes the exponent without padding: 1.2e+3, not 1.2e+03,
-			// so the width is applied after that
-			f, _ := toFloat64(arg)
-			s = fmt.Sprintf(flags+format[precStart:j]+string(verb), f)
-			k := strings.LastIndexAny(s, "eE") + 2
-			for k < len(s)-1 && s[k] == '0' {
-				s = s[:k] + s[k+1:]
+			// so the width is applied after that. %g has a precision of 6
+			// and a mantissa of 1.0, not 1, as PHP's
+			f := sprintfNumber(arg)
+			prec := format[precStart:j]
+			if prec == "" && (verb == 'g' || verb == 'G') {
+				prec = ".6"
+			}
+			s = fmt.Sprintf(flags+prec+string(verb), f)
+			if e := strings.LastIndexAny(s, "eE"); e >= 0 {
+				k := e + 2
+				for k < len(s)-1 && s[k] == '0' {
+					s = s[:k] + s[k+1:]
+				}
+				if (verb == 'g' || verb == 'G') && !strings.Contains(s[:e], ".") {
+					s = s[:e] + ".0" + s[e:]
+				}
 			}
 			if n := width - len(s); pad == 0 && n > 0 {
 				switch {
@@ -3003,8 +3013,8 @@ func phpSprintf(format string, args []interface{}) (string, error) {
 					s = strings.Repeat(" ", n) + s
 				}
 			}
-		case 'f', 'F', 'g', 'G':
-			f, _ := toFloat64(arg)
+		case 'f', 'F':
+			f := sprintfNumber(arg)
 			if verb == 'F' {
 				verb = 'f'
 			}
@@ -3026,6 +3036,49 @@ func phpSprintf(format string, args []interface{}) (string, error) {
 	}
 
 	return b.String(), nil
+}
+
+// sprintfNumber converts a sprintf argument to a number as PHP does: a
+// string is its leading number (" 7" is 7, "12.7abc" is 12.7, "abc" is 0)
+func sprintfNumber(arg interface{}) float64 {
+	s, ok := arg.(string)
+	if !ok {
+		f, _ := toFloat64(arg)
+		return f
+	}
+	s = strings.TrimLeft(s, " \t\n\r\v\f")
+	end := 0
+	digits := func(i int) int {
+		for i < len(s) && s[i] >= '0' && s[i] <= '9' {
+			i++
+		}
+		return i
+	}
+	i := 0
+	if i < len(s) && (s[i] == '+' || s[i] == '-') {
+		i++
+	}
+	if d := digits(i); d > i {
+		i = d
+		end = d
+	}
+	if i < len(s) && s[i] == '.' {
+		if fracEnd := digits(i + 1); fracEnd > i+1 || end > 0 {
+			i = fracEnd
+			end = i
+		}
+	}
+	if end > 0 && i < len(s) && (s[i] == 'e' || s[i] == 'E') {
+		k := i + 1
+		if k < len(s) && (s[k] == '+' || s[k] == '-') {
+			k++
+		}
+		if expEnd := digits(k); expEnd > k {
+			end = expEnd
+		}
+	}
+	f, _ := strconv.ParseFloat(s[:end], 64)
+	return f
 }
 
 // PHP's json_encode flags

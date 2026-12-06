@@ -907,3 +907,22 @@ func TestTitleAsPHP(t *testing.T) {
 		t.Errorf("got %q, %v, want %q", got, err, want)
 	}
 }
+
+// The wants are PHP 8's sprintf output
+func TestFormatAsPHP(t *testing.T) {
+	tests := []struct{ src, want string }{
+		{`{{ '%g|%g|%g|%g|%g|%g'|format(0.00001234, 1234567.0, 1e25, 100000.0, 0.0001, -2.5e-10) }}`, "1.234e-5|1.23457e+6|1.0e+25|100000|0.0001|-2.5e-10"},
+		{`{{ '%G|%.3g|%10.2g|%-10g|%010g'|format(1e6, 100000.0, 1234567.0, 1e25, -2.5e-10) }}`, "1.0E+6|1.0e+5|    1.2e+6|1.0e+25   |-002.5e-10"},
+		{`{{ '%d|%d|%d|%d|%d|%d|%d|%x'|format('abc', ' 7', '12.7abc', '1e3x', '-.5e1', '1e', "\n3", '12.7abc') }}`, "0|7|12|1000|-5|1|3|c"},
+		{`{{ '%.2f|%e|%g'|format('12.7abc', 'abc', '1e3x') }}`, "12.70|0.000000e+0|1000"},
+	}
+	for _, tt := range tests {
+		e := New()
+		if err := e.RegisterString("t", tt.src); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := e.Render("t", nil); got != tt.want || err != nil {
+			t.Errorf("%s: got %q, %v, want %q", tt.src, got, err, tt.want)
+		}
+	}
+}
