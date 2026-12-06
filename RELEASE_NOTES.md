@@ -30,6 +30,7 @@ Templates written for Twig now render the same output here:
 - In a sandbox, tags are checked against the policy's `AllowedTags`, as in Twig (they were never checked): every tag of a template rendered in the sandbox, and of the templates it includes, extends, imports or uses, even one that does not run. Allow the tags your sandboxed templates use (`include`, `import`, `macro`, `block`, ...): `NewDefaultSecurityPolicy` allows only `if`, `else`, `elseif`, `for`, `set` and `verbatim`, so `apply`, `with`, `do`, `autoescape`, `spaceless` and the rest, which worked before, must now be added. A macro call and `parent()` are no longer checked as functions; the `import`, `from` and `macro` tags allow macros, as in Twig.
 - The `escape` (`e`) filter's `html` strategy escapes as PHP's `htmlspecialchars`, the same as autoescaping: `"` is `&quot;` and `'` is `&#039;` (were `&#34;` and `&#39;`). The `js` strategy writes `\/`, `\\`, `\n`, `\r`, `\t`, `\b` and `\f` (were `/` and the like); `html_attr` writes characters other than ASCII with at least four hex digits (`&#x00E9;`) and control characters as `&#xFFFD;`; the `js`, `css` and `html_attr` strategies refuse invalid UTF-8. The new `html_attr_relaxed` strategy also leaves `:`, `@`, `[` and `]` as they are.
 - `matches` takes a PHP preg pattern: any delimiter (`#a#`, `{a}`), the `i`, `m`, `s`, `U`, `u` and `D` modifiers (`m` and `s` were ignored, `/ai/` was read as `/a/i`), and `\\` stays a backslash; `$` also matches before a final newline unless `D` (`"12\n" matches '/^\d+$/'` is true, as in PHP); a pattern without delimiters or with an unknown modifier is an error, as in Twig.
+- `starts with` and `ends with` are false unless both sides are strings, as in Twig: `12 starts with '1'` and `1 ends with true` were true. A `twig.SafeString` (as Twig's `Markup`) or a `{% set %}...{% endset %}` capture is not a string here.
 - `random()` works as Twig's: `random(n)` is from 0 through `n` (was through `n - 1`, and `random(0)` was an error), `random(3, 3)` is 3 (was an error), `random(null, max)` is from 0 through `max`; a sequence, mapping or string gives one of its items or characters (they were errors), and an empty sequence is an error.
 
 ## Bug Fixes
@@ -92,7 +93,8 @@ Templates written for Twig now render the same output here:
 - Operators `xor`, `<=>`, `b-and`, `b-or`, `b-xor`, and the spread operator in arrays and hashes (`[1, ...items]`, `{...defaults, a: 1}`) and in call arguments (`max(...items)`, `_self.m(...varargs)`; a hash gives a macro named arguments).
 - Named arguments, `name=value` or `name: value`, for macros and the core filters and functions (`range(low=1, high=3)`, `join(and=' and ')`, `forms.input(name='x')`); a skipped parameter gets its default value. A macro's extra positional arguments are in `varargs`.
 - Tests `sequence`, `mapping` (a hash, a map or a struct), `true` and `false`.
-- `divisible by` and `same as` take their argument without parentheses: `{{ 6 is divisible by 3 }}`, as in Twig.
+- `divisible by` and `same as` take their argument without parentheses: `{{ 6 is divisible by 3 }}`, `{{ x is same as -12 }}`, as in Twig.
+- Operators `===` and `!==`, as `same as` and `not same as`.
 - `_context` (the current variables and globals as a hash: `{{ include('x', _context) }}`, `_context[name]`) and `_charset` (`UTF-8`), as in Twig.
 - Inline comments in expressions: `#` to the end of the line (`{{ 1 # one⏎ + 2 }}`), as in Twig 3.15.
 - `source(name, ignore_missing = false)` returns a template's source unescaped, as in Twig.

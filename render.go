@@ -1286,6 +1286,12 @@ func (ctx *RenderContext) evaluateBinaryOp(operator string, left, right interfac
 	case "!=":
 		return !ctx.equals(left, right), nil
 
+	case "===":
+		return identical(left, right), nil
+
+	case "!==":
+		return !identical(left, right), nil
+
 	case "<":
 		return phpCompare(left, right) < 0, nil
 
@@ -1370,17 +1376,17 @@ func (ctx *RenderContext) evaluateBinaryOp(operator string, left, right interfac
 		}
 		return result, nil
 
-	case "starts with":
-		// String prefix check
-		str := ctx.ToString(left)
-		prefix := ctx.ToString(right)
-		return strings.HasPrefix(str, prefix), nil
-
-	case "ends with":
-		// String suffix check
-		str := ctx.ToString(left)
-		suffix := ctx.ToString(right)
-		return strings.HasSuffix(str, suffix), nil
+	case "starts with", "ends with":
+		// As Twig, false unless both sides are strings
+		str, ok1 := left.(string)
+		affix, ok2 := right.(string)
+		if !ok1 || !ok2 {
+			return false, nil
+		}
+		if operator == "starts with" {
+			return strings.HasPrefix(str, affix), nil
+		}
+		return strings.HasSuffix(str, affix), nil
 	}
 
 	return nil, fmt.Errorf("unsupported binary operator: %s", operator)

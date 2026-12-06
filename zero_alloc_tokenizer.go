@@ -345,7 +345,7 @@ func (t *ZeroAllocTokenizer) TokenizeExpression(expr string) []Token {
 
 		default:
 			if pos+2 < len(expr) {
-				if op := expr[pos : pos+3]; op == "<=>" || op == "..." {
+				if op := expr[pos : pos+3]; op == "<=>" || op == "..." || op == "===" || op == "!==" {
 					t.AddToken(TOKEN_OPERATOR, op, line)
 					pos += 3
 					continue

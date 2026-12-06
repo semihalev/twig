@@ -381,7 +381,7 @@ func getOperatorPrecedence(operator string) int {
 		return PREC_BXOR
 	case "b-and":
 		return PREC_BAND
-	case "==", "!=", "<", ">", "<=", ">=", "<=>", "in", "not in", "matches", "starts with", "ends with",
+	case "==", "!=", "===", "!==", "<", ">", "<=", ">=", "<=>", "in", "not in", "matches", "starts with", "ends with",
 		"has some", "has every":
 		return PREC_COMPARE
 	case "..":
@@ -607,12 +607,10 @@ func (p *Parser) parseTest(node Node, op string, line int) (Node, error) {
 				return nil, err
 			}
 		} else if test == "divisible_by" || test == "same_as" {
-			// As in Twig, their one argument may be given without parentheses
-			arg, err := p.parsePrimary()
+			// As in Twig, their one argument may be given without
+			// parentheses: an expression of the test's precedence
+			arg, err := p.parseBinary(PREC_TEST)
 			if err != nil {
-				return nil, err
-			}
-			if arg, err = p.parsePostfix(arg); err != nil {
 				return nil, err
 			}
 			args = []Node{arg}

@@ -109,6 +109,13 @@ func TestParserExpressions(t *testing.T) {
 		// <=>
 		{`{{ 1 <=> 2 }}{{ 2 <=> 2 }}{{ 'b' <=> 'a' }}`, "-101"},
 		{`{{ [3, 1, 2]|sort((a, b) => b <=> a)|join }}`, "321"},
+		// === and !==, as same as
+		{`{{ 1 === 1 ? 'y' : 'n' }}{{ 1 === '1' ? 'y' : 'n' }}{{ 1 !== true ? 'y' : 'n' }}{{ 1 + 1 === 2 ? 'y' : 'n' }}`, "ynyy"},
+		// A test argument without parentheses is an expression
+		{`{{ -12 is same as -12 ? 'y' : 'n' }}{{ 4 is same as 2 ** 2 ? 'y' : 'n' }}{{ 6 is divisible by -3 ? 'y' : 'n' }}`, "yyy"},
+		// starts with and ends with need two strings
+		{`{{ 'foo' ends with 'o' ? 'y' : 'n' }}{{ 1 ends with true ? 'y' : 'n' }}{{ 12 starts with '1' ? 'y' : 'n' }}{{ '' starts with false ? 'y' : 'n' }}`, "ynnn"},
+		{`{% set s %}ab{% endset %}{{ s starts with 'a' ? 'y' : 'n' }}{{ s|trim starts with 'a' ? 'y' : 'n' }}`, "ny"},
 		// has some, has every
 		{`{{ ([1, 2] has some v => v > 1) ? 'y' : 'n' }}{{ ([1, 2] has every v => v > 1) ? 'y' : 'n' }}`, "yn"},
 		{`{{ ([] has some v => v) ? 'y' : 'n' }}{{ ([] has every v => v) ? 'y' : 'n' }}`, "ny"},
